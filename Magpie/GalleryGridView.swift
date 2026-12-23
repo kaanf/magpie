@@ -433,6 +433,7 @@ struct GalleryGridView: View {
             case "library": showLibraryMenu = true
             case "collections": selectedTab = .collections
             case "boards": selectedTab = .spaces
+            case "board": openBoard = allBoards.first
             case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
             default: break
             }

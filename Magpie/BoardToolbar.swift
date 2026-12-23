@@ -58,7 +58,7 @@ struct BoardToolbar: View {
                 toolButton(
                     symbol: "square.on.circle",
                     help: "Shapes",
-                    isActive: vm.tool.isShape || vm.showShapeFlyout
+                    isActive: (vm.tool.isShape && vm.tool != .addShape(.arrow)) || vm.showShapeFlyout
                 ) {
                     vm.showShapeFlyout.toggle()
                 }
@@ -69,6 +69,15 @@ struct BoardToolbar: View {
                     isActive: vm.tool == .addFrame
                 ) {
                     vm.tool = .addFrame
+                    vm.showShapeFlyout = false
+                }
+
+                toolButton(
+                    symbol: "arrow.up.right",
+                    help: "Arrow (drag on the canvas)",
+                    isActive: vm.tool == .addShape(.arrow)
+                ) {
+                    vm.tool = .addShape(.arrow)
                     vm.showShapeFlyout = false
                 }
 
@@ -102,10 +111,10 @@ struct BoardToolbar: View {
             .padding(6)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(red: 0.14, green: 0.14, blue: 0.155))
+                    .fill(Color(red: 31/255, green: 31/255, blue: 34/255))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
                     )
             )
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)

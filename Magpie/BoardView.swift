@@ -69,7 +69,8 @@ struct BoardView: View {
             // Text/note formatting bar (top center) while a textual item is selected.
             if let item = selectedItem, item.kind == .note || item.kind == .text {
                 BoardTextToolbar(item: item, onBeginChange: { pushUndo() })
-                    .padding(.top, 64)
+                    // Below the title row (row top + 38 pt + gap).
+                    .padding(.top, (WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4) + 38 + 14)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
@@ -96,8 +97,8 @@ struct BoardView: View {
 
             // Left tool palette.
             BoardToolbar(vm: vm, onUndo: undo, onRedo: redo, onExport: exportPNG)
-                .padding(.leading, 16)
-                .padding(.top, MagpieTheme.titleBarInset + 58)
+                .padding(.leading, 20)
+                .padding(.top, (WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4) + 38 + 30)
         }
         .overlay(alignment: .trailing) {
             if vm.showLibraryPanel {
@@ -462,47 +463,90 @@ struct BoardView: View {
     // MARK: - Top bar
 
     private var topBar: some View {
-        HStack(spacing: 12) {
-            Button(action: close) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 32, height: 32)
+        // Same row height and position as the library toolbar.
+        ZStack {
+            // Centre: editable title + "Edited … · N items".
+            VStack(spacing: 2) {
+                TextField("Untitled board", text: $board.title)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .focused($isTitleFocused)
+                    .frame(maxWidth: 320)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 1)
                     .background(
-                        Circle().fill(Color.white.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isTitleFocused ? Color.white.opacity(0.10) : Color.clear)
                     )
+                    .onChange(of: board.title) { _, _ in
+                        board.dateModified = Date()
+                    }
+                Text("\(BoardCard.editedLabel(board.dateModified)) · \(board.items.count) \(board.items.count == 1 ? "item" : "items")")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color(white: 0.47))
             }
-            .buttonStyle(.microAnimated)
-            .help("Back to boards")
 
-            Spacer()
-
-            TextField("Untitled board", text: $board.title)
-                .textFieldStyle(.plain)
-                .multilineTextAlignment(.center)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .focused($isTitleFocused)
-                .frame(maxWidth: 320)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isTitleFocused ? Color.white.opacity(0.10) : Color.clear)
-                )
-                .onChange(of: board.title) { _, _ in
-                    board.dateModified = Date()
+            HStack(spacing: 8) {
+                Button(action: close) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(white: 0.87))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color(red: 35/255, green: 35/255, blue: 38/255)))
                 }
+                .buttonStyle(.microAnimated)
+                .help("Back to boards")
 
-            Spacer()
+                Spacer()
 
-            // Right side intentionally empty (no Present mode — owner decision §12).
-            Color.clear.frame(width: 32, height: 32)
+                Button {
+                    vm.tool = .select
+                    vm.showShapeFlyout = false
+                    vm.showLibraryPanel.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "photo")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Library")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Color(white: vm.showLibraryPanel ? 1 : 0.87))
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(
+                        Capsule()
+                            .fill(Color(red: 36/255, green: 36/255, blue: 40/255).opacity(vm.showLibraryPanel ? 1 : 0.66))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.microAnimated)
+                .help("Add images from your library")
+
+                Button(action: exportPNG) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 12, weight: .bold))
+                        Text("Export PNG")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(MagpieTheme.accentGlassInk)
+                    .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+                    .padding(.leading, 13)
+                    .padding(.trailing, 16)
+                    .frame(height: 36)
+                    .background(AccentGlassCapsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.microAnimated)
+                .help("Export board as PNG")
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, MagpieTheme.titleBarInset)
-        .padding(.bottom, 12)
-        .background(.ultraThinMaterial.opacity(0.0)) // keep layout; bar floats over canvas
+        .frame(height: 38)
+        .padding(.horizontal, 20)
+        .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
     }
 }
 

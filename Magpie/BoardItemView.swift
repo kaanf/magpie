@@ -197,25 +197,29 @@ struct BoardItemView: View {
                 .fill(Color.white.opacity(0.02))
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .stroke(
-                    Color.white.opacity(0.35),
+                    Color.white.opacity(0.22),
                     style: StrokeStyle(lineWidth: lineWidth, dash: [6 * zoom, 4 * zoom])
                 )
-
+        }
+        // Label sits just above the frame's top-left corner (design).
+        .overlay(alignment: .topLeading) {
             Group {
                 if isEditing {
                     TextField("Frame", text: frameTitleBinding)
                         .textFieldStyle(.plain)
                         .focused($isTextFocused)
-                        .font(.system(size: titleSize, weight: .semibold))
+                        .font(.system(size: titleSize))
                         .foregroundStyle(.white)
+                        .frame(minWidth: 80 * zoom)
                 } else {
                     Text(item.frameTitle?.isEmpty == false ? item.frameTitle! : "Frame")
-                        .font(.system(size: titleSize, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(.system(size: titleSize))
+                        .foregroundStyle(Color(white: 0.53))
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
-            .padding(.horizontal, max(3, 8 * zoom))
-            .padding(.vertical, max(2, 5 * zoom))
+            .alignmentGuide(.top) { d in d[.bottom] + max(4, 8 * zoom) }
         }
     }
 
