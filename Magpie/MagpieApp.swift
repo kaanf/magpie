@@ -21,9 +21,12 @@ struct MagpieApp: App {
             BoardItem.self,
             Library.self,
         ])
+        // Own store file. The app isn't sandboxed, so the default location
+        // (~/Library/Application Support/default.store) is shared by every
+        // unsandboxed SwiftData app — including Manather, which Magpie forked from.
         let modelConfiguration = ModelConfiguration(
             schema: schema,
-            isStoredInMemoryOnly: false
+            url: MagpieApp.storeURL
         )
 
         func makeContainer() throws -> ModelContainer {
@@ -49,6 +52,13 @@ struct MagpieApp: App {
                 return try! ModelContainer(for: schema, configurations: [memoryConfig])
             }
         }
+    }()
+
+    /// ~/Library/Application Support/Magpie/Magpie.store
+    static let storeURL: URL = {
+        let dir = URL.applicationSupportDirectory.appendingPathComponent("Magpie", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("Magpie.store")
     }()
 
     /// Deletes the SwiftData store files so a fresh, compatible store can be created.
