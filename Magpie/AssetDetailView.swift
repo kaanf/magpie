@@ -25,6 +25,7 @@ struct AssetDetailView: View {
     @AppStorage("isDarkMode") private var isDarkMode = false
 
     @State private var zoomScale: Double = 1.0
+    @State private var keyMonitor: Any?
     @State private var lastZoomScale: Double = 1.0
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
@@ -117,8 +118,10 @@ struct AssetDetailView: View {
         )
         .onAppear {
             loadImage()
+            installKeyMonitor()
         }
         .onDisappear {
+            removeKeyMonitor()
             loadTask?.cancel()
             videoPlayer?.pause()
             videoPlayer = nil
@@ -128,18 +131,33 @@ struct AssetDetailView: View {
             videoPlayer = nil
             loadImage()
         }
-        .onKeyPress(.leftArrow) {
-            navigatePrevious()
-            return .handled
+    }
+
+    // MARK: - Keyboard
+
+    /// ←/→ step through assets, Esc closes. A local monitor works no matter
+    /// which view holds focus (onKeyPress needed this view to be focused, and
+    /// nothing in the detail screen takes focus). Keys pass through while the
+    /// user is typing in a text field (inspector name, notes, tags…).
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard selectedAsset != nil else { return event }
+            if NSApp.keyWindow?.firstResponder is NSText { return event }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard mods.isEmpty else { return event }
+            switch event.keyCode {
+            case 123: navigatePrevious(); return nil   // ←
+            case 124: navigateNext(); return nil       // →
+            case 53: selectedAsset = nil; return nil   // Esc
+            default: return event
+            }
         }
-        .onKeyPress(.rightArrow) {
-            navigateNext()
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            selectedAsset = nil
-            return .handled
-        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
     }
 
     // MARK: - Image Area
