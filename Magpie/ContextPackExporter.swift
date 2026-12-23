@@ -44,6 +44,23 @@ enum ExportTarget: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Short label + faint detail for the "Export for…" fly-out.
+    var shortLabel: String {
+        switch self {
+        case .claudeCode: return "Claude Code"
+        case .agentsMD:   return "AGENTS.md"
+        case .generic:    return "Generic"
+        }
+    }
+
+    var menuDetail: String {
+        switch self {
+        case .claudeCode: return "CLAUDE.md"
+        case .agentsMD:   return "Codex · Cursor"
+        case .generic:    return "README.md"
+        }
+    }
+
     /// Suffix appended to the default folder name in the save panel.
     var folderSuffix: String {
         switch self {

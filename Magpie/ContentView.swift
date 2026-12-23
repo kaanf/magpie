@@ -45,11 +45,34 @@ enum MagpieTheme {
         light: Color.white.opacity(0.58),
         dark: Color.black.opacity(0.40)
     )
-    static let accent = Color(red: 0.14, green: 0.54, blue: 0.52)
+    /// Magpie blue (#3B82F6): selection, highlighted menu rows, focus rings.
+    static let accent = Color(red: 59/255, green: 130/255, blue: 246/255)
+
+    /// The pale "glass" blue used on primary buttons (+, Generate variation,
+    /// Set as default, Export PNG). Text on it uses `accentGlassInk`.
+    static let accentGlass = LinearGradient(
+        stops: [
+            .init(color: Color(red: 237/255, green: 244/255, blue: 255/255), location: 0),
+            .init(color: Color(red: 214/255, green: 231/255, blue: 255/255), location: 0.18),
+            .init(color: Color(red: 162/255, green: 199/255, blue: 255/255), location: 0.50),
+            .init(color: Color(red: 153/255, green: 203/255, blue: 248/255), location: 0.80),
+            .init(color: Color(red: 162/255, green: 210/255, blue: 247/255), location: 1),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let accentGlassInk = Color(red: 11/255, green: 26/255, blue: 58/255)
 
     /// Top inset that keeps content clear of the macOS window controls
     /// (the red/yellow/green "traffic lights") on our hidden-title-bar window.
-    static let titleBarInset: CGFloat = 28
+    static let titleBarInset: CGFloat = 46
+
+    /// Vertical centre of the traffic lights (the window carries an empty
+    /// unified toolbar, see WindowConfigurator). Toolbar rows that share the
+    /// line with the lights are centred on this.
+    static let trafficLightCenterY: CGFloat = 26
+    /// Room the traffic lights take on the left of a toolbar row.
+    static let trafficLightInset: CGFloat = 92
 
     // MARK: - Motion
     //
@@ -119,6 +142,50 @@ extension View {
                 stroke: stroke
             )
         )
+    }
+}
+
+/// The frosted pill behind every toolbar group (library switcher, search,
+/// tabs, app actions, filters). Light: milky white; dark: smoked glass.
+struct ToolbarPill: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    var cornerRadius: CGFloat = 999
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let dark = scheme == .dark
+        content
+            .background(
+                shape
+                    .fill(.ultraThinMaterial)
+                    .overlay(shape.fill(dark
+                        ? Color(red: 36/255, green: 36/255, blue: 40/255).opacity(0.66)
+                        : Color.white.opacity(0.82)))
+                    .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(dark ? 0.0 : 0.04), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(dark ? 0.35 : 0.05), radius: dark ? 14 : 9, y: dark ? 8 : 6)
+            )
+    }
+}
+
+/// Round pale-blue glass button face (the toolbar "+").
+struct AccentGlassCircle: View {
+    var body: some View {
+        Circle()
+            .fill(MagpieTheme.accentGlass)
+            .overlay(
+                // Soft inner glow at the bottom, like the design's inset highlight.
+                Circle()
+                    .fill(LinearGradient(colors: [.clear, .white.opacity(0.45)], startPoint: .center, endPoint: .bottom))
+            )
+            .shadow(color: Color(red: 20/255, green: 50/255, blue: 110/255).opacity(0.25), radius: 1, y: 1)
+            .shadow(color: Color(red: 20/255, green: 50/255, blue: 110/255).opacity(0.16), radius: 4, y: 3)
+    }
+}
+
+extension View {
+    func toolbarPill(cornerRadius: CGFloat = 999) -> some View {
+        modifier(ToolbarPill(cornerRadius: cornerRadius))
     }
 }
 
@@ -235,6 +302,18 @@ private struct WindowConfigurator: NSViewRepresentable {
         let view = NSView()
         DispatchQueue.main.async {
             guard let window = view.window else { return }
+            // An empty unified toolbar makes the (transparent) title bar taller,
+            // which drops the traffic lights onto the same line as our toolbar
+            // row instead of leaving them pinned to the very top edge.
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            if window.toolbar == nil {
+                let toolbar = NSToolbar(identifier: "MagpieMainToolbar")
+                toolbar.showsBaselineSeparator = false
+                window.toolbar = toolbar
+            }
+            window.toolbarStyle = .unified
+            window.titlebarSeparatorStyle = .none
             let mouse = NSEvent.mouseLocation
             let cursorScreen = NSScreen.screens.first { $0.frame.contains(mouse) }
             if let screen = cursorScreen, !window.frame.intersects(screen.frame) {

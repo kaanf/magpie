@@ -41,6 +41,24 @@ struct ContextTarget {
     let frame: CGRect
 }
 
+/// A collection or board card whose right-click menu is open.
+enum CardMenuTarget {
+    case collection(name: String, frame: CGRect)
+    case board(Board, frame: CGRect)
+
+    var frame: CGRect {
+        switch self {
+        case .collection(_, let frame), .board(_, let frame): return frame
+        }
+    }
+}
+
+/// What the rename prompt is renaming.
+enum RenameTarget {
+    case collection(String)
+    case board(Board)
+}
+
 /// A pending collection export: which collection, its assets and the chosen
 /// target. Held while the goal sheet is shown, then handed to ContextPackExporter.
 struct PendingExport: Identifiable {
@@ -68,11 +86,15 @@ struct GalleryGridView: View {
     @State private var showSettings = false
     @State private var sortOrder: SortOrder = .mostRecent
     @FocusState private var isSearchFocused: Bool
-    @State private var isSearchExpanded = false
     @State private var assetToDelete: AssetItem? = nil
     @State private var showDeleteConfirmation = false
 
     @State private var contextTarget: ContextTarget?
+    /// Right-click menu of a collection / board card.
+    @State private var cardMenu: CardMenuTarget?
+    /// Rename prompt (collections and boards).
+    @State private var renameTarget: RenameTarget?
+    @State private var renameText = ""
     /// Whether the custom "+" (add) menu is open.
     @State private var showAddMenu = false
     /// Whether the "Library ▾" switcher menu is open.
@@ -276,13 +298,6 @@ struct GalleryGridView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            // Floating Add Button (FAB)
-            if !isTrashView {
-                addFAB
-                    .padding(.trailing, 28)
-                    .padding(.bottom, 28)
-            }
-
             if selectedAsset != nil {
                 AssetDetailView(
                     selectedAsset: $selectedAsset,
@@ -295,6 +310,12 @@ struct GalleryGridView: View {
             // Custom right-click context menu (dark panel + dimmed backdrop)
             if let target = contextTarget {
                 contextMenuOverlay(target)
+            }
+
+            // Right-click menu of a collection / board card.
+            if let target = cardMenu {
+                cardMenuOverlay(target)
+                    .zIndex(12)
             }
 
             // Custom "+" add menu (same style as the right-click menu).
@@ -390,6 +411,29 @@ struct GalleryGridView: View {
             }
         }
         .onAppear {
+            // A TextField becomes first responder when the window opens; give the
+            // keyboard back to the library so ⌘V / ⌘⌫ work right away.
+            DispatchQueue.main.async {
+                isSearchFocused = false
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+            #if DEBUG
+            // Screenshot hook: `open Magpie.app --args -debugOpenMenu asset|add|library`
+            switch UserDefaults.standard.string(forKey: "debugOpenMenu") {
+            case "asset":
+                if let first = visibleAssets.first {
+                    contextTarget = ContextTarget(asset: first, frame: CGRect(x: 360, y: 300, width: 200, height: 200))
+                }
+            case "collection":
+                selectedTab = .collections
+                if let name = collectionNames.first {
+                    cardMenu = .collection(name: name, frame: CGRect(x: 260, y: 160, width: 260, height: 260))
+                }
+            case "add": showAddMenu = true
+            case "library": showLibraryMenu = true
+            default: break
+            }
+            #endif
             // Make sure a library exists and is active before any seeding below,
             // so new collection objects get stamped with the right library.
             LibraryManager.ensureActive(context: modelContext)
@@ -420,6 +464,14 @@ struct GalleryGridView: View {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
             debouncedSearch = searchText
+        }
+        .alert(renameTitle, isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } }
+        )) {
+            TextField("Name", text: $renameText)
+            Button("Rename") { commitRename() }
+            Button("Cancel", role: .cancel) { renameTarget = nil }
         }
         .confirmationDialog(
             "Are you sure you want to permanently delete \"\(assetToDelete?.title ?? "")\"?",
@@ -484,22 +536,36 @@ struct GalleryGridView: View {
 
     private var topBar: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .center) {
-                // Left & Right
-                HStack(alignment: .center) {
-                    brandMark
-                    Spacer()
-                    if !isTrashView { rightToolbarIcons }
-                }
-                .padding(.leading, 20)
-                .padding(.trailing, 20)
+            // Row 1 shares its line with the traffic lights: library switcher +
+            // search on the left, the tab capsule centred, app actions on the right.
+            GeometryReader { geo in
+                ZStack(alignment: .center) {
+                    HStack(alignment: .center, spacing: 10) {
+                        // Left group stops short of the centred tab capsule
+                        // (≈360 pt wide); the search field gives way first.
+                        HStack(spacing: 10) {
+                            libraryMenu
+                                .layoutPriority(1)
+                            searchField
+                        }
+                        .frame(
+                            width: max(0, geo.size.width / 2 - 180 - 12 - MagpieTheme.trafficLightInset),
+                            alignment: .leading
+                        )
+                        Spacer(minLength: 0)
+                        appActions
+                    }
+                    .padding(.leading, MagpieTheme.trafficLightInset)
+                    .padding(.trailing, 16)
 
-                // Center (Segmented Control)
-                topSegmentedControl
+                    topSegmentedControl
+                }
+                .frame(width: geo.size.width, height: 44)
             }
-            .padding(.top, MagpieTheme.titleBarInset)
+            .frame(height: 44)
+            .padding(.top, MagpieTheme.trafficLightCenterY - 22)
             .padding(.bottom, 14)
-            
+
             // Row 2: Tabs and Filters — library-only. Categories (All / Unsorted /
             // Trash) and the color/column/sort controls don't apply to Collections
             // or Boards, so the whole row is hidden there.
@@ -512,99 +578,105 @@ struct GalleryGridView: View {
                     controlCluster
                 }
                 .padding(.horizontal, 24)
-                .padding(.bottom, 16)
+                .padding(.bottom, 12)
             }
         }
     }
 
-    private var brandMark: some View {
-        HStack(spacing: 12) {
-            Image("BrandIcon")
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 28, height: 28)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    private var searchPlaceholder: String {
+        switch selectedTab {
+        case .library: return "Search library"
+        case .collections: return "Search collections"
+        case .spaces: return "Search boards"
+        }
+    }
 
-            libraryMenu
+    /// Always-visible search capsule ("Search library  ⌘F").
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
 
-
-            // Collapsed search — icon only, expands on click (matches GatherOS)
-            if isSearchExpanded {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-
-                    TextField("Search...", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .frame(width: 150)
-                        .focused($isSearchFocused)
-                        .onSubmit {
-                            if searchText.isEmpty { collapseSearch() }
-                        }
-                        .onKeyPress(.escape) {
-                            searchText = ""
-                            collapseSearch()
-                            return .handled
-                        }
-
-                    Button {
-                        searchText = ""
-                        collapseSearch()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
+            TextField(searchPlaceholder, text: $searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .focused($isSearchFocused)
+                .onKeyPress(.escape) {
+                    searchText = ""
+                    isSearchFocused = false
+                    return .handled
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(MagpieTheme.hairline, lineWidth: 1)
-                        )
-                )
-                .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
+
+            if searchText.isEmpty {
+                Text("⌘F")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
             } else {
                 Button {
-                    expandSearch()
+                    searchText = ""
                 } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13, weight: .medium))
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Search (⌘F)")
+                .help("Clear search")
             }
         }
+        .padding(.leading, 13)
+        .padding(.trailing, 6)
+        .frame(minWidth: 38, maxWidth: 250)
+        .frame(height: 38)
+        .contentShape(Capsule())
+        .onTapGesture { isSearchFocused = true }
+        .toolbarPill()
     }
 
     // MARK: - Library switcher
 
-    /// The "Library ▾" button. Opens a custom styled menu (see libraryMenuOverlay)
-    /// instead of a native Menu — that's what removes the blue focus ring and lets
-    /// the dropdown match the app's add/right-click menus.
+    /// Number of live (non-trash) saves in the active library.
+    private var liveCount: Int { assets.reduce(0) { $1.isTrash ? $0 : $0 + 1 } }
+
+    /// The "My Library 48 ⇅" capsule. Opens a custom styled menu (see
+    /// libraryMenuOverlay) instead of a native Menu, so it matches the app's
+    /// other menus and shows no focus ring.
     private var libraryMenu: some View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showLibraryMenu.toggle() }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 9) {
+                Image("BrandIcon")
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 30, height: 30)
+                    .clipShape(Circle())
+
                 Text(currentLibraryName)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+
+                Text("\(liveCount)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color(red: 153/255, green: 153/255, blue: 158/255))
+                    .monospacedDigit()
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.3))
+                    .foregroundStyle(Color(red: 153/255, green: 153/255, blue: 153/255))
             }
-            .contentShape(Rectangle())
+            .padding(.leading, 4)
+            .padding(.trailing, 12)
+            .frame(height: 38)
+            .contentShape(Capsule())
+            .toolbarPill()
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -627,9 +699,9 @@ struct GalleryGridView: View {
                 onImport: { importLibrary() },
                 onDismiss: { closeLibraryMenu() }
             )
-            // Sit just below the "My Library" label (brand icon + spacing).
-            .padding(.leading, 56)
-            .padding(.top, MagpieTheme.titleBarInset + 44)
+            // Hang just below the "My Library" capsule.
+            .padding(.leading, MagpieTheme.trafficLightInset)
+            .padding(.top, MagpieTheme.trafficLightCenterY + 19 + 8)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
         }
         .onExitCommand { closeLibraryMenu() }
@@ -687,32 +759,19 @@ struct GalleryGridView: View {
     }
 
     private func expandSearch() {
-        withAnimation(MagpieTheme.uiMotion) {
-            isSearchExpanded = true
-        }
-        // Focus after the field exists in the hierarchy
-        DispatchQueue.main.async {
-            isSearchFocused = true
-        }
-    }
-
-    private func collapseSearch() {
-        isSearchFocused = false
-        withAnimation(MagpieTheme.uiMotion) {
-            isSearchExpanded = false
-        }
+        isSearchFocused = true
     }
 
     private var topSegmentedControl: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(MainTab.allCases) { tab in
                 let isSelected = selectedTab == tab
-                
+
                 let textColor: Color = {
                     if isSelected {
-                        return isDarkMode ? Color.black : Color.white
+                        return isDarkMode ? Color(white: 0.07) : Color.white
                     } else {
-                        return isDarkMode ? Color.white.opacity(0.8) : Color.black.opacity(0.7)
+                        return isDarkMode ? Color.white.opacity(0.8) : Color(white: 0.07).opacity(0.85)
                     }
                 }()
 
@@ -723,57 +782,59 @@ struct GalleryGridView: View {
                 } label: {
                     tabLabel(for: tab)
                         .foregroundStyle(textColor)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 18)
+                        .frame(height: 36)
                         .background(
                             // The active capsule is a single shared shape that
                             // slides between tabs instead of popping in place.
                             ZStack {
                                 if isSelected {
                                     Capsule()
-                                        .fill(isDarkMode ? Color.white : Color.black)
+                                        .fill(isDarkMode ? Color.white.opacity(0.94) : Color(white: 0.07))
+                                        .shadow(color: .black.opacity(isDarkMode ? 0.25 : 0.18), radius: 4, y: 2)
                                         .matchedGeometryEffect(id: "activeTabCapsule", in: animationNamespace)
                                 }
                             }
                         )
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(4)
-        .background(
-            Capsule()
-                .fill(isDarkMode ? Color.white.opacity(0.08) : Color.white)
-                .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 2)
-        )
-        .overlay(
-            Capsule()
-                .stroke(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 1)
-        )
+        .toolbarPill()
     }
 
     @ViewBuilder
     private func tabLabel(for tab: MainTab) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             switch tab {
             case .library:
                 Image(systemName: "books.vertical.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
             case .collections:
                 Image(systemName: "folder.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
             case .spaces:
                 Image(systemName: "rectangle.3.group.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
             }
             Text(tab.rawValue)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
         }
     }
 
-    private var rightToolbarIcons: some View {
-        HStack(spacing: 6) {
-            toolbarIconButton(icon: isDarkMode ? "sun.max.fill" : "moon", tooltip: "Toggle Dark Mode") {
+    /// Right-hand capsule: blue "+" (add menu) · dark-mode toggle · settings.
+    private var appActions: some View {
+        HStack(spacing: 2) {
+            if !isTrashView {
+                addButton
+                Rectangle()
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(width: 1, height: 18)
+                    .padding(.horizontal, 6)
+            }
+            toolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", tooltip: "Toggle Dark Mode") {
                 withAnimation(MagpieTheme.uiMotion) {
                     isDarkMode.toggle()
                 }
@@ -782,6 +843,10 @@ struct GalleryGridView: View {
                 withAnimation(MagpieTheme.overlayMotion) { showSettings.toggle() }
             }
         }
+        .padding(.leading, 3)
+        .padding(.trailing, 4)
+        .frame(height: 38)
+        .toolbarPill()
     }
 
     /// Dimmed backdrop + the centered settings window. Clicking the backdrop or
@@ -810,8 +875,8 @@ struct GalleryGridView: View {
     private func toolbarIconButton(icon: String, tooltip: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(0.48))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255))
                 .frame(width: 32, height: 32)
                 .contentShape(Circle())
         }
@@ -861,41 +926,32 @@ struct GalleryGridView: View {
         try? modelContext.save()
     }
 
-    // MARK: - Floating Add Button
+    // MARK: - Add Button
 
-    @State private var isFABHovered = false
-
-    private var addFAB: some View {
+    /// The pale-blue glass "+" in the right toolbar capsule; opens the add menu.
+    private var addButton: some View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
         } label: {
             ZStack {
-                Circle()
-                    .fill(isDarkMode ? Color.white : Color.black)
-                    .shadow(color: Color.black.opacity(0.22), radius: 12, x: 0, y: 6)
-                    .shadow(color: Color.black.opacity(0.08), radius: 2, x: 0, y: 1)
-
+                AccentGlassCircle()
                 Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(isDarkMode ? Color.black : Color.white)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(MagpieTheme.accentGlassInk)
                     // Spin into an "×" while the menu is open.
                     .rotationEffect(.degrees(showAddMenu ? 45 : 0))
             }
-            .frame(width: 58, height: 58)
-            .scaleEffect(isFABHovered ? 1.06 : 1.0)
-            .animation(MagpieTheme.microMotion, value: isFABHovered)
+            .frame(width: 32, height: 32)
             .animation(MagpieTheme.menuMotion, value: showAddMenu)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.microAnimated)
         .focusable(false)
-        .onHover { hovering in
-            isFABHovered = hovering
-        }
+        .help("Add")
     }
 
-    /// Dimmed backdrop + custom add menu anchored just above the FAB.
+    /// Dimmed backdrop + custom add menu dropping down from the toolbar "+".
     private var addMenuOverlay: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack(alignment: .topTrailing) {
             Color.black.opacity(0.18)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
@@ -910,10 +966,10 @@ struct GalleryGridView: View {
                 onSkill: { showSkillSheet = true },
                 onMCPServer: { showMCPServerSheet = true }
             )
-            // Sit above the 58pt FAB (28pt bottom inset + height + gap).
-            .padding(.trailing, 28)
-            .padding(.bottom, 28 + 58 + 12)
-            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomTrailing)))
+            // Hang under the toolbar capsule, right-aligned with it.
+            .padding(.trailing, 16)
+            .padding(.top, MagpieTheme.trafficLightCenterY + 19 + 8)
+            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
         }
         .onExitCommand { closeAddMenu() }
     }
@@ -922,8 +978,17 @@ struct GalleryGridView: View {
         withAnimation(MagpieTheme.menuMotion) { showAddMenu = false }
     }
 
+    private func count(for category: SidebarCategory) -> Int {
+        switch category {
+        case .all: return liveCount
+        case .unsorted: return assets.reduce(0) { !$1.isTrash && $1.isUnassigned ? $0 + 1 : $0 }
+        case .trash: return assets.count - liveCount
+        }
+    }
+
+    /// "All 48 · Unsorted 3 · Trash 2" segmented capsule.
     private var categoryTabs: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 2) {
             ForEach(SidebarCategory.allCases) { category in
                 let isSelected = selectedCategory == category
                 Button {
@@ -931,24 +996,35 @@ struct GalleryGridView: View {
                         selectedCategory = category
                     }
                 } label: {
-                    Text(category.rawValue)
-                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.38))
-                        .padding(.bottom, 10)
-                        .overlay(alignment: .bottom) {
-                            // The underline is a single shared shape that glides
-                            // to the selected category instead of blinking on/off.
+                    HStack(spacing: 7) {
+                        Text(category.rawValue)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isSelected
+                                ? Color.primary
+                                : (isDarkMode ? Color.white.opacity(0.5) : Color(red: 125/255, green: 125/255, blue: 130/255)))
+                        Text("\(count(for: category))")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(isDarkMode ? Color.white.opacity(0.4) : Color(red: 165/255, green: 165/255, blue: 170/255))
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 13)
+                    .frame(height: 30)
+                    .background(
+                        ZStack {
                             if isSelected {
                                 Capsule()
-                                    .fill(Color.primary)
-                                    .frame(height: 2.5)
-                                    .matchedGeometryEffect(id: "categoryUnderline", in: animationNamespace)
+                                    .fill(isDarkMode ? Color.white.opacity(0.12) : Color.black.opacity(0.07))
+                                    .matchedGeometryEffect(id: "categoryCapsule", in: animationNamespace)
                             }
                         }
+                    )
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(3)
+        .toolbarPill()
     }
 
     private var filterBadgeBar: some View {
@@ -1049,21 +1125,9 @@ struct GalleryGridView: View {
                             .hoverLift()
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        Menu {
-                            ForEach(ExportTarget.allCases) { target in
-                                Button(target.menuLabel) {
-                                    pendingExport = PendingExport(name: name, assets: items, target: target)
-                                }
-                            }
-                        } label: {
-                            Label("Export for…", systemImage: "shippingbox.and.arrow.backward")
-                        }
-                        Divider()
-                        Button(role: .destructive) {
-                            deleteCollection(name)
-                        } label: {
-                            Label("Delete Collection", systemImage: "trash")
+                    .onRightClick(in: .named("gallerySpace")) { frame in
+                        withAnimation(MagpieTheme.menuMotion) {
+                            cardMenu = .collection(name: name, frame: frame)
                         }
                     }
                 }
@@ -1243,18 +1307,9 @@ struct GalleryGridView: View {
                             .hoverLift()
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        Button {
-                            duplicateBoard(board)
-                        } label: {
-                            Label("Duplicate", systemImage: "plus.square.on.square")
-                        }
-                        Divider()
-                        Button(role: .destructive) {
-                            if openBoard?.id == board.id { openBoard = nil }
-                            modelContext.delete(board)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+                    .onRightClick(in: .named("gallerySpace")) { frame in
+                        withAnimation(MagpieTheme.menuMotion) {
+                            cardMenu = .board(board, frame: frame)
                         }
                     }
                 }
@@ -1520,66 +1575,81 @@ struct GalleryGridView: View {
         }
     }
 
+    /// One capsule: colour swatches │ − ⊞ 4 + │ Most recent ▾
     private var controlCluster: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 2) {
             colorFilterRow
-
-            Slider(value: Binding(
-                get: { columnCount },
-                set: { newValue in
-                    withAnimation(MagpieTheme.uiMotion) {
-                        columnCount = newValue
-                    }
-                }
-            ), in: 2...6, step: 1)
-                .frame(width: 70)
-                .controlSize(.small)
-                .tint(isDarkMode ? Color.white.opacity(0.4) : Color.black.opacity(0.3))
-
+            clusterDivider
+            columnStepper
+            clusterDivider
             sortMenu
         }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .frame(height: 36)
+        .toolbarPill()
+    }
+
+    private var clusterDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.10))
+            .frame(width: 1, height: 18)
+            .padding(.horizontal, 6)
+    }
+
+    private var columnStepper: some View {
+        let ink = isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255)
+        let columns = Int(columnCount)
+        return HStack(spacing: 2) {
+            stepperButton("minus", enabled: columns > 2, help: "Fewer columns") { setColumns(columns - 1) }
+            HStack(spacing: 5) {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 11, weight: .medium))
+                Text("\(columns)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(ink)
+            .frame(minWidth: 31)
+            stepperButton("plus", enabled: columns < 6, help: "More columns") { setColumns(columns + 1) }
+        }
+        .foregroundStyle(ink)
+    }
+
+    private func setColumns(_ value: Int) {
+        withAnimation(MagpieTheme.uiMotion) {
+            columnCount = Double(min(6, max(2, value)))
+        }
+    }
+
+    private func stepperButton(_ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .contentShape(Circle())
+                .opacity(enabled ? 1 : 0.3)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(help)
     }
 
     // MARK: - Color Filter Swatches
 
     private var colorFilterRow: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             ForEach(BaseColor.allCases) { base in
                 ColorFilterSwatch(
                     base: base,
-                    isActive: activeColorFilter == base,
-                    isDimmed: activeColorFilter != nil && activeColorFilter != base
+                    isActive: activeColorFilter == base
                 ) {
                     withAnimation(MagpieTheme.uiMotion) {
                         activeColorFilter = (activeColorFilter == base) ? nil : base
                     }
                 }
             }
-
-            if activeColorFilter != nil {
-                Button {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        activeColorFilter = nil
-                    }
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .transition(.scale.combined(with: .opacity))
-                .help("Clear color filter")
-            }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(
-            Capsule()
-                .fill(isDarkMode ? Color.white.opacity(0.06) : Color.white.opacity(0.55))
-                .overlay(
-                    Capsule().stroke(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.06), lineWidth: 1)
-                )
-        )
     }
 
     private var sortMenu: some View {
@@ -1590,19 +1660,14 @@ struct GalleryGridView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(sortOrder.rawValue)
-                    .font(.system(size: 13, weight: .medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-            }
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 14)
+            // One Text so the borderless Menu can't reorder icon and title.
+            (Text(sortOrder.rawValue).font(.system(size: 13, weight: .semibold))
+             + Text("  ")
+             + Text(Image(systemName: "chevron.down")).font(.system(size: 9, weight: .bold)))
+            .foregroundStyle(isDarkMode ? Color.white.opacity(0.9) : Color(white: 0.13))
+            .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(
-                Capsule()
-                    .stroke(Color.black.opacity(0.08), lineWidth: 1)
-            )
+            .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -1630,17 +1695,17 @@ struct GalleryGridView: View {
 
     private func masonryGrid(_ items: [AssetItem], showsCollectionRow: Bool = true) -> some View {
         GeometryReader { geometry in
-            let spacing: CGFloat = 14
+            let spacing: CGFloat = 16
             let columns = distributeToColumns(items, availableWidth: geometry.size.width)
-            
-            // Calculate column width in points
-            let colWidth = max(100, (geometry.size.width - CGFloat(columns.count - 1) * spacing - 40) / CGFloat(columns.count))
+
+            // Calculate column width in points (28 pt side margins)
+            let colWidth = max(100, (geometry.size.width - CGFloat(columns.count - 1) * spacing - 56) / CGFloat(columns.count))
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                 // Collection stack cards (only on "All", no filters/search)
                 if showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
-                    && searchText.isEmpty && !allCollections.isEmpty {
+                    && searchText.isEmpty {
                     collectionStackRow
                 }
 
@@ -1674,9 +1739,9 @@ struct GalleryGridView: View {
                     }
                 }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 80) // Extra bottom padding for FAB
+                .padding(.horizontal, 28)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
         }
     }
@@ -1687,7 +1752,7 @@ struct GalleryGridView: View {
         let groups = self.groups
 
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 ForEach(groups.names, id: \.self) { name in
                     let items = groups.items(in: name)
                     Button {
@@ -1700,58 +1765,104 @@ struct GalleryGridView: View {
                     }
                     .buttonStyle(.plain)
                 }
+
+                Button {
+                    showNewCollectionSheet = true
+                } label: {
+                    newCollectionTile
+                }
+                .buttonStyle(.plain)
             }
-            .padding(2) // room for card shadows
+            .padding(4) // room for card shadows
         }
     }
 
-    private func collectionStackCard(name: String, items: [AssetItem]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Fanned preview stack
-            ZStack {
-                ForEach(Array(items.prefix(3).enumerated().reversed()), id: \.element.id) { index, item in
-                    Group {
-                        if !item.relativeFilePath.isEmpty, item.assetType != .codeSnippet {
-                            CachedImageView(relativePath: item.relativeFilePath, maxSize: 200)
-                                .frame(width: 96, height: 96)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        } else {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                                .frame(width: 96, height: 96)
-                                .overlay(
-                                    Image(systemName: item.assetType.iconName)
-                                        .font(.system(size: 22))
-                                        .foregroundStyle(.secondary)
-                                )
-                        }
-                    }
-                    .rotationEffect(.degrees(Double(index) * 5 - 4))
-                    .offset(x: CGFloat(index) * 5, y: CGFloat(index) * -2)
-                    .shadow(color: .black.opacity(0.10), radius: 4, y: 2)
-                }
-            }
-            .frame(width: 110, height: 104)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(1)
-                Text("\(items.count) \(items.count == 1 ? "save" : "saves")")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
+    /// One preview tile of a collection card: the asset's thumbnail, or its
+    /// code / type icon on a dark tile when it has no picture.
+    @ViewBuilder
+    private func stackTile(_ item: AssetItem, width: CGFloat, height: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Group {
+            if !item.relativeFilePath.isEmpty, item.assetType != .codeSnippet {
+                CachedImageView(relativePath: item.relativeFilePath, maxSize: 300, contentMode: .fill)
+            } else if let code = item.codeContent, !code.isEmpty {
+                Text(code)
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(Color(white: 0.55))
+                    .lineLimit(5)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Color(red: 22/255, green: 23/255, blue: 26/255))
+            } else {
+                Color(red: 42/255, green: 43/255, blue: 48/255)
+                    .overlay(
+                        Image(systemName: item.assetType.iconName)
+                            .font(.system(size: 20))
+                            .foregroundStyle(.white.opacity(0.6))
+                    )
             }
         }
+        .frame(width: width, height: height)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
+    }
+
+    private func collectionStackCard(name: String, items: [AssetItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Two fanned previews: the second save tilted behind the newest.
+            ZStack(alignment: .topLeading) {
+                if items.count > 1 {
+                    stackTile(items[1], width: 110, height: 84)
+                        .rotationEffect(.degrees(5))
+                        .offset(x: 22, y: 4)
+                }
+                if let first = items.first {
+                    stackTile(first, width: 118, height: 92)
+                        .offset(x: 10, y: 16)
+                }
+            }
+            .frame(width: 136, height: 120, alignment: .topLeading)
+
+            Text(name)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .padding(.top, 14)
+                .padding(.bottom, 2)
+            Text("\(items.count) \(items.count == 1 ? "save" : "saves")")
+                .font(.system(size: 13))
+                .foregroundStyle(isDarkMode ? Color.white.opacity(0.5) : Color(white: 0.53))
+        }
         .padding(14)
+        .frame(width: 164, height: 206, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isDarkMode ? Color.white.opacity(0.05) : Color.white.opacity(0.75))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(isDarkMode ? Color.white.opacity(0.05) : Color.white)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.06), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.05), lineWidth: 1)
                 )
         )
+    }
+
+    /// Dashed "+ New collection" tile at the end of the library's collection row.
+    private var newCollectionTile: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .regular))
+            Text("New collection")
+                .font(.system(size: 14))
+        }
+        .foregroundStyle(isDarkMode ? Color.white.opacity(0.45) : Color(white: 0.47))
+        .frame(width: 164, height: 206)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    isDarkMode ? Color.white.opacity(0.18) : Color(white: 0.8),
+                    style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                )
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - Empty State
@@ -1891,7 +2002,7 @@ struct GalleryGridView: View {
 
     // MARK: - Custom Context Menu
 
-    private let contextMenuWidth: CGFloat = 232
+    private let contextMenuWidth: CGFloat = 240
 
     private func contextMenuOverlay(_ target: ContextTarget) -> some View {
         GeometryReader { geo in
@@ -1908,6 +2019,9 @@ struct GalleryGridView: View {
                     collections: collectionNames,
                     onCreateCollection: { createCollectionEntity($0) },
                     isTrash: isTrashView,
+                    // Not enough room on the right for the 240 pt fly-out.
+                    submenuOnLeft: min(target.frame.minX, geo.size.width - contextMenuWidth - 12)
+                        + contextMenuWidth + 246 > geo.size.width,
                     onOpen: { selectedAsset = target.asset },
                     onCopyPrompt: { copyPrompt(target.asset) },
                     onCopyImage: canCopyImage(target.asset) ? { copyImageToPasteboard(target.asset) } : nil,
@@ -1947,6 +2061,131 @@ struct GalleryGridView: View {
     private func revealInFinder(_ asset: AssetItem) {
         let url = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    // MARK: - Collection / board card menus
+
+    private func cardMenuOverlay(_ target: CardMenuTarget) -> some View {
+        GeometryReader { geo in
+            // Open near the middle of the card, kept on screen.
+            let x = min(target.frame.midX, max(8, geo.size.width - contextMenuWidth - 12))
+            let y = min(target.frame.midY, max(8, geo.size.height - 260))
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.18)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissCardMenu() }
+
+                MagpieMenu(
+                    entries: cardMenuEntries(target),
+                    width: contextMenuWidth,
+                    submenuOnLeft: x + contextMenuWidth + 246 > geo.size.width,
+                    onDismiss: { dismissCardMenu() }
+                )
+                .offset(x: x, y: y)
+                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
+            }
+            .onExitCommand { dismissCardMenu() }
+        }
+    }
+
+    private func dismissCardMenu() {
+        withAnimation(MagpieTheme.menuMotion) { cardMenu = nil }
+    }
+
+    private func cardMenuEntries(_ target: CardMenuTarget) -> [MenuEntry] {
+        switch target {
+        case .collection(let name, _):
+            let items = assets(inCollection: name)
+            let exports: [MenuEntry] = ExportTarget.allCases.map { exportTarget in
+                .action(exportTarget.shortLabel, detail: exportTarget.menuDetail) {
+                    pendingExport = PendingExport(name: name, assets: items, target: exportTarget)
+                }
+            }
+            return [
+                .action("Open") {
+                    withAnimation(MagpieTheme.uiMotion) { openCollection = name }
+                },
+                .action("Rename") { beginRename(.collection(name)) },
+                .divider("1"),
+                .submenu("Export for…", icon: "square.and.arrow.down", exports),
+                .action("Duplicate") { duplicateCollection(name) },
+                .divider("2"),
+                .action("Delete collection", destructive: true) { deleteCollection(name) },
+            ]
+        case .board(let board, _):
+            return [
+                .action("Open") {
+                    withAnimation(MagpieTheme.overlayMotion) { openBoard = board }
+                },
+                .action("Rename") { beginRename(.board(board)) },
+                .action("Duplicate") { duplicateBoard(board) },
+                .divider("1"),
+                .action("Delete board", destructive: true) {
+                    if openBoard?.id == board.id { openBoard = nil }
+                    modelContext.delete(board)
+                },
+            ]
+        }
+    }
+
+    // MARK: - Rename
+
+    private var renameTitle: String {
+        switch renameTarget {
+        case .board: return "Rename board"
+        default: return "Rename collection"
+        }
+    }
+
+    private func beginRename(_ target: RenameTarget) {
+        switch target {
+        case .collection(let name): renameText = name
+        case .board(let board): renameText = board.title
+        }
+        // Let the menu close before the alert comes up.
+        DispatchQueue.main.async { renameTarget = target }
+    }
+
+    private func commitRename() {
+        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        defer { renameTarget = nil }
+        guard !newName.isEmpty, let target = renameTarget else { return }
+        switch target {
+        case .board(let board):
+            board.title = newName
+            board.dateModified = Date()
+        case .collection(let oldName):
+            guard newName != oldName else { return }
+            // Merge into an existing collection of that name instead of clashing.
+            let clash = activeCollections.contains { $0.name.caseInsensitiveCompare(newName) == .orderedSame }
+            for asset in assets where asset.inCollection(oldName) {
+                asset.removeFromCollection(oldName)
+                asset.addToCollection(newName)
+            }
+            for collection in activeCollections where collection.name == oldName {
+                if clash { modelContext.delete(collection) } else { collection.name = newName }
+            }
+            if !clash && !activeCollections.contains(where: { $0.name == newName }) {
+                createCollectionEntity(newName)
+            }
+            if activeCollectionFilter == oldName { activeCollectionFilter = newName }
+            if openCollection == oldName { openCollection = newName }
+        }
+    }
+
+    /// Copy a collection: a new "<name> copy" holding the same saves.
+    private func duplicateCollection(_ name: String) {
+        var copyName = name + " copy"
+        var n = 2
+        while collectionNames.contains(copyName) {
+            copyName = "\(name) copy \(n)"
+            n += 1
+        }
+        createCollectionEntity(copyName)
+        for asset in assets(inCollection: name) {
+            asset.addToCollection(copyName)
+        }
     }
 
     private func dismissContextMenu() {
@@ -2059,7 +2298,6 @@ struct GalleryGridView: View {
 struct ColorFilterSwatch: View {
     let base: BaseColor
     let isActive: Bool
-    let isDimmed: Bool
     let action: () -> Void
 
     @State private var isHovered = false
@@ -2069,22 +2307,19 @@ struct ColorFilterSwatch: View {
             Circle()
                 .fill(base.swatch)
                 .frame(width: 14, height: 14)
+                .padding(3)
                 .overlay(
+                    // Selection ring with a small gap around the swatch.
                     Circle()
-                        .stroke(Color.white.opacity(isActive ? 0.9 : 0.25), lineWidth: isActive ? 2 : 1)
+                        .strokeBorder(Color.primary.opacity(isActive ? 0.75 : 0), lineWidth: 1.5)
                 )
-                .overlay(
-                    // Selection ring outside the swatch
-                    Circle()
-                        .stroke(base.swatch.opacity(isActive ? 0.5 : 0), lineWidth: 2)
-                        .padding(-3)
-                )
-                .scaleEffect(isHovered || isActive ? 1.25 : 1.0)
-                .opacity(isDimmed ? 0.35 : 1.0)
+                .scaleEffect(isHovered && !isActive ? 1.15 : 1.0)
                 .animation(MagpieTheme.microMotion, value: isHovered)
                 .animation(MagpieTheme.uiMotion, value: isActive)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, -3)
         .onHover { isHovered = $0 }
         .help(base.label)
     }

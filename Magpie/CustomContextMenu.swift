@@ -67,67 +67,274 @@ extension View {
     }
 }
 
-// MARK: - Menu item model
+// MARK: - Menu model
 
-struct AssetMenuItem: Identifiable {
-    let id = UUID()
-    var title: String
-    var systemImage: String
-    var isDestructive: Bool = false
-    var showsChevron: Bool = false
-    var action: () -> Void
+/// One line of a Magpie menu: an action, a fly-out submenu, a divider or a
+/// custom view (e.g. an inline name field). `id` is derived from the title so
+/// it stays stable when the menu is rebuilt (hover / open-submenu state).
+struct MenuEntry: Identifiable {
+    enum Kind {
+        case action(() -> Void)
+        case submenu([MenuEntry])
+        case divider
+        case custom(AnyView)
+    }
+
+    var id: String
+    var title: String = ""
+    /// Faint text on the right ("CLAUDE.md", "Codex · Cursor").
+    var detail: String? = nil
+    var icon: String? = nil
+    var isDestructive = false
+    var isChecked = false
+    /// Close the whole menu after the action runs.
+    var dismisses = true
+    var kind: Kind
+
+    static func action(_ title: String, detail: String? = nil, icon: String? = nil,
+                       destructive: Bool = false, checked: Bool = false, dismisses: Bool = true,
+                       _ action: @escaping () -> Void) -> MenuEntry {
+        MenuEntry(id: "a:" + title, title: title, detail: detail, icon: icon,
+                  isDestructive: destructive, isChecked: checked, dismisses: dismisses,
+                  kind: .action(action))
+    }
+
+    static func submenu(_ title: String, icon: String? = nil, _ entries: [MenuEntry]) -> MenuEntry {
+        MenuEntry(id: "s:" + title, title: title, icon: icon, kind: .submenu(entries))
+    }
+
+    static func divider(_ tag: String) -> MenuEntry {
+        MenuEntry(id: "d:" + tag, kind: .divider)
+    }
+
+    static func custom<V: View>(_ id: String, _ view: V) -> MenuEntry {
+        MenuEntry(id: "c:" + id, kind: .custom(AnyView(view)))
+    }
 }
 
 // MARK: - Shared menu palette + chrome
 
-/// All colors for the floating menus, derived from the current theme so the
-/// same panel works in both dark and light mode.
+/// Menu colours. Menus are always the dark panel from the design, in both the
+/// light and the dark app theme; the highlighted row is Magpie blue.
 struct MenuPalette {
-    let isDarkMode: Bool
-
-    var panel: Color { isDarkMode ? Color(red: 0.14, green: 0.14, blue: 0.155) : Color.white }
-    var stroke: Color { isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
-    var shadow: Color { Color.black.opacity(isDarkMode ? 0.40 : 0.16) }
-    var label: Color { isDarkMode ? .white : Color(red: 0.11, green: 0.11, blue: 0.13) }
-    var icon: Color { label.opacity(0.85) }
-    var hover: Color { isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.06) }
-    var divider: Color { isDarkMode ? Color.white.opacity(0.07) : Color.black.opacity(0.07) }
-    var secondary: Color { label.opacity(isDarkMode ? 0.35 : 0.4) }
-    var destructive: Color { Color(red: 0.92, green: 0.30, blue: 0.28) }
+    var panel: Color { Color(red: 30/255, green: 30/255, blue: 33/255).opacity(0.96) }
+    var stroke: Color { Color.white.opacity(0.08) }
+    var shadow: Color { Color.black.opacity(0.35) }
+    var label: Color { Color(white: 238/255) }
+    var detail: Color { Color.white.opacity(0.45) }
+    var detailHighlighted: Color { Color(red: 219/255, green: 232/255, blue: 255/255) }
+    var divider: Color { Color.white.opacity(0.10) }
+    var highlight: Color { MagpieTheme.accent }
+    var destructive: Color { Color(red: 1.0, green: 123/255, blue: 123/255) }
+    var destructiveHighlight: Color { Color(red: 229/255, green: 72/255, blue: 77/255) }
 }
 
-private extension View {
-    /// Applies the rounded panel background, border and shadow shared by both menus.
-    func menuPanelChrome(_ palette: MenuPalette) -> some View {
+extension View {
+    /// Rounded panel background, hairline border and deep shadow of every menu.
+    func menuPanelChrome(_ palette: MenuPalette = MenuPalette()) -> some View {
         self
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(palette.panel)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(palette.panel)
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(palette.stroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(palette.stroke, lineWidth: 0.5)
             )
-            .shadow(color: palette.shadow, radius: 22, x: 0, y: 12)
+            .shadow(color: palette.shadow, radius: 25, x: 0, y: 20)
     }
 }
 
-/// A thin separator used between groups of rows.
+/// A thin separator between groups of rows.
 private struct MenuDivider: View {
-    let palette: MenuPalette
+    let palette = MenuPalette()
     var body: some View {
         Rectangle()
             .fill(palette.divider)
             .frame(height: 1)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Menu panel
+
+/// The menu panel: rows highlight in blue under the pointer; a submenu row
+/// opens its entries in a second panel beside this one.
+struct MagpieMenu: View {
+    let entries: [MenuEntry]
+    var width: CGFloat = 240
+    /// Open submenus to the left (when the menu sits near the right edge).
+    var submenuOnLeft = false
+    let onDismiss: () -> Void
+
+    @State private var hovered: String?
+    #if DEBUG
+    // Screenshot hook: `-debugOpenSubmenu "s:Add to collection"`
+    @State private var openSubmenu: String? = UserDefaults.standard.string(forKey: "debugOpenSubmenu")
+    #else
+    @State private var openSubmenu: String?
+    #endif
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(entries) { entry in
+                switch entry.kind {
+                case .divider:
+                    MenuDivider()
+                case .custom(let view):
+                    view
+                case .action(let action):
+                    Button {
+                        action()
+                        if entry.dismisses { onDismiss() }
+                    } label: {
+                        MenuRowLabel(entry: entry, isHighlighted: hovered == entry.id, showsChevron: false)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside {
+                            hovered = entry.id
+                            openSubmenu = nil
+                        } else if hovered == entry.id {
+                            hovered = nil
+                        }
+                    }
+                case .submenu(let children):
+                    Button {
+                        openSubmenu = entry.id
+                    } label: {
+                        MenuRowLabel(entry: entry,
+                                     isHighlighted: hovered == entry.id || openSubmenu == entry.id,
+                                     showsChevron: true)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside {
+                            hovered = entry.id
+                            openSubmenu = entry.id
+                        }
+                    }
+                    .overlay(alignment: submenuOnLeft ? .topTrailing : .topLeading) {
+                        if openSubmenu == entry.id {
+                            MagpieMenu(entries: children, width: 240, onDismiss: onDismiss)
+                                // Panel padding (6) + a 6 pt gap between panels.
+                                .offset(x: submenuOnLeft ? -width : width, y: -6)
+                                .transition(.opacity)
+                        }
+                    }
+                    .zIndex(openSubmenu == entry.id ? 1 : 0)
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: width)
+        .menuPanelChrome()
+        .fixedSize()
+    }
+}
+
+/// The look of one menu row: title, optional leading icon, faint detail text,
+/// check mark or submenu chevron, blue pill when highlighted.
+struct MenuRowLabel: View {
+    let entry: MenuEntry
+    let isHighlighted: Bool
+    let showsChevron: Bool
+    private let palette = MenuPalette()
+
+    var body: some View {
+        let ink: Color = isHighlighted ? .white : (entry.isDestructive ? palette.destructive : palette.label)
+        HStack(spacing: 10) {
+            if let icon = entry.icon {
+                Image(systemName: icon)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .frame(width: 16)
+            }
+            Text(entry.title)
+                .font(.system(size: 13.5))
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 12)
+            if let detail = entry.detail {
+                Text(detail)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(isHighlighted ? palette.detailHighlighted : palette.detail)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            if entry.isChecked {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(isHighlighted ? palette.detailHighlighted : palette.detail)
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isHighlighted
+                      ? (entry.isDestructive ? palette.destructiveHighlight : palette.highlight)
+                      : Color.clear)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
+/// "New collection…" row that turns into an inline name field.
+private struct NewCollectionMenuField: View {
+    let onCreate: (String) -> Void
+    @State private var isEditing = false
+    @State private var name = ""
+    @State private var isHovered = false
+    @FocusState private var focused: Bool
+    private let palette = MenuPalette()
+
+    var body: some View {
+        if isEditing {
+            TextField("Collection name", text: $name)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(palette.label)
+                .focused($focused)
+                .onSubmit {
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { onCreate(trimmed) }
+                    isEditing = false
+                    name = ""
+                }
+                .onExitCommand { isEditing = false }
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                )
+                .onAppear { DispatchQueue.main.async { focused = true } }
+        } else {
+            Button {
+                isEditing = true
+            } label: {
+                MenuRowLabel(entry: .action("New collection…") {}, isHighlighted: isHovered, showsChevron: false)
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovered = $0 }
+        }
     }
 }
 
 // MARK: - Add (+) menu
 
-/// The styled menu shown by the floating "+" button. Same look as the
-/// right-click menu, themed for light/dark.
+/// The menu shown by the toolbar "+" button.
 struct AddMenuView: View {
     let isDarkMode: Bool
     let onDismiss: () -> Void
@@ -137,36 +344,22 @@ struct AddMenuView: View {
     let onSkill: () -> Void
     let onMCPServer: () -> Void
 
-    private var palette: MenuPalette { MenuPalette(isDarkMode: isDarkMode) }
-
     var body: some View {
-        VStack(spacing: 2) {
-            row("Import files", "doc.badge.plus", onImport)
-            row("Add web link", "link", onWebLink)
-            row("Add code snippet", "curlybraces", onCodeSnippet)
-            MenuDivider(palette: palette)
-            row("Add skill", "sparkles.rectangle.stack", onSkill)
-            row("Add MCP server", "server.rack", onMCPServer)
-        }
-        .padding(6)
-        .frame(width: 220)
-        .menuPanelChrome(palette)
-        .fixedSize()
-    }
-
-    private func row(_ title: String, _ image: String, _ action: @escaping () -> Void) -> some View {
-        ContextMenuRow(
-            item: AssetMenuItem(title: title, systemImage: image) { action(); onDismiss() },
-            palette: palette
-        )
+        MagpieMenu(entries: [
+            .action("Import files…", detail: "Images, video", onImport),
+            .action("Web link", onWebLink),
+            .action("Code snippet", onCodeSnippet),
+            .divider("1"),
+            .action("Skill", detail: "SKILL.md", onSkill),
+            .action("MCP server", onMCPServer),
+        ], width: 240, onDismiss: onDismiss)
     }
 }
 
 // MARK: - Library switcher menu
 
-/// The styled menu shown by the "Library ▾" brand mark — same panel look as the
-/// add (+) and right-click menus. Lists every library (a check marks the active
-/// one) and offers importing a shared library ZIP.
+/// The menu under the "My Library" capsule: every library (a check marks the
+/// open one), plus creating or importing a library.
 struct LibraryMenuView: View {
     let isDarkMode: Bool
     let libraries: [Library]
@@ -176,89 +369,23 @@ struct LibraryMenuView: View {
     let onImport: () -> Void
     let onDismiss: () -> Void
 
-    private var palette: MenuPalette { MenuPalette(isDarkMode: isDarkMode) }
-
     var body: some View {
-        VStack(spacing: 2) {
-            ForEach(libraries) { library in
-                LibraryMenuRow(
-                    name: library.name,
-                    isActive: library.id == activeID,
-                    palette: palette
-                ) {
-                    onDismiss(); onSelect(library)
-                }
+        var entries: [MenuEntry] = libraries.map { library in
+            var entry = MenuEntry.action(library.name, checked: library.id == activeID) {
+                onSelect(library)
             }
-
-            MenuDivider(palette: palette)
-
-            ContextMenuRow(
-                item: AssetMenuItem(title: "New Library", systemImage: "plus") {
-                    onDismiss(); onNewLibrary()
-                },
-                palette: palette
-            )
-            ContextMenuRow(
-                item: AssetMenuItem(title: "Import Library (ZIP)…", systemImage: "square.and.arrow.down") {
-                    onDismiss(); onImport()
-                },
-                palette: palette
-            )
+            entry.id = "lib:" + library.id.uuidString
+            return entry
         }
-        .padding(6)
-        .frame(width: 240)
-        .menuPanelChrome(palette)
-        .fixedSize()
+        entries.append(.divider("1"))
+        entries.append(.action("New library", onNewLibrary))
+        entries.append(.action("Import library…", detail: "ZIP", onImport))
+        return MagpieMenu(entries: entries, width: 240, onDismiss: onDismiss)
     }
 }
 
-/// A library row: a books glyph, the name, and a trailing accent check when it's
-/// the one currently open.
-private struct LibraryMenuRow: View {
-    let name: String
-    let isActive: Bool
-    let palette: MenuPalette
-    let action: () -> Void
-    @State private var isHovered = false
+// MARK: - Asset right-click menu
 
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "books.vertical")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(palette.icon)
-                    .frame(width: 18, alignment: .center)
-
-                Text(name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(palette.label)
-                    .lineLimit(1)
-
-                Spacer(minLength: 8)
-
-                if isActive {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(MagpieTheme.accent)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isHovered ? palette.hover : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
-// MARK: - Menu panel
-
-/// The styled dark menu panel. Supports a main page plus "Add to collection /
-/// project" sub-pages so we never need floating native submenus.
 struct AssetContextMenuView: View {
     let asset: AssetItem
     let isDarkMode: Bool
@@ -268,6 +395,7 @@ struct AssetContextMenuView: View {
     /// menu instead of having to open the inspector first.
     let onCreateCollection: (String) -> Void
     let isTrash: Bool
+    var submenuOnLeft = false
 
     let onOpen: () -> Void
     let onCopyPrompt: () -> Void
@@ -280,228 +408,54 @@ struct AssetContextMenuView: View {
     let onDeletePermanently: () -> Void
     let onDismiss: () -> Void
 
-    private enum Page { case main, collections }
-    @State private var page: Page = .main
-
-    private var palette: MenuPalette { MenuPalette(isDarkMode: isDarkMode) }
-
-    // Inline "New collection…" field state (collections sub-page).
-    @State private var isCreatingCollection = false
-    @State private var newCollectionName = ""
-    @FocusState private var newCollectionFocused: Bool
-
     var body: some View {
-        VStack(spacing: 2) {
-            switch page {
-            case .main:        mainPage
-            case .collections:
-                assignPage(title: "Add to Collection", options: collections, selected: asset.collectionNames) { name in
-                    if let name { asset.toggleCollection(name) } else { asset.setCollections([]) }
-                }
-            }
-        }
-        .padding(6)
-        .frame(width: 232)
-        .menuPanelChrome(palette)
-        .fixedSize()
+        MagpieMenu(entries: entries, width: 240, submenuOnLeft: submenuOnLeft, onDismiss: onDismiss)
     }
 
-    // MARK: Pages
-
-    @ViewBuilder
-    private var mainPage: some View {
+    private var entries: [MenuEntry] {
         if isTrash {
-            row(.init(title: "Restore", systemImage: "arrow.uturn.backward") {
-                onRestore(); onDismiss()
-            })
-            divider
-            row(.init(title: "Delete Permanently", systemImage: "trash.slash", isDestructive: true) {
-                onDeletePermanently(); onDismiss()
-            })
-        } else {
-            row(.init(title: "Open", systemImage: "arrow.up.left.and.arrow.down.right") {
-                onOpen(); onDismiss()
-            })
-            divider
-            if !asset.prompt.isEmpty {
-                row(.init(title: "Copy Prompt", systemImage: "doc.on.doc") {
-                    onCopyPrompt(); onDismiss()
-                })
-            }
-            if let onCopyImage {
-                row(.init(title: "Copy Image", systemImage: "photo.on.rectangle") {
-                    onCopyImage(); onDismiss()
-                })
-            }
-            divider
-            row(.init(title: "Add to Collection", systemImage: "folder.badge.plus", showsChevron: true) {
-                page = .collections
-            })
-            divider
-            row(.init(title: "Duplicate", systemImage: "plus.square.on.square") {
-                onDuplicate(); onDismiss()
-            })
-            if let onRevealInFinder {
-                row(.init(title: "Reveal in Finder", systemImage: "folder") {
-                    onRevealInFinder(); onDismiss()
-                })
-            }
-            if let onExport {
-                row(.init(title: "Export…", systemImage: "square.and.arrow.up") {
-                    onExport(); onDismiss()
-                })
-            }
-            divider
-            row(.init(title: "Move to Trash", systemImage: "trash", isDestructive: true) {
-                onTrash(); onDismiss()
-            })
+            return [
+                .action("Restore", onRestore),
+                .divider("1"),
+                .action("Delete permanently", destructive: true, onDeletePermanently),
+            ]
         }
+
+        var list: [MenuEntry] = [.action("Open", onOpen), .divider("1")]
+        if !asset.prompt.isEmpty { list.append(.action("Copy prompt", onCopyPrompt)) }
+        if let onCopyImage { list.append(.action("Copy image", onCopyImage)) }
+        list.append(.submenu("Add to collection", collectionEntries))
+        list.append(.divider("2"))
+        list.append(.action("Duplicate", onDuplicate))
+        if let onRevealInFinder { list.append(.action("Reveal in Finder", onRevealInFinder)) }
+        if let onExport { list.append(.action("Export…", onExport)) }
+        list.append(.divider("3"))
+        list.append(.action("Move to Trash", destructive: true, onTrash))
+        return list
     }
 
-    @ViewBuilder
-    private func assignPage(title: String, options: [String], selected: [String] = [],
-                            assign: @escaping (String?) -> Void) -> some View {
-        // Header with back button
-        Button {
-            page = .main
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 11, weight: .bold))
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                Spacer()
-            }
-            .foregroundStyle(palette.label.opacity(0.55))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-
-        divider
-
-        // Create a new collection right here, then drop the asset into it.
-        if title.contains("Collection") {
-            if isCreatingCollection {
-                newCollectionField(assign: assign)
-            } else {
-                row(.init(title: "New Collection…", systemImage: "plus") {
-                    isCreatingCollection = true
-                    DispatchQueue.main.async { newCollectionFocused = true }
-                })
-            }
-            divider
-        }
-
-        if options.isEmpty {
-            Text("No \(title.contains("Collection") ? "collections" : "projects") yet")
-                .font(.system(size: 12))
-                .foregroundStyle(palette.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            // Tap toggles membership; the menu stays open so several collections
-            // can be added in one go (a checkmark shows the current ones).
-            ForEach(options, id: \.self) { name in
-                let isOn = selected.contains(name)
-                row(.init(title: name, systemImage: isOn ? "checkmark.circle.fill" : "circle") {
-                    assign(name)
+    /// Collections submenu: tap toggles membership and keeps the menu open, so
+    /// several collections can be ticked in one go.
+    private var collectionEntries: [MenuEntry] {
+        var list: [MenuEntry] = [
+            .custom("new", NewCollectionMenuField { name in
+                onCreateCollection(name)
+                if !asset.inCollection(name) { asset.toggleCollection(name) }
+                onDismiss()
+            }),
+        ]
+        if !collections.isEmpty {
+            list.append(.divider("c1"))
+            for name in collections {
+                list.append(.action(name, checked: asset.collectionNames.contains(name), dismisses: false) {
+                    asset.toggleCollection(name)
                 })
             }
         }
-
-        divider
-        row(.init(title: title.contains("Collection") ? "Remove from All" : "Remove from Project",
-                  systemImage: "minus.circle") {
-            assign(nil); onDismiss()
-        })
-    }
-
-    /// Inline text field for naming a new collection inside the menu.
-    private func newCollectionField(assign: @escaping (String?) -> Void) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "folder.badge.plus")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(palette.icon)
-                .frame(width: 18, alignment: .center)
-
-            TextField("Name", text: $newCollectionName)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(palette.label)
-                .focused($newCollectionFocused)
-                .onSubmit { commitNewCollection(assign: assign) }
+        if !asset.collectionNames.isEmpty {
+            list.append(.divider("c2"))
+            list.append(.action("Remove from all") { asset.setCollections([]) })
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-    }
-
-    private func commitNewCollection(assign: @escaping (String?) -> Void) {
-        let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            isCreatingCollection = false
-            return
-        }
-        onCreateCollection(name)
-        assign(name)
-        newCollectionName = ""
-        isCreatingCollection = false
-        onDismiss()
-    }
-
-    // MARK: Pieces
-
-    private var divider: some View {
-        MenuDivider(palette: palette)
-    }
-
-    private func row(_ item: AssetMenuItem) -> some View {
-        ContextMenuRow(item: item, palette: palette)
-    }
-}
-
-struct ContextMenuRow: View {
-    let item: AssetMenuItem
-    let palette: MenuPalette
-    @State private var isHovered = false
-
-    private var tint: Color {
-        item.isDestructive ? palette.destructive : palette.label
-    }
-
-    var body: some View {
-        Button(action: item.action) {
-            HStack(spacing: 10) {
-                Image(systemName: item.systemImage)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(item.isDestructive ? tint.opacity(0.95) : palette.icon)
-                    .frame(width: 18, alignment: .center)
-
-                Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(tint)
-
-                Spacer(minLength: 8)
-
-                if item.showsChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(palette.secondary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isHovered
-                          ? (item.isDestructive ? tint.opacity(0.16) : palette.hover)
-                          : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        return list
     }
 }

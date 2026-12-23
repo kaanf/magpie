@@ -19,13 +19,13 @@ enum BaseColor: String, CaseIterable, Identifiable, Codable {
     /// Swatch color shown in the filter row
     var swatch: Color {
         switch self {
-        case .red:    return Color(red: 0.91, green: 0.26, blue: 0.21)
-        case .orange: return Color(red: 0.96, green: 0.55, blue: 0.14)
-        case .yellow: return Color(red: 0.98, green: 0.80, blue: 0.18)
-        case .green:  return Color(red: 0.30, green: 0.69, blue: 0.31)
-        case .blue:   return Color(red: 0.22, green: 0.51, blue: 0.92)
-        case .purple: return Color(red: 0.58, green: 0.34, blue: 0.92)
-        case .pink:   return Color(red: 0.93, green: 0.38, blue: 0.65)
+        case .red:    return Color(red: 229/255, green: 72/255, blue: 77/255)
+        case .orange: return Color(red: 247/255, green: 107/255, blue: 21/255)
+        case .yellow: return Color(red: 245/255, green: 197/255, blue: 24/255)
+        case .green:  return Color(red: 48/255, green: 164/255, blue: 108/255)
+        case .blue:   return Color(red: 59/255, green: 130/255, blue: 246/255)
+        case .purple: return Color(red: 142/255, green: 78/255, blue: 198/255)
+        case .pink:   return Color(red: 233/255, green: 61/255, blue: 130/255)
         }
     }
 
