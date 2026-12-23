@@ -75,8 +75,12 @@ struct MagpieApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // Narrowest window where the centred tabs keep their labels
+                // and the filter row still fits.
+                .frame(minWidth: 720, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1100, height: 700)
         .commands {
