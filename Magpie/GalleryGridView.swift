@@ -548,11 +548,13 @@ struct GalleryGridView: View {
             GeometryReader { geo in
                 let plan = toolbarPlan(width: geo.size.width)
                 ZStack(alignment: .leading) {
-                    HStack(spacing: 10) {
-                        libraryMenu
+                    HStack(spacing: 12) {
+                        brandMark
                             .fixedSize()
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { switcherWidth = $0 }
-                        searchControl
+                        if plan.showsSearch {
+                            searchControl
+                        }
                     }
                     .fixedSize()
                     .padding(.leading, 20)
@@ -599,24 +601,30 @@ struct GalleryGridView: View {
     struct ToolbarPlan {
         var tabsX: CGFloat
         var compactTabs: Bool
+        /// Search is left out on narrow windows: its open field would run
+        /// into the tabs.
+        var showsSearch: Bool
     }
 
     /// Centre the tabs when the left group leaves room, otherwise start them
     /// just after it; icon-only tabs when even that doesn't fit.
     private func toolbarPlan(width w: CGFloat) -> ToolbarPlan {
         let gap: CGFloat = 12
-        // The collapsed search icon (26 pt) is what counts; the open field
-        // may run over the tabs while it's in use.
-        let leftEnd = 20 + switcherWidth + 10 + 26 + gap
+        let openSearchWidth: CGFloat = 12 + 6 + 150 + 6 + 12 + 20
+        let leftEnd = 20 + switcherWidth + gap
         let rightEdge = w - 20 - actionsWidth - gap
         let compactTabsWidth: CGFloat = 3 * 40 + 2 * 2 + 6
+
+        let showsSearch = (w - fullTabsWidth) / 2 - gap >= leftEnd + openSearchWidth
 
         func x(_ tabsW: CGFloat) -> CGFloat? {
             let x = max((w - tabsW) / 2, leftEnd)
             return x + tabsW <= rightEdge ? x : nil
         }
-        if let x = x(fullTabsWidth) { return ToolbarPlan(tabsX: x, compactTabs: false) }
-        return ToolbarPlan(tabsX: x(compactTabsWidth) ?? leftEnd, compactTabs: true)
+        if let x = x(fullTabsWidth) {
+            return ToolbarPlan(tabsX: x, compactTabs: false, showsSearch: showsSearch)
+        }
+        return ToolbarPlan(tabsX: x(compactTabsWidth) ?? leftEnd, compactTabs: true, showsSearch: showsSearch)
     }
 
     // MARK: - Search (as in Manather: an icon that opens into a small field)
@@ -704,39 +712,33 @@ struct GalleryGridView: View {
     /// The "My Library 48 ⇅" capsule. Opens a custom styled menu (see
     /// libraryMenuOverlay) instead of a native Menu, so it matches the app's
     /// other menus and shows no focus ring.
+    /// App icon + "My Library ⇅", as in Manather.
+    private var brandMark: some View {
+        HStack(spacing: 12) {
+            Image("BrandIcon")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 28, height: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+            libraryMenu
+        }
+    }
+
     private var libraryMenu: some View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showLibraryMenu.toggle() }
         } label: {
-            HStack(spacing: 8) {
-                Image("BrandIcon")
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 24, height: 24)
-                    .clipShape(Circle())
-
-                // Long names are shortened by hand: the capsule sizes to fit.
-                Text(currentLibraryName.count > 22
-                     ? String(currentLibraryName.prefix(21)) + "…"
-                     : currentLibraryName)
-                    .font(.system(size: 13, weight: .semibold))
+            HStack(spacing: 5) {
+                Text(currentLibraryName)
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.primary)
-                    .lineLimit(1)
-
-                Text("\(liveCount)")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color(red: 153/255, green: 153/255, blue: 158/255))
-                    .monospacedDigit()
 
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(Color(red: 153/255, green: 153/255, blue: 153/255))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.3))
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 10)
-            .frame(height: 32)
-            .contentShape(Capsule())
-            .toolbarPill()
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
