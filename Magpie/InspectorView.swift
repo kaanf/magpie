@@ -11,7 +11,7 @@ import AppKit
 
 // MARK: - Color Constants
 
-private enum InspectorColors {
+enum InspectorColors {
     static let background = MagpieTheme.viewerBackground
     static let cardBackground = MagpieTheme.viewerPanel
     static let fieldBackground = MagpieTheme.viewerField
@@ -21,6 +21,38 @@ private enum InspectorColors {
     static let tertiaryText = Color.white.opacity(0.38)
     static let accentTeal = MagpieTheme.accent
     static let divider = Color.white.opacity(0.06)
+    /// Section labels (#7D7D82).
+    static let labelText = Color(red: 125/255, green: 125/255, blue: 130/255)
+    /// Placeholder text in every inspector field (same grey as the labels).
+    static let placeholder = labelText
+    /// Pill / box fill and hairline.
+    static let pillFill = Color.white.opacity(0.07)
+    static let pillStroke = Color.white.opacity(0.08)
+}
+
+/// Pale-blue glass capsule used for the inspector's primary action.
+struct AccentGlassCapsule: View {
+    var body: some View {
+        Capsule()
+            .fill(MagpieTheme.accentGlass)
+            .overlay(
+                // Top shine and soft bottom shade, like the design's gel button.
+                VStack(spacing: 0) {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        .frame(height: 10)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 3)
+                    Spacer(minLength: 0)
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, Color(red: 67/255, green: 90/255, blue: 135/255).opacity(0.28)], startPoint: .top, endPoint: .bottom))
+                        .frame(height: 14)
+                        .padding(.horizontal, 5)
+                        .padding(.bottom, 2)
+                }
+            )
+            .shadow(color: .black.opacity(0.35), radius: 5, y: 4)
+    }
 }
 
 struct InspectorView: View {
@@ -39,6 +71,8 @@ struct InspectorView: View {
     @State private var isNoteExpanded = false
     @State private var isGenerating = false
     @State private var genMessage: String? = nil
+    @State private var isDescribing = false
+    @State private var describeMessage: String? = nil
 
     var body: some View {
         Group {
@@ -48,19 +82,23 @@ struct InspectorView: View {
                 emptyState
             }
         }
-        .frame(minWidth: 270, idealWidth: 310, maxWidth: 380)
+        .frame(minWidth: 300, idealWidth: 368, maxWidth: 368)
         .background(
             ZStack {
-                VisualEffectView(material: .underWindowBackground, blendingMode: .withinWindow)
-                Color(red: 0.045, green: 0.05, blue: 0.055, opacity: 0.85)
+                // The viewer is always dark, so force the dark material even in
+                // light mode (otherwise the blur comes out pale grey).
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.72)
             }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
         )
-        .shadow(color: Color.black.opacity(0.35), radius: 15, x: 0, y: 5)
+        .shadow(color: Color.black.opacity(0.45), radius: 20, x: 0, y: 12)
     }
 
     // MARK: - Empty State
@@ -83,116 +121,137 @@ struct InspectorView: View {
 
     private func inspectorContent(for asset: AssetItem) -> some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
                 // Header
                 HStack {
                     Text("Details")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(InspectorColors.primaryText)
 
                     Spacer()
 
                     Image(systemName: "info.circle")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(InspectorColors.tertiaryText)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color(white: 0.73))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.08)))
                 }
-                .padding(.bottom, 16)
 
-                // Thumbnail with format badge
+                // Preview with format badge
                 thumbnailSection(for: asset)
-                    .padding(.bottom, 12)
 
                 // Color Palette
                 colorPaletteSection(for: asset)
-                    .padding(.bottom, 14)
 
-                // Action button: Visit Site for web links, Generate Variation for
-                // bitmap media. Code/MCP/skill assets get no image action.
+                // Primary action: Visit Site for web links, Generate Variation
+                // for bitmap media.
                 if asset.assetType == .webLink {
                     visitSiteButton(for: asset)
-                        .padding(.bottom, 20)
                 } else if asset.assetType == .image || asset.assetType == .gif {
                     generateVariationButton
-                        .padding(.bottom, 20)
                 }
 
                 // Name
-                sectionLabel("Name")
-                darkTextField(
-                    text: Binding(
-                        get: { asset.title },
-                        set: { asset.title = $0 }
-                    ),
-                    placeholder: "Untitled"
-                )
-                .padding(.bottom, 16)
+                VStack(alignment: .leading, spacing: 0) {
+                    sectionLabel("Name")
+                    pillTextField(
+                        text: Binding(
+                            get: { asset.title },
+                            set: { asset.title = $0 }
+                        ),
+                        placeholder: "Untitled"
+                    )
+                }
 
-                // URL
-                sectionLabel("URL")
-                darkTextField(
-                    text: Binding(
-                        get: { asset.sourceURL },
-                        set: { asset.sourceURL = $0 }
-                    ),
-                    placeholder: "https://..."
-                )
-                .padding(.bottom, 16)
-
-                // Note — collapsed "+ Add a note" until clicked or non-empty
-                noteSection(for: asset)
-                    .padding(.bottom, 20)
+                // URL (+ the collapsed note right under it)
+                VStack(alignment: .leading, spacing: 0) {
+                    sectionLabel("URL")
+                    pillTextField(
+                        text: Binding(
+                            get: { asset.sourceURL },
+                            set: { asset.sourceURL = $0 }
+                        ),
+                        placeholder: "https://…",
+                        icon: "link"
+                    )
+                    noteSection(for: asset)
+                        .padding(.top, 10)
+                        .padding(.leading, 4)
+                }
 
                 // Image Prompt
-                HStack(alignment: .center) {
-                    HStack(spacing: 4) {
-                        Text("✦")
-                            .font(.system(size: 11))
-                        Text("Image Prompt")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(InspectorColors.secondaryText)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("Image prompt")
+                            .font(.system(size: 11, weight: .semibold))
+                            .textCase(.uppercase)
+                            .tracking(0.66)
 
-                    Spacer()
+                        Spacer()
 
-                    Button("Copy") {
-                        copyToClipboard(asset.prompt)
+                        Button {
+                            copyToClipboard(asset.prompt)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text("Copy")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(Color(white: 0.8))
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                        }
+                        .buttonStyle(.microAnimated)
+                        .disabled(asset.prompt.isEmpty)
+                        .opacity(asset.prompt.isEmpty ? 0.45 : 1.0)
+                        .help("Copy prompt")
+
+                        Button {
+                            describePrompt()
+                        } label: {
+                            Group {
+                                if isDescribing {
+                                    ProgressView().controlSize(.mini).tint(.white)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                            }
+                            .foregroundStyle(Color(white: 0.8))
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color.white.opacity(0.08)))
+                        }
+                        .buttonStyle(.microAnimated)
+                        .disabled(isDescribing || asset.relativeFilePath.isEmpty)
+                        .help("Let AI write a prompt for this image")
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(InspectorColors.secondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.white.opacity(0.12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .stroke(Color.white.opacity(0.15))
-                            )
+                    .foregroundStyle(InspectorColors.labelText)
+                    .padding(.leading, 2)
+                    .padding(.bottom, 7)
+
+                    boxTextEditor(
+                        text: Binding(
+                            get: { asset.prompt },
+                            set: { asset.prompt = $0 }
+                        ),
+                        placeholder: "No prompt yet. Write one, or let AI describe the image.",
+                        minHeight: 72
                     )
-                    .buttonStyle(.microAnimated)
-                    .disabled(asset.prompt.isEmpty)
-                    .opacity(asset.prompt.isEmpty ? 0.4 : 1.0)
 
-                    Button {
-                        copyToClipboard(asset.prompt)
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(InspectorColors.tertiaryText)
+                    if let describeMessage {
+                        Text(describeMessage)
+                            .font(.system(size: 11))
+                            .foregroundStyle(InspectorColors.labelText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 6)
+                            .padding(.leading, 4)
+                            .transition(.opacity)
                     }
-                    .buttonStyle(.microAnimated)
-                    .disabled(asset.prompt.isEmpty)
                 }
-                .padding(.bottom, 8)
-
-                darkTextEditor(
-                    text: Binding(
-                        get: { asset.prompt },
-                        set: { asset.prompt = $0 }
-                    ),
-                    minHeight: 90
-                )
-                .padding(.bottom, 20)
 
                 // Collections — chips with × (an asset can be in several at once)
                 ChipAssignSection(
@@ -204,26 +263,21 @@ struct InspectorView: View {
                     ),
                     options: collectionNames
                 )
-                .padding(.bottom, 16)
 
                 // Tags
                 TagsSection(asset: asset)
-                    .padding(.bottom, 16)
 
                 // Date info
                 HStack {
                     Text("Added")
-                        .font(.system(size: 11))
-                        .foregroundStyle(InspectorColors.tertiaryText)
                     Spacer()
                     Text(asset.dateAdded, style: .date)
-                        .font(.system(size: 11))
-                        .foregroundStyle(InspectorColors.tertiaryText)
                 }
-
-                Spacer(minLength: 30)
+                .font(.system(size: 11))
+                .foregroundStyle(InspectorColors.tertiaryText)
+                .padding(.top, 4)
             }
-            .padding(20)
+            .padding(18)
         }
         .onAppear {
             if let currentAsset = self.asset {
@@ -232,11 +286,31 @@ struct InspectorView: View {
         }
         .onChange(of: self.asset) { oldValue, newValue in
             isNoteExpanded = false
+            describeMessage = nil
             if let newValue = newValue {
                 loadDominantColors(for: newValue)
             } else {
                 dominantColors = []
                 colorHexes = []
+            }
+        }
+    }
+
+    /// Asks the default AI provider to describe the image as a prompt.
+    private func describePrompt() {
+        guard let asset, !isDescribing else { return }
+        isDescribing = true
+        withAnimation { describeMessage = nil }
+        Task {
+            do {
+                let prompt = try await AIClient.describePrompt(for: asset)
+                asset.prompt = prompt
+                isDescribing = false
+            } catch {
+                isDescribing = false
+                withAnimation {
+                    describeMessage = (error as? AIError)?.errorDescription ?? error.localizedDescription
+                }
             }
         }
     }
@@ -249,22 +323,19 @@ struct InspectorView: View {
                 NSWorkspace.shared.open(url)
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "safari")
-                    .font(.system(size: 12))
-                Text("Visit Site")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Visit site")
+                    .font(.system(size: 14, weight: .semibold))
                 Image(systemName: "arrow.up.right")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
             }
-            .foregroundStyle(InspectorColors.primaryText.opacity(0.92))
+            .foregroundStyle(MagpieTheme.accentGlassInk)
+            .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(0.12))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-            )
+            .frame(height: 40)
+            .background(AccentGlassCapsule())
         }
         .buttonStyle(.microAnimated)
         .disabled(asset.sourceURL.isEmpty)
@@ -279,28 +350,25 @@ struct InspectorView: View {
             Button {
                 generateVariation()
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     if isGenerating {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(MagpieTheme.accentGlassInk)
                         Text("Generating…")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                     } else {
-                        Text("✦")
-                            .font(.system(size: 12))
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 12, weight: .bold))
                         Text("Generate variation")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                     }
                 }
-                .foregroundStyle(InspectorColors.primaryText.opacity(0.92))
+                .foregroundStyle(MagpieTheme.accentGlassInk)
+                .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(
-                    Capsule()
-                        .fill(Color.white.opacity(0.12))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                )
+                .frame(height: 40)
+                .background(AccentGlassCapsule())
             }
             .buttonStyle(.microAnimated)
             .disabled(isGenerating)
@@ -308,7 +376,7 @@ struct InspectorView: View {
 
             if let genMessage {
                 Text(genMessage)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(InspectorColors.tertiaryText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -372,60 +440,59 @@ struct InspectorView: View {
                     isNoteExpanded = true
                 }
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 9, weight: .bold))
-                    Text("Add a note")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(InspectorColors.secondaryText.opacity(0.7))
+                Text("+ Add a note")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
             }
             .buttonStyle(.plain)
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Note")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(InspectorColors.secondaryText)
-                darkTextEditor(
+            VStack(alignment: .leading, spacing: 0) {
+                sectionLabel("Note")
+                boxTextEditor(
                     text: Binding(
                         get: { asset.notes },
                         set: { asset.notes = $0 }
                     ),
-                    minHeight: 50
+                    placeholder: "Write a note…",
+                    minHeight: 56
                 )
             }
+            .padding(.leading, -4)
         }
     }
 
     // MARK: - Thumbnail
 
     private func thumbnailSection(for asset: AssetItem) -> some View {
-        VStack(spacing: 12) {
-            ZStack(alignment: .topTrailing) {
-                if asset.assetType == .webLink {
-                    webLinkThumbnail(for: asset)
-                } else if asset.assetType == .codeSnippet || asset.assetType == .mcpServer || asset.assetType == .skill {
-                    codeSnippetThumbnail(for: asset)
-                } else {
-                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: 500)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-
-                // Format badge
-                Text(asset.fileFormat)
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule()
-                            .fill(Color.black.opacity(0.5))
-                    )
-                    .padding(8)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return ZStack(alignment: .topTrailing) {
+            if asset.assetType == .codeSnippet || asset.assetType == .mcpServer || asset.assetType == .skill {
+                codeSnippetThumbnail(for: asset)
+            } else if asset.assetType == .webLink && asset.relativeFilePath.isEmpty {
+                webLinkThumbnail(for: asset)
+            } else {
+                // Fixed-height preview, cropped from the upper part like the design.
+                Color.clear
+                    .overlay(alignment: .top) {
+                        CachedImageView(relativePath: asset.relativeFilePath, maxSize: 800, contentMode: .fill)
+                    }
+                    .clipped()
             }
-            .frame(maxWidth: .infinity)
-            .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+
+            // Format badge
+            Text(asset.fileFormat)
+                .font(.system(size: 10.5, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(Capsule().fill(Color.black.opacity(0.55)))
+                .padding(10)
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 196)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
     }
 
     // MARK: - Color Palette Section
@@ -485,45 +552,59 @@ struct InspectorView: View {
     private func sectionLabel(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(InspectorColors.secondaryText)
+            .foregroundStyle(InspectorColors.labelText)
             .textCase(.uppercase)
-            .tracking(0.7)
-            .padding(.bottom, 6)
+            .tracking(0.66)
+            .padding(.leading, 2)
+            .padding(.bottom, 7)
     }
 
-    private func darkTextField(text: Binding<String>, placeholder: String) -> some View {
-        TextField(placeholder, text: text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .foregroundStyle(InspectorColors.primaryText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
-            )
+    /// 38 pt capsule field, optionally with a leading icon (URL).
+    private func pillTextField(text: Binding<String>, placeholder: String, icon: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 110/255, green: 110/255, blue: 115/255))
+            }
+            TextField("", text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(InspectorColors.primaryText)
+                .inspectorPlaceholder(placeholder, when: text.wrappedValue.isEmpty, size: 13.5)
+        }
+        .padding(.horizontal, 15)
+        .frame(height: 38)
+        .background(Capsule().fill(InspectorColors.pillFill))
+        .overlay(Capsule().strokeBorder(InspectorColors.pillStroke, lineWidth: 0.5))
     }
 
-    private func darkTextEditor(text: Binding<String>, minHeight: CGFloat) -> some View {
-        TextEditor(text: text)
-            .font(.system(size: 13))
-            .foregroundStyle(InspectorColors.primaryText)
-            .scrollContentBackground(.hidden)
-            .scrollIndicators(.hidden)
-            .padding(6)
-            .frame(minHeight: minHeight, maxHeight: minHeight + 60)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
-            )
+    /// Rounded text box with a placeholder (prompt, note).
+    private func boxTextEditor(text: Binding<String>, placeholder: String, minHeight: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return ZStack(alignment: .topLeading) {
+            if text.wrappedValue.isEmpty {
+                Text(placeholder)
+                    .font(.system(size: 13))
+                    .lineSpacing(3)
+                    .foregroundStyle(InspectorColors.placeholder)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .allowsHitTesting(false)
+            }
+            TextEditor(text: text)
+                .font(.system(size: 13))
+                .lineSpacing(3)
+                .foregroundStyle(InspectorColors.primaryText)
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.hidden)
+                // TextEditor has ~5 pt of its own inset; together = 14 / 12.
+                .padding(.horizontal, 9)
+                .padding(.vertical, 12)
+        }
+        .frame(minHeight: minHeight, maxHeight: minHeight + 80)
+        .background(shape.fill(InspectorColors.pillFill))
+        .overlay(shape.strokeBorder(InspectorColors.pillStroke, lineWidth: 0.5))
     }
 
     // MARK: - Helpers
@@ -619,16 +700,8 @@ struct InspectorView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .frame(height: 140)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(InspectorColors.cardBackground)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(InspectorColors.fieldBorder)
-                )
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(InspectorColors.pillFill)
     }
 
     private func codeSnippetThumbnail(for asset: AssetItem) -> some View {
@@ -688,21 +761,13 @@ struct ChipAssignSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 10, weight: .medium))
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundStyle(InspectorColors.secondaryText)
+            InspectorSectionLabel(title: title)
 
             FlowLayout(spacing: 6) {
                 ForEach(values, id: \.self) { value in
-                    HStack(spacing: 5) {
-                        Image(systemName: icon)
-                            .font(.system(size: 9, weight: .medium))
+                    HStack(spacing: 6) {
                         Text(value)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12.5))
                         Button {
                             values.removeAll { $0 == value }
                         } label: {
@@ -712,37 +777,15 @@ struct ChipAssignSection: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    .foregroundStyle(Color.white.opacity(0.88))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.12))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                    )
+                    .inspectorChip()
                 }
 
                 // "Add" chip — always present so more collections can be added.
-                HStack(spacing: 4) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 8, weight: .bold))
-                    Text("Add")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .foregroundStyle(Color.white.opacity(0.55))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(
-                    Capsule()
-                        .fill(Color.white.opacity(0.06))
-                        .overlay(
-                            Capsule().stroke(
-                                Color.white.opacity(0.2),
-                                style: StrokeStyle(lineWidth: 1, dash: [3, 2])
-                            )
-                        )
-                )
-                .onTapGesture { showPicker = true }
+                Text("+ Add")
+                    .font(.system(size: 12.5))
+                    .inspectorChip(style: .add)
+                    .contentShape(Capsule())
+                    .onTapGesture { showPicker = true }
                 .popover(isPresented: $showPicker, arrowEdge: .bottom) {
                     collectionPickerPopover
                 }
@@ -829,69 +872,45 @@ struct TagsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: "number")
-                    .font(.system(size: 10, weight: .medium))
-                Text("Tags")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundStyle(InspectorColors.secondaryText)
+            InspectorSectionLabel(title: "Tags")
 
             FlowLayout(spacing: 6) {
                 ForEach(asset.tags, id: \.self) { tag in
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         Text(tag)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12.5))
                         Button {
                             asset.tags.removeAll { $0 == tag }
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Color.white.opacity(0.5))
                         }
                         .buttonStyle(.plain)
                     }
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.12))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                    )
+                    .inspectorChip()
                 }
 
                 // Inline add tag field
                 HStack(spacing: 4) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(0.55))
-
                     if isAddingTag {
-                        TextField("tag", text: $newTagText)
+                        Text("+")
+                            .font(.system(size: 12.5))
+                        TextField("", text: $newTagText)
                             .textFieldStyle(.plain)
-                            .font(.system(size: 11))
+                            .font(.system(size: 12.5))
                             .foregroundStyle(Color.white)
-                            .frame(minWidth: 40, maxWidth: 80)
+                            .inspectorPlaceholder("tag", when: newTagText.isEmpty, size: 12.5)
+                            .frame(minWidth: 40, maxWidth: 90)
                             .focused($isAddingTag)
                             .onSubmit { commitTag() }
                     } else {
-                        Text("Add")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                        Text("+ Add tag")
+                            .font(.system(size: 12.5))
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(Color.white.opacity(0.06))
-                        .overlay(
-                            Capsule().stroke(
-                                Color.white.opacity(0.2),
-                                style: StrokeStyle(lineWidth: 1, dash: [3, 2])
-                            )
-                        )
-                )
+                .inspectorChip(style: .add)
+                .contentShape(Capsule())
                 .onTapGesture {
                     isAddingTag = true
                 }
@@ -901,26 +920,19 @@ struct TagsSection: View {
                 Button {
                     autoTag()
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         if isTagging {
                             ProgressView()
-                                .controlSize(.small)
-                                .tint(.white)
+                                .controlSize(.mini)
+                                .tint(Color(red: 201/255, green: 182/255, blue: 255/255))
                         } else {
                             Text("✦")
-                                .font(.system(size: 9))
+                                .font(.system(size: 11))
                         }
                         Text(isTagging ? "Tagging…" : "Auto-tag")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12.5))
                     }
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.12))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                    )
+                    .inspectorChip(style: .ai)
                 }
                 .buttonStyle(.microAnimated)
                 .disabled(isTagging)
@@ -983,6 +995,57 @@ struct TagsSection: View {
         }
         newTagText = ""
         isAddingTag = false
+    }
+}
+
+// MARK: - Inspector chips & labels
+
+struct InspectorSectionLabel: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(InspectorColors.labelText)
+            .textCase(.uppercase)
+            .tracking(0.66)
+            .padding(.leading, 2)
+    }
+}
+
+enum InspectorChipStyle { case value, add, ai }
+
+extension View {
+    /// Our own placeholder for plain text fields: the system one follows the
+    /// window's appearance and turns black in light mode on this dark panel.
+    func inspectorPlaceholder(_ text: String, when isEmpty: Bool, size: CGFloat) -> some View {
+        overlay(alignment: .leading) {
+            if isEmpty {
+                Text(text)
+                    .font(.system(size: size))
+                    .foregroundStyle(InspectorColors.placeholder)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    /// 28 pt capsule chip: a value, the outlined "+ Add" chip, or the violet AI chip.
+    func inspectorChip(style: InspectorChipStyle = .value) -> some View {
+        let fg: Color, bg: Color, stroke: Color
+        switch style {
+        case .value: fg = Color(white: 0.87); bg = Color.white.opacity(0.08); stroke = .clear
+        case .add:   fg = Color(white: 0.67); bg = .clear; stroke = Color.white.opacity(0.16)
+        case .ai:    fg = Color(red: 201/255, green: 182/255, blue: 255/255)
+                     bg = Color(red: 160/255, green: 130/255, blue: 255/255).opacity(0.12); stroke = .clear
+        }
+        return self
+            .foregroundStyle(fg)
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(Capsule().fill(bg))
+            .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
     }
 }
 

@@ -382,7 +382,7 @@ struct ContentView: View {
     /// seeded (activeID == nil) nothing is hidden, so the app never looks empty.
     private var libraryAssets: [AssetItem] {
         let activeID = UUID(uuidString: activeLibraryIDString)
-        return allAssets.filter { !$0.isDeleted && (activeID == nil || $0.libraryID == activeID) }
+        return allAssets.filter { !$0.isDeleted && $0.isShownInApp && (activeID == nil || $0.libraryID == activeID) }
     }
 
     var body: some View {

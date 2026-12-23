@@ -374,7 +374,7 @@ struct GalleryGridView: View {
         }
         .fileImporter(
             isPresented: $isImporting,
-            allowedContentTypes: [.image, .movie, .text, .sourceCode, .json],
+            allowedContentTypes: AppFeatures.textAssets ? [.image, .movie, .text, .sourceCode, .json] : [.image, .movie],
             allowsMultipleSelection: true
         ) { result in
             handleFileImport(result: result)
@@ -418,7 +418,7 @@ struct GalleryGridView: View {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
             #if DEBUG
-            // Screenshot hook: `open Magpie.app --args -debugOpenMenu asset|add|library`
+            // Screenshot hook: `open Magpie.app --args -debugOpenMenu asset|collection|add|library|detail`
             switch UserDefaults.standard.string(forKey: "debugOpenMenu") {
             case "asset":
                 if let first = visibleAssets.first {
@@ -431,6 +431,7 @@ struct GalleryGridView: View {
                 }
             case "add": showAddMenu = true
             case "library": showLibraryMenu = true
+            case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
             default: break
             }
             #endif
@@ -908,7 +909,7 @@ struct GalleryGridView: View {
             spaceName: "Design System"
         )
         
-        modelContext.insert(snippet)
+        if AppFeatures.textAssets { modelContext.insert(snippet) }
         modelContext.insert(link1)
         modelContext.insert(link2)
         
@@ -1134,6 +1135,7 @@ struct GalleryGridView: View {
             }
             .padding(24)
         }
+        .scrollTopFade()
     }
 
     /// Dashed "+" card that opens the new-collection sheet. Mirrors the "New
@@ -1305,6 +1307,7 @@ struct GalleryGridView: View {
             }
             .padding(24)
         }
+        .scrollTopFade()
     }
 
     private var newBoardCard: some View {
@@ -1732,6 +1735,10 @@ struct GalleryGridView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .scrollTopFade()
+            #if DEBUG
+            .debugInitialScroll()
+            #endif
         }
     }
 
@@ -2329,3 +2336,73 @@ struct CenteredToolbarRow: Layout {
         subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(sizes[2]))
     }
 }
+
+
+// MARK: - Scroll top fade
+
+/// Fades content out over the top edge of a scroll view once it has been
+/// scrolled, so cards dissolve into the toolbar instead of being cut off.
+/// At rest (offset 0) nothing is faded. The gradient mask is composited on the
+/// GPU, so it adds no per-card work.
+struct ScrollTopFade: ViewModifier {
+    var height: CGFloat = 72
+    @State private var isScrolled = false
+
+    /// smoothstep(t) = t²(3 − 2t), sampled at 9 points.
+    private static let easedStops: [(location: CGFloat, alpha: Double)] = (0...8).map { i in
+        let t = Double(i) / 8
+        return (CGFloat(t), t * t * (3 - 2 * t))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top > 2
+            } action: { _, scrolled in
+                withAnimation(.easeOut(duration: 0.2)) { isScrolled = scrolled }
+            }
+            .mask {
+                VStack(spacing: 0) {
+                    // Eased stops (smoothstep) instead of a linear ramp, so the
+                    // fade has no visible start or end line.
+                    LinearGradient(
+                        stops: Self.easedStops.map {
+                            .init(color: .black.opacity(isScrolled ? $0.alpha : 1), location: $0.location)
+                        },
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: height)
+                    Rectangle()
+                }
+            }
+    }
+}
+
+extension View {
+    func scrollTopFade(height: CGFloat = 72) -> some View {
+        modifier(ScrollTopFade(height: height))
+    }
+}
+
+#if DEBUG
+/// Screenshot hook: `--args -debugScrollY 300` starts the library scrolled.
+private struct DebugInitialScroll: ViewModifier {
+    @State private var position = ScrollPosition(edge: .top)
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .task {
+                let y = UserDefaults.standard.double(forKey: "debugScrollY")
+                guard y > 0 else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                position.scrollTo(y: y)
+            }
+    }
+}
+
+extension View {
+    func debugInitialScroll() -> some View { modifier(DebugInitialScroll()) }
+}
+#endif

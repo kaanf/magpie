@@ -81,7 +81,7 @@ final class GalleryDerivedCache {
         hasher.combine(items.count)
         for item in items {
             hasher.combine(item.id)
-            hasher.combine(item.aspectRatio)
+            hasher.combine(item.layoutAspectRatio)
         }
         let key = MasonryKey(items: hasher.finalize(), columns: count)
         if key == masonryKey { return masonry }
@@ -92,7 +92,7 @@ final class GalleryDerivedCache {
             var minIndex = 0
             for i in 1..<count where heights[i] < heights[minIndex] { minIndex = i }
             columns[minIndex].append(item)
-            heights[minIndex] += 1.0 / item.aspectRatio
+            heights[minIndex] += 1.0 / item.layoutAspectRatio
         }
         masonry = columns
         masonryKey = key

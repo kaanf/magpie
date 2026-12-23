@@ -68,7 +68,12 @@ enum MCPCapability: String, CaseIterable {
         }
     }
 
-    static func allows(toolNamed name: String) -> Bool { forTool(name).isEnabled }
+    static func allows(toolNamed name: String) -> Bool {
+        if !AppFeatures.textAssets, ["add_snippet", "add_skill", "add_mcp_server"].contains(name) {
+            return false
+        }
+        return forTool(name).isEnabled
+    }
 }
 
 @MainActor

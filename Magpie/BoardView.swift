@@ -30,7 +30,7 @@ struct BoardView: View {
 
     // Live assets, used both to resolve image items and to feed the Library panel.
     private var liveAssets: [AssetItem] {
-        allAssets.filter { !$0.isDeleted }
+        allAssets.filter { !$0.isDeleted && $0.isShownInApp }
     }
     /// Only the assets this board actually shows. This view re-renders on every
     /// pan/zoom frame while an item is selected (the selection toolbar tracks the

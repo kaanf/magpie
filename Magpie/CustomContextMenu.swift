@@ -406,14 +406,19 @@ struct AddMenuView: View {
     let onMCPServer: () -> Void
 
     var body: some View {
-        MagpieMenu(entries: [
+        var entries: [MenuEntry] = [
             .action("Import files…", detail: "Images, video", onImport),
             .action("Web link", onWebLink),
-            .action("Code snippet", onCodeSnippet),
-            .divider("1"),
-            .action("Skill", detail: "SKILL.md", onSkill),
-            .action("MCP server", onMCPServer),
-        ], onDismiss: onDismiss)
+        ]
+        if AppFeatures.textAssets {
+            entries += [
+                .action("Code snippet", onCodeSnippet),
+                .divider("1"),
+                .action("Skill", detail: "SKILL.md", onSkill),
+                .action("MCP server", onMCPServer),
+            ]
+        }
+        return MagpieMenu(entries: entries, onDismiss: onDismiss)
     }
 }
 

@@ -128,84 +128,14 @@ struct AssetCardView: View {
         }
     }
 
-    // MARK: - MCP Server / Skill cards
-    //
-    // Both are "tool" assets with no visual of their own, so we give them a clean
-    // square card: a tinted app-icon-style tile that signals the type at a glance,
-    // a small type label, and the name. No command/JSON preview — that lives in
-    // the detail view. Teal = MCP (+ a live status dot), amber = Skill.
+    // MARK: - MCP Server / Skill cards (TextAssetCards.swift)
 
     private var mcpServerCard: some View {
-        toolCard(icon: "server.rack",
-                 typeLabel: "MCP SERVER",
-                 tint: MagpieTheme.accent)
+        MCPCardContent(asset: asset, isDarkMode: isDarkMode)
     }
 
     private var skillCard: some View {
-        toolCard(icon: "sparkles.rectangle.stack",
-                 typeLabel: "SKILL",
-                 tint: Color(red: 0.85, green: 0.62, blue: 0.28))
-    }
-
-    private func toolCard(icon: String, typeLabel: String, tint: Color) -> some View {
-        let nameColor = isDarkMode ? Color.white : Color.black.opacity(0.85)
-
-        // Centered composition: icon tile in the upper third, the type label +
-        // name in the lower third. Even spacers keep it balanced (no empty gap).
-        return VStack(spacing: 0) {
-            Spacer(minLength: 0)
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [tint, tint.opacity(0.7)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 74, height: 74)
-                    .shadow(color: tint.opacity(0.38), radius: 13, x: 0, y: 7)
-
-                Image(systemName: icon)
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(spacing: 5) {
-                Text(typeLabel)
-                    .font(.system(size: 9.5, weight: .bold))
-                    .tracking(1.4)
-                    .foregroundStyle(tint)
-
-                Text(asset.title)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(nameColor)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .aspectRatio(1, contentMode: .fit)
-        .background(toolCardBackground(tint: tint))
-    }
-
-    private func toolCardBackground(tint: Color) -> some View {
-        ZStack {
-            (isDarkMode ? Color.white.opacity(0.04) : Color.white.opacity(0.55))
-            // Soft glow of the type color from the top, behind the centered icon.
-            LinearGradient(
-                colors: [tint.opacity(isDarkMode ? 0.13 : 0.10), .clear],
-                startPoint: .top,
-                endPoint: .center
-            )
-        }
+        SkillCardContent(asset: asset, isDarkMode: isDarkMode)
     }
 
     // MARK: - Specialized Bookmark Card
@@ -288,43 +218,7 @@ struct AssetCardView: View {
     // MARK: - Specialized Code Snippet Card
 
     private var codeSnippetCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Header bar
-            HStack(spacing: 4) {
-                Circle().fill(Color.red.opacity(0.7)).frame(width: 5, height: 5)
-                Circle().fill(Color.yellow.opacity(0.7)).frame(width: 5, height: 5)
-                Circle().fill(Color.green.opacity(0.7)).frame(width: 5, height: 5)
-                
-                Spacer()
-                
-                Text(asset.codeLanguage ?? "Code")
-                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(.bottom, 2)
-            
-            // Monospaced content
-            Text(asset.codeContent ?? "")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(5)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .frame(height: 120)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.07, green: 0.09, blue: 0.09),
-                    Color(red: 0.12, green: 0.14, blue: 0.13)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        SnippetCardContent(asset: asset, isDarkMode: isDarkMode)
     }
 
 }

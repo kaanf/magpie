@@ -28,6 +28,7 @@ enum AssetIngest {
             var codeContent: String? = nil
             var codeLanguage: String? = nil
             if type == "codeSnippet" {
+                guard AppFeatures.textAssets else { return }
                 codeContent = await FileManagerHelper.readTextAsync(at: url)
                 codeLanguage = url.pathExtension.capitalized
             }
@@ -170,6 +171,7 @@ enum AssetIngest {
     // MARK: - Plain text → code snippet
 
     static func ingestText(_ text: String, into context: ModelContext) {
+        guard AppFeatures.textAssets else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let firstLine = trimmed.split(separator: "\n").first.map(String.init) ?? "Snippet"
@@ -213,8 +215,10 @@ enum AssetIngest {
            !raw.isEmpty {
             if let url = webURL(from: raw) {
                 ingestWebLink(url, into: context)
-            } else {
+            } else if AppFeatures.textAssets {
                 ingestText(raw, into: context)
+            } else {
+                return false
             }
             return true
         }

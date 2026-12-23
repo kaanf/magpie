@@ -198,6 +198,7 @@ struct GeneralSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             // Content — fill the current library with material.
             SettingsStyle.sectionHeader("Content")
+            if AppFeatures.textAssets {
             SettingsStyle.actionRow(icon: "square.and.arrow.down", title: "Import from ~/.claude",
                                     subtitle: "Add your existing skills & MCP servers to the library") {
                 withAnimation(MagpieTheme.uiMotion) { importMessage = onImportClaude() }
@@ -208,6 +209,7 @@ struct GeneralSettingsView: View {
                     .foregroundStyle(MagpieTheme.mutedInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
+            }
             }
             SettingsStyle.actionRow(icon: "sparkles", title: "Load Demo Assets",
                                     subtitle: "Fill the library with sample content", action: onLoadDemo)

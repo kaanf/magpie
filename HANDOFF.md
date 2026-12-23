@@ -8,7 +8,7 @@ Yeni sohbette ilk iş bu dosyayı oku.
 - Amaç: mevcut tasarımı silmeden Cape'deki "Magpie" projesine göre iyileştirmek. Referans: Cape → Magpie → "App screens" sayfası (8 HTML mockup: 01 Library, 01b Library dark, 02 Asset detail, 02c Toolbar options, 03 Collections, 04 Boards, 05 Board canvas, 07 Settings – AI Providers). İkon "App icon" sayfasında (uygulandı).
 
 ## Kullanıcı kararları
-- Asset detail araç çubuğu: **seçenek A** — altta ortada yüzen cam kapsül, 2 sn sonra kendiliğinden gizlenir.
+- Asset detail: **Cape "02 · Asset detail" çizimi aynen** (A seçeneği iptal, 02c kullanılmaz). Üst satır kütüphane araç çubuğuyla aynı yerde; görselin iki yanında yuvarlak cam ←/→ düğmeleri; alt kapsül yok. (Yapıldı: üst satır, yan düğmeler, sahne boşlukları, görsel köşe+gölge.)
 - Board canvas: ok aracı sadece soldaki araç rayına taşınır, bağlayıcı (connector) yok.
 - Ayarlar'daki **MCP Server sekmesi kalıyor** (Cape'de çizilmemiş, o kadar).
 - Sağ tık menüleri Cape stilinde (yapıldı).
@@ -24,20 +24,24 @@ Yeni sohbette ilk iş bu dosyayı oku.
 - `WindowChrome` (ContentView.swift): tam ekran durumunu izler; tam ekranda üst boşluk daha az.
 
 ## Sıradaki adımlar (plan)
-2. **Library kartları**: Skill kartı (ikon, başlık, açıklama, SKILL rozeti, SKILL.md), MCP kartı (koyu komut alanı + MCP rozeti, ad, stdio), Snippet kartı (koyu kod + altta dil rozeti, başlık, "Snippet").
+2. ⏸ **Şimdilik kapalı (kullanıcı kararı 2026-12-23):** Kütüphane yalnızca görsel/GIF/video ve web sitesi gösterir. Snippet/Skill/MCP `AppFeatures.textAssets = false` (AssetItem.swift) ile gizli: galeri, board paneli, + menüsü, yapıştır/dosya içe aktarma, "Import from ~/.claude", MCP `add_snippet/add_skill/add_mcp_server`. Veri silinmez. Kartlar yine de hazır (`TextAssetCards.swift`). **Library kartları**: Skill kartı (ikon, başlık, açıklama, SKILL rozeti, SKILL.md), MCP kartı (koyu komut alanı + MCP rozeti, ad, stdio), Snippet kartı (koyu kod + altta dil rozeti, başlık, "Snippet").
 3. **Collections ve Boards sayfaları**: başlıklar ("Collections" / "6 collections · 48 saves" + New collection; "Boards" / "Moodboards for your next build" + New board), büyük kartlar, tür rozetleri, board'lar 3 sütun "N items · Edited …" + ⋯ düğmesi, sonda "New" kartları, arama bu sayfalarda da filtrelesin, sağ tıklanan kartta mavi halka.
-4. **Asset detail**: seçenek A araç çubuğu (gezinme, yakınlaştırma, eylemler, inspector), mavi "Generate variation", kapsül girişler, Copy yanında yenile düğmesi, "to navigate" ipucunu kaldır.
+4. ✅ **Asset detail** (commit bekliyor): düzen + inspector çizime göre (koyu cam panel 368 pt / 26 pt köşe, 196 pt önizleme, mavi cam "Generate variation" / "Visit site", kapsül alanlar, Copy + yenile; yenile artık `AIClient.describePrompt` ile AI'ya prompt yazdırır, eskiden sadece kopyalıyordu).
 5. **Board canvas**: alt başlık "Edited … · N items", sağ üstte Library düğmesi ve mavi "Export PNG", ok aracı sol raya, frame etiketleri.
 6. **Settings**: 4×2 sağlayıcı kutuları, tek detay kartı, durumda gecikme süresi, AI özellik kartları, kısa adlar "Gemini" ve "xAI". MCP Server sekmesi kalır.
 
 Açık küçük işler: Cape ikon sayfasının başlığı hâlâ "Manather · app icon". `.github` iş akışları ve `CLAUDE.md` henüz var olmayan `Manath-iq/Magpie` reposunu gösteriyor.
 
 ## Derleme ve doğrulama
+Performansı **Release** derlemesiyle değerlendir (`-configuration Release`); kurulu `/Applications/manather.app` da Release. Debug derlemesi SwiftUI kaydırma/hover'da belirgin kasar.
+
 ```sh
 xcodebuild -project Magpie.xcodeproj -scheme Magpie -configuration Debug \
   -derivedDataPath /tmp/magpie-dd CODE_SIGNING_ALLOWED=NO build
 open /tmp/magpie-dd/Build/Products/Debug/Magpie.app --args -ApplePersistenceIgnoreState YES
 ```
+Test verisi: `--args -mcpEnabled YES` ile yerel MCP sunucusu (4319, token `defaults read com.manath.magpie mcpToken`) açılır; `add_skill` / `add_mcp_server` / `add_snippet` ile örnek eklenebilir.
+
 DEBUG başlatma parametreleri (ekran görüntüsü için): `-debugWindowWidth 900`, `-debugFullScreen YES`, `-debugOpenMenu asset|collection|add|library`, `-debugOpenSubmenu "s:Add to collection"`, `-isDarkMode YES/NO`.
 
 Pencere görüntüsü: en büyük Magpie penceresinin id'sini `CGWindowListCopyWindowInfo` ile bul (Swift betiği), sonra `screencapture -x -o -l <id> out.png`. Kırpma: `sips -c H W --cropOffset 1 1` (0 0 kullanma).

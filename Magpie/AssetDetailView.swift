@@ -55,11 +55,13 @@ struct AssetDetailView: View {
                     // Left: Transparent Image Area
                     imageArea
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Design: stage starts 40 pt in, 20 pt before the inspector.
+                        .padding(.leading, 40)
+                        .padding(.trailing, showInspector ? 20 : 40)
 
                     // Right: Floating Glassmorphic Inspector
                     if showInspector {
                         InspectorView(asset: $selectedAsset)
-                            .padding(.top, 12)
                             .padding(.bottom, 16)
                             .padding(.trailing, 16)
                             .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -143,7 +145,7 @@ struct AssetDetailView: View {
     // MARK: - Image Area
 
     private var imageArea: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
                 Color.clear // Transparent to let blurred background show through
 
                 if isLoading && selectedAsset?.assetType != .webLink && selectedAsset?.assetType != .codeSnippet {
@@ -191,6 +193,12 @@ struct AssetDetailView: View {
                                         Image(nsImage: nsImage)
                                             .resizable()
                                             .aspectRatio(contentMode: .fit)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                                            )
+                                            .shadow(color: .black.opacity(0.6), radius: 45, y: 30)
                                             .id(asset.id)
                                             .scaleEffect(zoomScale)
                                             .offset(offset)
@@ -210,7 +218,9 @@ struct AssetDetailView: View {
                                     }
                                     .frame(width: geometry.size.width, height: geometry.size.height)
                                 }
-                                .clipped()
+                                // Clip only while zoomed in: at fit size the soft
+                                // shadow has to spill outside the frame.
+                                .clipShape(Rectangle().inset(by: zoomScale > 1.0 ? 0 : -400))
                             }
 
                         case .gif:
@@ -271,8 +281,8 @@ struct AssetDetailView: View {
                         case .video:
                             if let videoPlayer {
                                 VideoPlayer(player: videoPlayer)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .padding(40)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .shadow(color: .black.opacity(0.6), radius: 45, y: 30)
                                     .id(asset.id)
                             }
 
@@ -281,21 +291,24 @@ struct AssetDetailView: View {
                                 WebView(url: url)
                                     .id(asset.id)
                                     .background(colorScheme == .dark ? Color.black : Color.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
                                     )
-                                    .padding(40)
+                                    .shadow(color: .black.opacity(0.6), radius: 45, y: 30)
                             }
 
                         case .codeSnippet, .mcpServer, .skill:
                             textContentViewer(for: asset)
                         }
                     }
+                    // Stage inset (design: 72 pt sides leave room for the
+                    // round previous / next buttons, 16 pt at the bottom).
+                    .padding(.horizontal, 72)
+                    .padding(.bottom, 16)
 
-                    // Floating Navigation Pill at the bottom
-                    bottomNav
+                    sideNav
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "photo")
@@ -389,36 +402,32 @@ struct AssetDetailView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
-        .padding(40)
     }
 
     // MARK: - Top Bar (Inline macOS Header)
 
     private var topBar: some View {
+        // Same row as the library toolbar: full width, under the traffic lights.
         HStack(spacing: 16) {
-            // Padding to accommodate the OS traffic light buttons on the far left
-            Spacer()
-                .frame(width: 80)
-
             // Back button + counter
             HStack(spacing: 12) {
                 Button {
                     selectedAsset = nil
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color(white: 0.87))
+                        .frame(width: 30, height: 30)
                         .background(
                             Circle()
-                                .fill(Color.white.opacity(0.08))
+                                .fill(Color.white.opacity(0.10))
                         )
                 }
                 .buttonStyle(.microAnimated)
 
                 Text("\(currentIndex + 1) / \(assets.count)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(white: 0.6))
                     .monospacedDigit()
             }
 
@@ -428,8 +437,8 @@ struct AssetDetailView: View {
             if let type = selectedAsset?.assetType, type == .image || type == .gif {
                 HStack(spacing: 8) {
                     Text("\(Int(zoomScale * 100))%")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color(white: 0.6))
                         .monospacedDigit()
                         .frame(width: 40, alignment: .trailing)
 
@@ -444,7 +453,7 @@ struct AssetDetailView: View {
                             lastZoomScale = newValue
                         }
                     ), in: 0.25...4.0)
-                    .frame(width: 100)
+                    .frame(width: 96)
                     .controlSize(.mini)
                     .tint(.white.opacity(0.4))
                 }
@@ -463,8 +472,8 @@ struct AssetDetailView: View {
                     let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
                     ShareLink(item: fileURL) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.8))
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color(white: 0.73))
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
@@ -508,8 +517,8 @@ struct AssetDetailView: View {
                 }
             } label: {
                 Image(systemName: "sidebar.right")
-                    .font(.system(size: 12))
-                    .foregroundStyle(showInspector ? MagpieTheme.accent : .white.opacity(0.8))
+                    .font(.system(size: 15))
+                    .foregroundStyle(showInspector ? Color(red: 122/255, green: 167/255, blue: 255/255) : Color(white: 0.73))
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
@@ -525,17 +534,19 @@ struct AssetDetailView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 26, height: 26)
+                    .foregroundStyle(Color(white: 0.87))
+                    .frame(width: 30, height: 30)
                     .background(
                         Circle()
-                            .fill(Color.white.opacity(0.08))
+                            .fill(Color.white.opacity(0.10))
                     )
             }
             .buttonStyle(.microAnimated)
         }
-        .padding(.horizontal, 16)
-        .frame(height: 52)
+        .frame(height: 38)
+        .padding(.horizontal, 20)
+        .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
+        .padding(.bottom, 14)
         .background(
             // Scrim keeps white toolbar icons readable over light images
             LinearGradient(
@@ -547,67 +558,55 @@ struct AssetDetailView: View {
         )
     }
 
-    // MARK: - Floating Bottom Navigation Pill
+    // MARK: - Previous / Next (round glass buttons beside the image)
 
-    private var bottomNav: some View {
-        HStack(spacing: 12) {
-            Spacer()
-
-            Button {
+    private var sideNav: some View {
+        HStack {
+            sideNavButton(icon: "chevron.left", key: "←", enabled: canGoBack, help: "Previous") {
                 navigatePrevious()
-            } label: {
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(
-                        canGoBack ? Color.white : Color.white.opacity(0.25)
-                    )
-                    .frame(width: 28, height: 28)
-                    .background(
-                        Circle()
-                            .fill(Color.white.opacity(0.12))
-                    )
             }
-            .buttonStyle(.microAnimated)
-            .disabled(!canGoBack)
-
-            Text("to navigate")
-                .font(.system(size: 12))
-                .foregroundStyle(Color.white.opacity(0.70))
-
-            Button {
-                navigateNext()
-            } label: {
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(
-                        canGoForward ? Color.white : Color.white.opacity(0.25)
-                    )
-                    .frame(width: 28, height: 28)
-                    .background(
-                        Circle()
-                            .fill(Color.white.opacity(0.12))
-                    )
-            }
-            .buttonStyle(.microAnimated)
-            .disabled(!canGoForward)
-
             Spacer()
-        }
-        .padding(.vertical, 8)
-        .background(
-            ZStack {
-                VisualEffectView(material: .underWindowBackground, blendingMode: .withinWindow)
-                Color.black.opacity(0.50)
+            sideNavButton(icon: "chevron.right", key: "→", enabled: canGoForward, help: "Next") {
+                navigateNext()
             }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.3), radius: 10, x: 0, y: 4)
-        .padding(.bottom, 20)
-        .frame(width: 240)
+        }
+        .padding(.horizontal, 12)
+        // Centre on the image, not on the stage's 16 pt bottom inset.
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func sideNavButton(icon: String, key: String, enabled: Bool, help: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(enabled ? Color(white: 0.91) : Color(white: 0.42))
+                .frame(width: 48, height: 48)
+                .background(
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Circle().fill(Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.62)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(enabled ? 0.14 : 0.08), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.microAnimated)
+        .disabled(!enabled)
+        .help(help)
+        // Key hint under the button; overlaid so the button stays centred.
+        .overlay(alignment: .bottom) {
+            Text(key)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(Color(white: 0.43))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.06)))
+                .fixedSize()
+                .offset(y: 30)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Helpers
@@ -625,8 +624,8 @@ struct AssetDetailView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.8))
+                .font(.system(size: 14))
+                .foregroundStyle(Color(white: 0.73))
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }

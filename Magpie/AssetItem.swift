@@ -8,6 +8,14 @@
 import Foundation
 import SwiftData
 
+/// Feature switches for things that are built but parked for now.
+enum AppFeatures {
+    /// Code snippets, skills and MCP servers. Off: the library shows only images,
+    /// GIFs, videos and web links, and nothing new of those types can be added.
+    /// Existing items stay in the store untouched.
+    static let textAssets = false
+}
+
 enum AssetType: String, Codable {
     case image
     case video
@@ -79,6 +87,14 @@ final class AssetItem {
     /// Not filed under any collection.
     var isUnassigned: Bool { collectionNames.isEmpty }
 
+    /// Snippet / skill / MCP server — the text-only asset types.
+    var isTextAsset: Bool {
+        typeRaw == "codeSnippet" || typeRaw == "skill" || typeRaw == "mcpServer"
+    }
+
+    /// False for types parked behind `AppFeatures`.
+    var isShownInApp: Bool { AppFeatures.textAssets || !isTextAsset }
+
     func inCollection(_ name: String) -> Bool { collectionNames.contains(name) }
 
     func addToCollection(_ name: String) {
@@ -117,6 +133,18 @@ final class AssetItem {
         // 0 ratio, and the masonry layout divides by it (1/ratio → infinity).
         guard imageWidth > 0, imageHeight > 0 else { return 1.0 }
         return CGFloat(imageWidth / imageHeight)
+    }
+
+    /// Width ÷ height used to balance the masonry columns. Text-only cards have
+    /// no stored size, so they use the rough shape of their library card.
+    var layoutAspectRatio: CGFloat {
+        switch assetType {
+        case .image, .gif, .video: return aspectRatio
+        case .webLink: return 1.6
+        case .codeSnippet: return 1.25
+        case .mcpServer: return 2.6
+        case .skill: return 1.8
+        }
     }
 
     /// Returns the file extension uppercased (e.g. "JPEG", "PNG")

@@ -201,6 +201,24 @@ enum AIClient {
         return tags
     }
 
+    /// Writes an image-generation prompt that would recreate the image.
+    static func describePrompt(for asset: AssetItem) async throws -> String {
+        guard let cfg = resolveDefault() else { throw AIError.notConnected }
+        guard !asset.relativeFilePath.isEmpty else { throw AIError.badResponse }
+        let src = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
+        guard let imgData = try? Data(contentsOf: src) else { throw AIError.badResponse }
+
+        let instruction = "Write a single image-generation prompt (40 to 80 words) that would recreate " +
+            "this image: subject, composition, style, lighting, colours and mood. " +
+            "Return ONLY the prompt text — no preamble, no quotes, no lists."
+        let text = try await visionChat(cfg: cfg, instruction: instruction,
+                                        imageData: imgData, mime: mimeType(for: asset.relativeFilePath))
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
+        guard !prompt.isEmpty else { throw AIError.badResponse }
+        return prompt
+    }
+
     /// One-shot "describe this image" call. Each provider has its own way of
     /// attaching an image to a chat request; the text reply is parsed the same way
     /// as `chat(…)`. Requires the chosen model to support vision.
