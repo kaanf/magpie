@@ -91,10 +91,9 @@ struct GalleryGridView: View {
 
     @State private var contextTarget: ContextTarget?
     // Measured toolbar pieces (see toolbarPlan).
-    @State private var switcherWidth: CGFloat = 160
+    @State private var leftGroupWidth: CGFloat = 360
     @State private var actionsWidth: CGFloat = 110
     @State private var fullTabsWidth: CGFloat = 320
-    @State private var isSearchExpanded = false
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -550,15 +549,11 @@ struct GalleryGridView: View {
                 ZStack(alignment: .leading) {
                     HStack(spacing: 12) {
                         brandMark
-                            .fixedSize()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { switcherWidth = $0 }
-                        if plan.showsSearch {
-                            searchControl
-                        }
+                        searchControl
                     }
                     .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftGroupWidth = $0 }
                     .padding(.leading, 20)
-                    .zIndex(2) // the open search field may run over the tabs
 
                     topSegmentedControl(compact: plan.compactTabs)
                         .fixedSize()
@@ -578,7 +573,7 @@ struct GalleryGridView: View {
                 .frame(width: geo.size.width, height: 38)
             }
             .frame(height: 38)
-            .padding(.top, WindowChrome.shared.isFullScreen ? 14 : MagpieTheme.titleBarInset)
+            .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
             .padding(.bottom, 14)
 
             // Row 2: Tabs and Filters — library-only. Categories (All / Unsorted /
@@ -601,107 +596,70 @@ struct GalleryGridView: View {
     struct ToolbarPlan {
         var tabsX: CGFloat
         var compactTabs: Bool
-        /// Search is left out on narrow windows: its open field would run
-        /// into the tabs.
-        var showsSearch: Bool
     }
 
-    /// Centre the tabs when the left group leaves room, otherwise start them
-    /// just after it; icon-only tabs when even that doesn't fit.
+    /// Centre the tabs when the left group (brand + search) leaves room,
+    /// otherwise start them just after it; icon-only tabs when even that
+    /// doesn't fit. Nothing is hidden and nothing overlaps.
     private func toolbarPlan(width w: CGFloat) -> ToolbarPlan {
         let gap: CGFloat = 12
-        let openSearchWidth: CGFloat = 12 + 6 + 150 + 6 + 12 + 20
-        let leftEnd = 20 + switcherWidth + gap
+        let leftEnd = 20 + leftGroupWidth + gap
         let rightEdge = w - 20 - actionsWidth - gap
         let compactTabsWidth: CGFloat = 3 * 40 + 2 * 2 + 6
-
-        let showsSearch = (w - fullTabsWidth) / 2 - gap >= leftEnd + openSearchWidth
 
         func x(_ tabsW: CGFloat) -> CGFloat? {
             let x = max((w - tabsW) / 2, leftEnd)
             return x + tabsW <= rightEdge ? x : nil
         }
-        if let x = x(fullTabsWidth) {
-            return ToolbarPlan(tabsX: x, compactTabs: false, showsSearch: showsSearch)
-        }
-        return ToolbarPlan(tabsX: x(compactTabsWidth) ?? leftEnd, compactTabs: true, showsSearch: showsSearch)
+        if let x = x(fullTabsWidth) { return ToolbarPlan(tabsX: x, compactTabs: false) }
+        return ToolbarPlan(tabsX: x(compactTabsWidth) ?? leftEnd, compactTabs: true)
     }
 
-    // MARK: - Search (as in Manather: an icon that opens into a small field)
+    // MARK: - Search (Manather's field, always open)
 
-    @ViewBuilder
     private var searchControl: some View {
-        if isSearchExpanded {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
 
-                TextField("Search...", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .frame(width: 150)
-                    .focused($isSearchFocused)
-                    .onSubmit {
-                        if searchText.isEmpty { collapseSearch() }
-                    }
-                    .onKeyPress(.escape) {
-                        searchText = ""
-                        collapseSearch()
-                        return .handled
-                    }
-
-                Button {
+            TextField("Search...", text: $searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .frame(width: 150)
+                .focused($isSearchFocused)
+                .onKeyPress(.escape) {
                     searchText = ""
-                    collapseSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    isSearchFocused = false
+                    return .handled
                 }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(MagpieTheme.hairline, lineWidth: 1)
-                    )
-            )
-            .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
-        } else {
+
+            // Keeps its width when hidden so the field doesn't jump.
             Button {
-                expandSearch()
+                searchText = ""
             } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .medium))
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help("Search (⌘F)")
+            .opacity(searchText.isEmpty ? 0 : 1)
+            .disabled(searchText.isEmpty)
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(MagpieTheme.hairline, lineWidth: 1)
+                )
+        )
     }
 
     private func expandSearch() {
-        withAnimation(MagpieTheme.uiMotion) {
-            isSearchExpanded = true
-        }
-        // Focus after the field exists in the hierarchy
-        DispatchQueue.main.async {
-            isSearchFocused = true
-        }
-    }
-
-    private func collapseSearch() {
-        isSearchFocused = false
-        withAnimation(MagpieTheme.uiMotion) {
-            isSearchExpanded = false
-        }
+        isSearchFocused = true
     }
 
     // MARK: - Library switcher
@@ -763,7 +721,7 @@ struct GalleryGridView: View {
             )
             // Hang just below the "My Library" capsule.
             .padding(.leading, 20)
-            .padding(.top, MagpieTheme.titleBarInset + 38 + 2)
+            .padding(.top, MagpieTheme.titleBarInset + 4 + 38 + 2)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
         }
         .onExitCommand { closeLibraryMenu() }
@@ -1029,7 +987,7 @@ struct GalleryGridView: View {
             )
             // Hang under the toolbar capsule, right-aligned with it.
             .padding(.trailing, 20)
-            .padding(.top, MagpieTheme.titleBarInset + 38 + 2)
+            .padding(.top, MagpieTheme.titleBarInset + 4 + 38 + 2)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
         }
         .onExitCommand { closeAddMenu() }
