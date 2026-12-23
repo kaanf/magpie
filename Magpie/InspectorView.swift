@@ -147,7 +147,8 @@ struct InspectorView: View {
                 // for bitmap media.
                 if asset.assetType == .webLink {
                     visitSiteButton(for: asset)
-                } else if asset.assetType == .image || asset.assetType == .gif {
+                } else if (asset.assetType == .image || asset.assetType == .gif),
+                          UserDefaults.standard.object(forKey: AIFeatures.variationKey) as? Bool ?? true {
                     generateVariationButton
                 }
 
@@ -949,7 +950,8 @@ struct TagsSection: View {
         // is connected, or it fails, or the asset isn't an image, fall back to the
         // keyword heuristic so the button always does something useful.
         let isVisual = asset.assetType == .image || asset.assetType == .gif
-        guard isVisual, !asset.relativeFilePath.isEmpty else {
+        let visionOn = UserDefaults.standard.object(forKey: AIFeatures.autoTagKey) as? Bool ?? true
+        guard isVisual, visionOn, !asset.relativeFilePath.isEmpty else {
             keywordAutoTag()
             return
         }

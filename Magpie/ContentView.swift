@@ -375,7 +375,7 @@ struct ContentView: View {
     @State private var selectedCategory: SidebarCategory = .all
     @State private var selectedAsset: AssetItem?
     @State private var searchText: String = ""
-    @State private var columnCount: Double = 4
+    @AppStorage(GridDensity.key) private var columnCount: Double = 4
     @State private var isImporting: Bool = false
 
     /// Assets that belong to the active library. Before the first library is
@@ -415,10 +415,17 @@ struct ContentView: View {
         // every place that sets selectedAsset gets the same smooth motion.
         .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
         .preferredColorScheme(isDarkMode ? .dark : .light)
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))) { _ in
+            if UserDefaults.standard.string(forKey: ThemeMode.key) == "system" {
+                // The global default can lag the notification slightly.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { isDarkMode = ThemeMode.systemIsDark }
+            }
+        }
         .onChange(of: selectedCategory) { _, _ in
             selectedAsset = nil
         }
         .onAppear {
+            if UserDefaults.standard.string(forKey: ThemeMode.key) == "system" { isDarkMode = ThemeMode.systemIsDark }
             LibraryManager.ensureActive(context: modelContext)
             HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()

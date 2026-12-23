@@ -24,6 +24,7 @@ struct ExportGoalSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage("isDarkMode") private var isDarkMode = false
+    @AppStorage(AIFeatures.briefKey) private var briefAIEnabled = true
 
     @State private var goal = ""
     @FocusState private var isFocused: Bool
@@ -80,6 +81,7 @@ struct ExportGoalSheet: View {
             .background(fieldBackground)
 
             // AI assist: let the default provider sharpen the draft into a brief.
+            if briefAIEnabled {
             HStack(spacing: 10) {
                 Button { improveGoal() } label: {
                     HStack(spacing: 5) {
@@ -106,6 +108,7 @@ struct ExportGoalSheet: View {
                     .foregroundStyle(MagpieTheme.mutedInk)
                 }
                 Spacer()
+            }
             }
 
             if let improveError {

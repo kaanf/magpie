@@ -2,38 +2,40 @@
 //  SettingsView.swift
 //  Magpie
 //
-//  The centered modal settings window (opened by the gear icon). A left sidebar
-//  of tabs — General, Libraries, AI Providers, CLI Agents, About — with content
-//  on the right. The dimmed backdrop and click-outside-to-close are provided by
-//  the caller (GalleryGridView); this view is the card itself. Esc also closes it.
+//  The centered modal settings window (opened by the gear icon). A dark glass
+//  card with a sidebar of tabs — General, Libraries, AI Providers, CLI Agents
+//  (which also hosts the MCP server), About. The dimmed backdrop and
+//  click-outside-to-close are provided by the caller (GalleryGridView). Esc
+//  also closes it. The card is always dark, whatever the app theme (design).
 //
 
 import SwiftUI
 import AppKit
 import SwiftData
+import ServiceManagement
 import UniformTypeIdentifiers
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, libraries, providers, cli, mcp, about
+    case general, libraries, providers, cli, about
     var id: String { rawValue }
+
     var title: String {
         switch self {
         case .general:   return "General"
         case .libraries: return "Libraries"
         case .providers: return "AI Providers"
         case .cli:       return "CLI Agents"
-        case .mcp:       return "MCP Server"
         case .about:     return "About"
         }
     }
+
     var subtitle: String {
         switch self {
-        case .general:   return "Appearance and everyday behaviour."
-        case .libraries: return "Keep separate libraries for separate projects."
-        case .providers: return "Bring your own key. Keys are stored in the macOS Keychain, never on disk."
-        case .cli:       return "Coding agents on this Mac that can work with Magpie."
-        case .mcp:       return "Let local agents read and add to your library."
-        case .about:     return "Version, credits and links."
+        case .general:   return "How Magpie looks and behaves on your Mac."
+        case .libraries: return "Each library keeps its own saves and collections. Switch between them from the toolbar."
+        case .providers: return "Bring your own key. Keys stay in the macOS Keychain, never on disk."
+        case .cli:       return "Let coding agents read your library through MCP."
+        case .about:     return ""
         }
     }
 
@@ -41,13 +43,200 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general:   return "gearshape"
         case .libraries: return "books.vertical"
-        case .providers: return "sparkle"
+        case .providers: return "sparkles"
         case .cli:       return "terminal"
-        case .mcp:       return "network"
         case .about:     return "info.circle"
         }
     }
 }
+
+// MARK: - Palette & shared pieces
+
+/// Fixed dark palette for the settings card (design 07).
+enum SP {
+    static let ink = Color(white: 0.93)
+    static let text2 = Color(red: 189/255, green: 189/255, blue: 194/255)
+    static let muted = Color(red: 125/255, green: 125/255, blue: 130/255)
+    static let faint = Color(red: 95/255, green: 95/255, blue: 101/255)
+    static let fill = Color.white.opacity(0.07)
+    static let stroke = Color.white.opacity(0.08)
+    static let card = Color.white.opacity(0.04)
+    static let green = Color(red: 52/255, green: 199/255, blue: 89/255)
+    static let greenText = Color(red: 126/255, green: 226/255, blue: 160/255)
+    static let blue = Color(red: 162/255, green: 199/255, blue: 255/255)
+}
+
+struct SettingsSectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(0.66)
+            .textCase(.uppercase)
+            .foregroundStyle(SP.muted)
+            .padding(.leading, 2)
+    }
+}
+
+/// Rounded group that holds rows separated by hairlines.
+struct SettingsGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
+    }
+}
+
+struct SettingsDivider: View {
+    var body: some View { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 0.5) }
+}
+
+/// Icon circle + title/subtitle + trailing control.
+struct SettingsRow<Trailing: View>: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color(red: 207/255, green: 207/255, blue: 212/255))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(SP.fill))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 10)
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+/// Pale-blue glass switch (design).
+struct GlassToggle: View {
+    @Binding var isOn: Bool
+    var body: some View {
+        Button {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { isOn.toggle() }
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(isOn
+                          ? AnyShapeStyle(LinearGradient(colors: [SP.blue, Color(red: 127/255, green: 176/255, blue: 245/255)], startPoint: .top, endPoint: .bottom))
+                          : AnyShapeStyle(Color.white.opacity(0.14)))
+                Circle()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
+                    .frame(width: 20, height: 20)
+                    .padding(2)
+            }
+            .frame(width: 40, height: 24)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+/// Pill segmented control.
+struct GlassSegmented<Value: Hashable>: View {
+    let options: [(String, Value)]
+    @Binding var selection: Value?
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { i in
+                let (label, value) = options[i]
+                let on = selection == value
+                Button { withAnimation(MagpieTheme.uiMotion) { selection = value } } label: {
+                    Text(label)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(on ? Color.white : Color(white: 0.6))
+                        .padding(.horizontal, 13)
+                        .frame(height: 28)
+                        .background(Capsule().fill(on ? Color.white.opacity(0.12) : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(Color.white.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(SP.stroke, lineWidth: 0.5))
+    }
+}
+
+struct GhostPillButton: View {
+    let title: String
+    var height: CGFloat = 36
+    var icon: String? = nil
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
+                Text(title).font(.system(size: height < 34 ? 12.5 : 13, weight: .semibold))
+            }
+            .foregroundStyle(Color(white: 0.87))
+            .padding(.horizontal, height < 34 ? 13 : 15)
+            .frame(height: height)
+            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.microAnimated)
+    }
+}
+
+struct GelPillButton: View {
+    let title: String
+    var icon: String? = nil
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
+                Text(title).font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(MagpieTheme.accentGlassInk)
+            .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+            .padding(.horizontal, 18)
+            .frame(height: 36)
+            .background(AccentGlassCapsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.microAnimated)
+    }
+}
+
+struct StatusPill: View {
+    let text: String
+    var tint: Color = SP.greenText
+    var dot: Color = SP.green
+    var fill: Color = SP.green.opacity(0.12)
+    var body: some View {
+        HStack(spacing: 7) {
+            Circle().fill(dot).frame(width: 7, height: 7)
+                .background(Circle().fill(dot.opacity(0.2)).frame(width: 13, height: 13))
+            Text(text).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(tint).lineLimit(1)
+        }
+        .padding(.leading, 10).padding(.trailing, 12)
+        .frame(height: 30)
+        .background(Capsule().fill(fill))
+    }
+}
+
+// MARK: - Shell
 
 struct SettingsView: View {
     let onLoadDemo: () -> Void
@@ -55,34 +244,37 @@ struct SettingsView: View {
     let onImportClaude: () -> String
     let onDismiss: () -> Void
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
     @State private var tab: SettingsTab = .general
     @State private var store = AIProviderStore()
     @State private var detector = CLIAgentDetector()
     @State private var keyMonitor: Any?
 
+    private var shortVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Rectangle().fill(MagpieTheme.hairline).frame(width: 1)
+            Rectangle().fill(SP.stroke).frame(width: 0.5)
             content
         }
-        .frame(width: 900, height: 540)
+        .frame(width: 900, height: 600)
         .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(isDarkMode ? MagpieTheme.paper : Color.white)
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(red: 28/255, green: 28/255, blue: 32/255).opacity(0.88)
+            }
         )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(isDarkMode ? Color.white.opacity(0.08) : .clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.35), radius: 50, y: 40)
-        .preferredColorScheme(isDarkMode ? .dark : .light)
+        .shadow(color: .black.opacity(0.6), radius: 60, y: 40)
+        .environment(\.colorScheme, .dark)
         .onExitCommand { onDismiss() }
-        // Esc closes the window regardless of which control has focus. A local
-        // key monitor (the pattern used elsewhere in the app) is reliable here
-        // where .onExitCommand / .onKeyPress depend on focus.
+        // Esc closes the window regardless of which control has focus.
         .onAppear {
             #if DEBUG
             if let raw = UserDefaults.standard.string(forKey: "debugSettingsTab"), let t = SettingsTab(rawValue: raw) { tab = t }
@@ -98,26 +290,34 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Sidebar
-
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Settings")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(white: 0.6))
+            SettingsSectionLabel("Settings")
                 .padding(.horizontal, 10)
-                .padding(.bottom, 10)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
 
             ForEach(SettingsTab.allCases) { item in
                 tabButton(item)
             }
             Spacer()
+            HStack(spacing: 8) {
+                Image("BrandIcon")
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 20, height: 20)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                Text("Magpie \(shortVersion)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(SP.faint)
+            }
+            .padding(.horizontal, 12)
         }
         .padding(.horizontal, 12)
-        .padding(.top, 22)
-        .frame(width: 220)
+        .padding(.vertical, 20)
+        .frame(width: 224)
         .frame(maxHeight: .infinity)
-        .background(isDarkMode ? MagpieTheme.paperDeep : Color(red: 247/255, green: 247/255, blue: 246/255))
+        .background(Color.white.opacity(0.025))
     }
 
     private func tabButton(_ item: SettingsTab) -> some View {
@@ -127,126 +327,239 @@ struct SettingsView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: item.icon)
-                    .font(.system(size: 13, weight: on ? .semibold : .regular))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(on ? Color.white : Color(red: 138/255, green: 138/255, blue: 144/255))
                     .frame(width: 18)
                 Text(item.title)
-                    .font(.system(size: 14, weight: on ? .semibold : .regular))
+                    .font(.system(size: 13.5, weight: on ? .semibold : .medium))
+                    .foregroundStyle(on ? Color.white : SP.text2)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(on ? MagpieTheme.ink : (isDarkMode ? Color(white: 0.72) : Color(white: 0.27)))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(on ? (isDarkMode ? Color.white.opacity(0.09) : Color.white) : .clear)
-                    .shadow(color: .black.opacity(on && !isDarkMode ? 0.05 : 0), radius: 1, y: 1)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.black.opacity(on && !isDarkMode ? 0.06 : 0), lineWidth: 1)
-                    )
-            )
-            .contentShape(Rectangle())
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Capsule().fill(on ? Color.white.opacity(0.10) : .clear))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Content
-
     private var content: some View {
-        VStack(spacing: 0) {
-            // Title + subtitle, close button top-right.
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(tab.title)
-                        .font(.system(size: 21, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundStyle(MagpieTheme.ink)
-                    Text(tab.subtitle)
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(Color(white: 0.53))
-                }
-                Spacer()
-                Button { onDismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(isDarkMode ? Color(white: 0.75) : Color(white: 0.33))
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(isDarkMode ? Color.white.opacity(0.08) : Color(red: 241/255, green: 241/255, blue: 240/255)))
-                }
-                .buttonStyle(.microAnimated)
-                .offset(x: 10, y: -6)
-            }
-            .padding(.horizontal, 30)
-            .padding(.top, 26)
-            .padding(.bottom, 20)
-
+        ZStack(alignment: .topTrailing) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 22) {
+                    if tab != .about {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(tab.title)
+                                .font(.system(size: 20, weight: .bold))
+                                .tracking(-0.2)
+                                .foregroundStyle(SP.ink)
+                            Text(tab.subtitle)
+                                .font(.system(size: 13))
+                                .foregroundStyle(SP.muted)
+                        }
+                        .padding(.trailing, 44)
+                    }
+
                     switch tab {
                     case .general:
-                        GeneralSettingsView(
-                            onLoadDemo: onLoadDemo,
-                            onClearCache: onClearCache, onImportClaude: onImportClaude
-                        )
+                        GeneralSettingsView(onLoadDemo: onLoadDemo, onClearCache: onClearCache)
                     case .libraries:
                         LibrariesSettingsView()
                     case .providers:
                         AIProvidersSettingsView(store: store)
                     case .cli:
                         CLIAgentsSettingsView(detector: detector)
-                    case .mcp:
-                        MCPSettingsView()
                     case .about:
                         AboutSettingsView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 30)
-                .padding(.bottom, 26)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
             }
             .scrollIndicators(.never)
+
+            Button { onDismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color(white: 0.73))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.microAnimated)
+            .padding(.top, 24)
+            .padding(.trailing, 28)
+            .help("Close")
         }
     }
 }
 
 // MARK: - General
 
+/// Theme preference: "system", "light" or "dark". Empty = legacy (isDarkMode only).
+enum ThemeMode {
+    static let key = "themeMode"
+    static var systemIsDark: Bool {
+        UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+    }
+}
+
+/// Grid density presets map onto the library's column count.
+enum GridDensity {
+    static let key = "gridColumns"
+    static let options: [(String, Double)] = [("Compact", 5), ("Comfortable", 4), ("Large", 3)]
+}
+
 struct GeneralSettingsView: View {
     let onLoadDemo: () -> Void
     let onClearCache: () -> Void
-    let onImportClaude: () -> String
 
-    @State private var importMessage: String?
+    @AppStorage("isDarkMode") private var isDarkMode = false
+    @AppStorage(ThemeMode.key) private var themeMode = ""
+    @AppStorage(GridDensity.key) private var gridColumns: Double = 4
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
+    @State private var cacheCleared = false
+
+    private var themeSelection: Binding<String?> {
+        Binding(
+            get: { themeMode.isEmpty ? (isDarkMode ? "dark" : "light") : themeMode },
+            set: { value in
+                guard let value else { return }
+                themeMode = value
+                withAnimation(MagpieTheme.overlayMotion) {
+                    isDarkMode = value == "system" ? ThemeMode.systemIsDark : value == "dark"
+                }
+            }
+        )
+    }
+
+    private var densitySelection: Binding<Double?> {
+        Binding(get: { gridColumns }, set: { if let v = $0 { gridColumns = v } })
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // Content — fill the current library with material.
-            SettingsStyle.sectionHeader("Content")
-            if AppFeatures.textAssets {
-            SettingsStyle.actionRow(icon: "square.and.arrow.down", title: "Import from ~/.claude",
-                                    subtitle: "Add your existing skills & MCP servers to the library") {
-                withAnimation(MagpieTheme.uiMotion) { importMessage = onImportClaude() }
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel("Appearance")
+                SettingsGroup {
+                    SettingsRow(icon: "moon", title: "Theme", subtitle: "Follows your Mac unless you pick one") {
+                        GlassSegmented(options: [("System", "system"), ("Light", "light"), ("Dark", "dark")], selection: themeSelection)
+                    }
+                    SettingsDivider()
+                    SettingsRow(icon: "square.grid.2x2", title: "Grid density", subtitle: "How many columns the library shows") {
+                        GlassSegmented(options: GridDensity.options, selection: densitySelection)
+                    }
+                }
             }
-            if let importMessage {
-                Text(importMessage)
-                    .font(.system(size: 11))
-                    .foregroundStyle(MagpieTheme.mutedInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
-            }
-            }
-            SettingsStyle.actionRow(icon: "sparkles", title: "Load Demo Assets",
-                                    subtitle: "Fill the library with sample content", action: onLoadDemo)
 
-            // Storage — disk maintenance.
-            SettingsStyle.sectionHeader("Storage")
-            SettingsStyle.actionRow(icon: "trash", title: "Clear Image Cache",
-                                    subtitle: "Free disk space; thumbnails regenerate", destructive: true, action: onClearCache)
-
-            // Shortcuts.
-            SettingsStyle.sectionHeader("Global Screenshot Hotkey")
-            HotKeyRecorderView()
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel("Behavior")
+                SettingsGroup {
+                    SettingsRow(icon: "power", title: "Open at login",
+                                subtitle: loginError ?? "Start Magpie when you log in") {
+                        GlassToggle(isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                    }
+                    SettingsDivider()
+                    QuickCaptureRow()
+                    SettingsDivider()
+                    SettingsRow(icon: "sparkles", title: "Demo content", subtitle: "Fill the library with sample saves") {
+                        GhostPillButton(title: "Load", height: 32, action: onLoadDemo)
+                    }
+                    SettingsDivider()
+                    SettingsRow(icon: "trash", title: "Image cache",
+                                subtitle: cacheCleared ? "Cleared. Thumbnails will regenerate." : "Free disk space; thumbnails regenerate") {
+                        GhostPillButton(title: "Clear", height: 32) {
+                            onClearCache()
+                            withAnimation(MagpieTheme.uiMotion) { cacheCleared = true }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func setLaunchAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = "Couldn't change this: \(error.localizedDescription)"
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+/// Screenshot hotkey: key caps you click to re-record, plus an on/off switch.
+/// Writes the same AppStorage keys ContentView watches to (re)register it.
+private struct QuickCaptureRow: View {
+    @AppStorage("screenshotHotKeyEnabled") private var enabled = true
+    @AppStorage("screenshotHotKeyCode") private var keyCode = 26
+    @AppStorage("screenshotHotKeyModifiers") private var modifiers = 768
+    @AppStorage("screenshotHotKeyDisplay") private var display = "⌘⇧7"
+
+    @State private var isRecording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        SettingsRow(icon: "viewfinder", title: "Quick capture",
+                    subtitle: isRecording ? "Press the new shortcut… (Esc cancels)" : "Grab any part of the screen into Unsorted") {
+            HStack(spacing: 12) {
+                Button {
+                    isRecording ? stopRecording() : startRecording()
+                } label: {
+                    HStack(spacing: 4) {
+                        if isRecording {
+                            keycap("…")
+                        } else {
+                            ForEach(Array(display.enumerated()), id: \.offset) { _, ch in keycap(String(ch)) }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.4)
+                .help("Click, then press a new shortcut")
+
+                GlassToggle(isOn: $enabled)
+            }
+        }
+        .onDisappear { stopRecording() }
+    }
+
+    private func keycap(_ label: String) -> some View {
+        Text(label.uppercased())
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(isRecording ? SP.blue : Color(white: 0.87))
+            .frame(minWidth: 26, minHeight: 26)
+            .padding(.horizontal, label.count > 1 ? 7 : 0)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(isRecording ? SP.blue.opacity(0.7) : Color.white.opacity(0.10), lineWidth: isRecording ? 1 : 0.5)
+            )
+    }
+
+    private func startRecording() {
+        isRecording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            if event.keyCode == 53 { stopRecording(); return nil }
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            guard !flags.isEmpty else { return nil }   // never a bare key
+            let carbon = HotKeyModifiers.carbon(from: flags)
+            keyCode = Int(event.keyCode)
+            modifiers = carbon
+            display = HotKeyModifiers.displayString(carbonModifiers: carbon, keyLabel: event.charactersIgnoringModifiers ?? "")
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        isRecording = false
+        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
     }
 }
 
@@ -254,41 +567,49 @@ struct GeneralSettingsView: View {
 
 /// Full library management: list every library, switch, export any to a ZIP,
 /// rename, delete, create new, import. Self-contained — reads/writes SwiftData
-/// directly and changes the active library via the shared AppStorage key (the
-/// gallery picks that up and re-filters / resets its view state).
+/// directly and changes the active library via the shared AppStorage key.
 struct LibrariesSettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Library.dateCreated) private var libraries: [Library]
     @AppStorage("activeLibraryID") private var activeLibraryIDString = ""
-    @AppStorage("isDarkMode") private var isDarkMode = false
 
     @State private var renamingID: UUID?
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
     @State private var pendingDelete: Library?
+    @State private var storage: LibraryStorage?
 
     private var activeID: UUID? { UUID(uuidString: activeLibraryIDString) }
+    private var activeLibrary: Library? { libraries.first { $0.id == activeID } ?? libraries.first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Keep separate libraries — e.g. one per client or topic. Switch between them, export any as a shareable .zip, or import one someone sent you.")
-                .font(.system(size: 12))
-                .foregroundStyle(MagpieTheme.mutedInk)
-                .fixedSize(horizontal: false, vertical: true)
-
-            let counts = itemCounts()
-            ForEach(libraries) { library in
-                libraryRow(library, count: counts[library.id] ?? 0)
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel("Your libraries")
+                let counts = itemCounts()
+                SettingsGroup {
+                    ForEach(Array(libraries.enumerated()), id: \.element.id) { index, library in
+                        if index > 0 { SettingsDivider() }
+                        libraryRow(library, count: counts[library.id] ?? 0)
+                    }
+                }
             }
 
-            SettingsStyle.sectionHeader("Add")
-            SettingsStyle.actionRow(icon: "plus", title: "New Library",
-                                    subtitle: "Start an empty library and switch to it") { createLibrary() }
-            SettingsStyle.actionRow(icon: "square.and.arrow.down", title: "Import Library (.zip)…",
-                                    subtitle: "Rebuild a shared library from a ZIP") { importLibrary() }
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel("\(activeLibrary?.name ?? "Library") storage")
+                storageCard
+            }
+
+            HStack(spacing: 8) {
+                Spacer()
+                GhostPillButton(title: "Import .zip…", action: importLibrary)
+                GelPillButton(title: "New library", action: createLibrary)
+            }
+            .padding(.top, 6)
         }
+        .task(id: activeLibraryIDString) { await loadStorage() }
         .confirmationDialog(
-            "Delete “\(pendingDelete?.name ?? "")”? Its assets and collections are permanently removed.",
+            "Delete “\(pendingDelete?.name ?? "")”? Its saves and collections are permanently removed.",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             titleVisibility: .visible
         ) {
@@ -302,86 +623,191 @@ struct LibrariesSettingsView: View {
 
     private func libraryRow(_ library: Library, count: Int) -> some View {
         let isActive = library.id == activeID
-        return HStack(spacing: 10) {
-            Image(systemName: "books.vertical.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(isActive ? MagpieTheme.accent : MagpieTheme.mutedInk)
-                .frame(width: 20)
+        return HStack(spacing: 12) {
+            avatar(for: library, isActive: isActive)
 
-            if renamingID == library.id {
-                TextField("Library name", text: $renameText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-                    .focused($renameFocused)
-                    .onSubmit { commitRename(library) }
-            } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                if renamingID == library.id {
+                    TextField("Library name", text: $renameText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(SP.ink)
+                        .focused($renameFocused)
+                        .onSubmit { commitRename(library) }
+                        .onExitCommand { renamingID = nil }
+                } else {
+                    HStack(spacing: 8) {
                         Text(library.name)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(MagpieTheme.ink)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(SP.ink)
                         if isActive {
-                            Text("ACTIVE")
-                                .font(.system(size: 8, weight: .bold))
-                                .tracking(0.5)
-                                .foregroundStyle(MagpieTheme.accent)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(MagpieTheme.accent.opacity(0.15)))
+                            Text("Open")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(SP.greenText)
+                                .padding(.horizontal, 8)
+                                .frame(height: 20)
+                                .background(Capsule().fill(SP.green.opacity(0.14)))
                         }
                     }
-                    Text("\(count) \(count == 1 ? "item" : "items")")
-                        .font(.system(size: 11))
-                        .foregroundStyle(MagpieTheme.mutedInk)
                 }
+                Text("Created \(library.dateCreated.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SP.muted)
             }
 
             Spacer(minLength: 8)
 
-            if renamingID == library.id {
-                rowButton("checkmark", "Save") { commitRename(library) }
-            } else {
-                if !isActive { rowButton("arrow.right.circle", "Switch to this library") { switchTo(library) } }
-                rowButton("square.and.arrow.up", "Export as .zip") { exportLibrary(library) }
-                rowButton("pencil", "Rename") { startRename(library) }
-                rowButton("trash", "Delete", destructive: true) { pendingDelete = library }
+            Text("\(count) \(count == 1 ? "save" : "saves")")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color(white: 0.6))
+
+            Menu {
+                if !isActive { Button("Open") { switchTo(library) } }
+                Button("Rename") { startRename(library) }
+                Button("Export as .zip…") { exportLibrary(library) }
+                Divider()
+                Button("Delete…", role: .destructive) { pendingDelete = library }
                     .disabled(libraries.count <= 1)
-                    .opacity(libraries.count <= 1 ? 0.35 : 1)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(white: 0.6))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
             }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SettingsStyle.card(isDarkMode))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if !isActive && renamingID != library.id { switchTo(library) }
+        .onTapGesture(count: 2) { if !isActive { switchTo(library) } }
+        .help(isActive ? "" : "Double-click to open")
+    }
+
+    @ViewBuilder private func avatar(for library: Library, isActive: Bool) -> some View {
+        if isActive {
+            Image("BrandIcon")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 32, height: 32)
+                .clipShape(Circle())
+        } else {
+            let palettes: [(Color, Color)] = [
+                (Color(red: 91/255, green: 140/255, blue: 1), Color(red: 143/255, green: 107/255, blue: 1)),
+                (Color(red: 246/255, green: 163/255, blue: 91/255), Color(red: 227/255, green: 93/255, blue: 155/255)),
+                (Color(red: 52/255, green: 199/255, blue: 140/255), Color(red: 40/255, green: 140/255, blue: 200/255)),
+            ]
+            let p = palettes[abs(library.name.hashValue) % palettes.count]
+            Text(String(library.name.prefix(1)).uppercased())
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(LinearGradient(colors: [p.0, p.1], startPoint: .topLeading, endPoint: .bottomTrailing)))
         }
     }
 
-    private func rowButton(_ icon: String, _ tooltip: String, destructive: Bool = false,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(destructive ? Color(red: 0.85, green: 0.30, blue: 0.28) : MagpieTheme.mutedInk)
-                .frame(width: 26, height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-                )
-                .contentShape(Rectangle())
+    private var storageCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(storage.map { ByteCountFormatter.string(fromByteCount: $0.total, countStyle: .file) } ?? "…")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(SP.ink)
+                Text("on this Mac").font(.system(size: 12.5)).foregroundStyle(SP.muted)
+                Spacer()
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([FileManagerHelper.assetsDirectory])
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color(white: 0.6))
+            }
+            .padding(.bottom, 12)
+
+            GeometryReader { geo in
+                let s = storage ?? LibraryStorage(images: 0, videos: 0, thumbnails: 0)
+                let total = max(Double(s.total), 1)
+                HStack(spacing: 2) {
+                    segment(s.images, total, geo.size.width, SP.blue)
+                    segment(s.videos, total, geo.size.width, Color(red: 143/255, green: 107/255, blue: 1))
+                    segment(s.thumbnails, total, geo.size.width, Color(red: 246/255, green: 163/255, blue: 91/255))
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(height: 6)
+            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .clipShape(Capsule())
+
+            HStack(spacing: 16) {
+                legend("Images", storage?.images, SP.blue)
+                legend("Videos", storage?.videos, Color(red: 143/255, green: 107/255, blue: 1))
+                legend("Thumbnails", storage?.thumbnails, Color(red: 246/255, green: 163/255, blue: 91/255))
+            }
+            .padding(.top, 12)
         }
-        .buttonStyle(.plain)
-        .help(tooltip)
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
     }
 
-    // MARK: - Actions
+    private func segment(_ bytes: Int64, _ total: Double, _ width: CGFloat, _ color: Color) -> some View {
+        Rectangle().fill(color).frame(width: bytes > 0 ? max(3, width * CGFloat(Double(bytes) / total)) : 0)
+    }
+
+    @ViewBuilder private func legend(_ label: String, _ bytes: Int64?, _ color: Color) -> some View {
+        if bytes != 0 {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text("\(label) \(bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")")
+                .font(.system(size: 12))
+                .foregroundStyle(Color(white: 0.6))
+        }
+        }
+    }
+
+    // MARK: Storage
+
+    struct LibraryStorage: Equatable {
+        var images: Int64
+        var videos: Int64
+        var thumbnails: Int64
+        var total: Int64 { images + videos + thumbnails }
+    }
+
+    private func loadStorage() async {
+        let all = (try? modelContext.fetch(FetchDescriptor<AssetItem>())) ?? []
+        let libID = activeLibrary?.id
+        // (path, isVideo) for the active library's files.
+        let files: [(String, Bool)] = all
+            .filter { $0.libraryID == libID && !$0.isDeleted && !$0.relativeFilePath.isEmpty }
+            .map { ($0.relativeFilePath, $0.assetType == .video) }
+        let result = await Task.detached(priority: .utility) { () -> LibraryStorage in
+            let fm = FileManager.default
+            func size(_ url: URL) -> Int64 {
+                (try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize).map { Int64($0) } ?? 0
+            }
+            var images: Int64 = 0, videos: Int64 = 0
+            for (path, isVideo) in files {
+                let bytes = size(FileManagerHelper.absolutePath(for: path))
+                if isVideo { videos += bytes } else { images += bytes }
+            }
+            var thumbs: Int64 = 0
+            if let e = fm.enumerator(at: ThumbnailPipeline.directory, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) {
+                for case let url as URL in e { thumbs += size(url) }
+            }
+            return LibraryStorage(images: images, videos: videos, thumbnails: thumbs)
+        }.value
+        withAnimation(MagpieTheme.uiMotion) { storage = result }
+    }
+
+    // MARK: Actions
 
     private func itemCounts() -> [UUID: Int] {
         let all = (try? modelContext.fetch(FetchDescriptor<AssetItem>())) ?? []
         var counts: [UUID: Int] = [:]
-        for asset in all where !asset.isDeleted && !asset.isTrash {
+        for asset in all where !asset.isDeleted && !asset.isTrash && asset.isShownInApp {
             if let id = asset.libraryID { counts[id, default: 0] += 1 }
         }
         return counts
@@ -391,6 +817,7 @@ struct LibrariesSettingsView: View {
         let lib = Library(name: LibraryManager.uniqueName("New Library", context: modelContext))
         modelContext.insert(lib)
         activeLibraryIDString = lib.id.uuidString
+        startRename(lib)
     }
 
     private func switchTo(_ library: Library) {
@@ -469,12 +896,21 @@ struct LibrariesSettingsView: View {
 
 // MARK: - AI Providers
 
+/// Per-feature switches for AI. Read where each feature is offered.
+enum AIFeatures {
+    static let variationKey = "ai.feature.variation"
+    static let autoTagKey = "ai.feature.autotag"
+    static let briefKey = "ai.feature.brief"
+}
+
 struct AIProvidersSettingsView: View {
     let store: AIProviderStore
-    @AppStorage("isDarkMode") private var isDarkMode = false
     @State private var selectedID: String = ""
+    @AppStorage(AIFeatures.variationKey) private var variationOn = true
+    @AppStorage(AIFeatures.autoTagKey) private var autoTagOn = true
+    @AppStorage(AIFeatures.briefKey) private var briefOn = true
 
-    /// Tile order from the design (4 × 2).
+    /// Pill order from the design.
     private static let order = ["anthropic", "openai", "gemini", "openrouter", "xai", "deepseek", "mistral", "ollama"]
     private var providers: [AIProvider] {
         Self.order.compactMap(AIProvider.provider(id:)) + AIProvider.all.filter { !Self.order.contains($0.id) }
@@ -482,19 +918,24 @@ struct AIProvidersSettingsView: View {
     private var selected: AIProvider? {
         AIProvider.provider(id: selectedID) ?? providers.first
     }
+    private var defaultName: String? {
+        store.defaultProviderID.flatMap(AIProvider.provider(id:)).map(ProviderBrand.shortName)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(providers) { provider in
-                    ProviderTile(
-                        provider: provider,
-                        isSelected: provider.id == selected?.id,
-                        isConnected: isConnected(provider),
-                        isDarkMode: isDarkMode
-                    ) {
-                        withAnimation(MagpieTheme.uiMotion) { selectedID = provider.id }
-                        Task { await store.refreshModelsIfNeeded(provider) }
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel("Provider")
+                FlowLayout(spacing: 8) {
+                    ForEach(providers) { provider in
+                        ProviderPill(
+                            provider: provider,
+                            isSelected: provider.id == selected?.id,
+                            isConnected: isConnected(provider)
+                        ) {
+                            withAnimation(MagpieTheme.uiMotion) { selectedID = provider.id }
+                            Task { await store.refreshModelsIfNeeded(provider) }
+                        }
                     }
                 }
             }
@@ -504,13 +945,22 @@ struct AIProvidersSettingsView: View {
                     .id(provider.id)
             }
 
-            HStack(alignment: .top, spacing: 10) {
-                featureCard("Generate variation", "New takes on any image")
-                featureCard("Vision auto-tag", "Tags from what's in the picture")
-                featureCard("Sharpen brief", "Polish the export goal")
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel(defaultName.map { "Use \($0) for" } ?? "AI features")
+                SettingsGroup {
+                    SettingsRow(icon: "wand.and.sparkles", title: "Generate variation", subtitle: "New takes on any image") {
+                        GlassToggle(isOn: $variationOn)
+                    }
+                    SettingsDivider()
+                    SettingsRow(icon: "tag", title: "Vision auto-tag", subtitle: "Tags from what's in the picture") {
+                        GlassToggle(isOn: $autoTagOn)
+                    }
+                    SettingsDivider()
+                    SettingsRow(icon: "pencil", title: "Sharpen brief", subtitle: "Polish the export goal") {
+                        GlassToggle(isOn: $briefOn)
+                    }
+                }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, -4)
         }
         .onAppear {
             if selectedID.isEmpty { selectedID = store.defaultProviderID ?? "anthropic" }
@@ -521,28 +971,9 @@ struct AIProvidersSettingsView: View {
         if case .success = store.result(for: provider) { return true }
         return provider.kind.needsKey && store.hasKey(provider)
     }
-
-    private func featureCard(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(MagpieTheme.ink)
-            Text(subtitle)
-                .font(.system(size: 12.5))
-                .foregroundStyle(MagpieTheme.mutedInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(12)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isDarkMode ? Color.white.opacity(0.04) : Color(red: 250/255, green: 250/255, blue: 249/255))
-        )
-    }
 }
 
-/// Colours and short labels for the provider tiles.
+/// Colours and short labels for the provider pills.
 enum ProviderBrand {
     static func shortName(_ p: AIProvider) -> String {
         switch p.id {
@@ -562,91 +993,67 @@ enum ProviderBrand {
         }
     }
 
-    static func color(_ p: AIProvider) -> Color {
+    /// (background, letter) colours.
+    static func colors(_ p: AIProvider) -> (Color, Color) {
         func rgb(_ hex: UInt32) -> Color {
             Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
         }
         switch p.id {
-        case "anthropic": return rgb(0xD97757)
-        case "openai": return rgb(0x111111)
-        case "gemini": return rgb(0x4285F4)
-        case "openrouter": return rgb(0x6D28D9)
-        case "xai": return rgb(0x000000)
-        case "deepseek": return rgb(0x4D6BFE)
-        case "mistral": return rgb(0xF97316)
-        default: return rgb(0x555555)
+        case "anthropic": return (rgb(0xD97757), .white)
+        case "openai", "xai": return (rgb(0xF2F2F4), rgb(0x111111))
+        case "gemini": return (rgb(0x4285F4), .white)
+        case "openrouter": return (rgb(0x6D28D9), .white)
+        case "deepseek": return (rgb(0x4D6BFE), .white)
+        case "mistral": return (rgb(0xF97316), .white)
+        default: return (rgb(0x4A4A50), .white)
         }
     }
 }
 
-private struct ProviderTile: View {
+private struct ProviderPill: View {
     let provider: AIProvider
     let isSelected: Bool
     let isConnected: Bool
-    let isDarkMode: Bool
     let action: () -> Void
-    @State private var hover = false
 
     var body: some View {
+        let (bg, fg) = ProviderBrand.colors(provider)
         Button(action: action) {
-            HStack(spacing: 9) {
+            HStack(spacing: 8) {
                 Text(ProviderBrand.letter(provider))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(ProviderBrand.color(provider))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(isDarkMode ? 0.14 : 0), lineWidth: 1)
-                            )
-                    )
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(fg)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(bg))
                 Text(ProviderBrand.shortName(provider))
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .layoutPriority(1)
-                Spacer(minLength: 0)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color(white: 0.07) : Color(red: 207/255, green: 207/255, blue: 212/255))
                 if provider.id == "ollama" {
-                    Text("local")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(MagpieTheme.mutedInk)
+                    Text("local").font(.system(size: 11, weight: .medium)).foregroundStyle(Color(white: 0.43))
                 }
                 if isConnected {
-                    Circle()
-                        .fill(Color(red: 48/255, green: 164/255, blue: 108/255))
-                        .frame(width: 8, height: 8)
-                        .help("Connected")
+                    Circle().fill(SP.green).frame(width: 6, height: 6).padding(.leading, 2)
                 }
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(hover && !isSelected ? (isDarkMode ? Color.white.opacity(0.04) : Color.black.opacity(0.02)) : .clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? MagpieTheme.ink : (isDarkMode ? Color.white.opacity(0.10) : Color(white: 0.925)),
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.leading, 6)
+            .padding(.trailing, 13)
+            .frame(height: 36)
+            .background(Capsule().fill(isSelected ? Color.white.opacity(0.94) : Color.white.opacity(0.06)))
+            .overlay(Capsule().strokeBorder(isSelected ? .clear : SP.stroke, lineWidth: 0.5))
+            .shadow(color: .black.opacity(isSelected ? 0.25 : 0), radius: 4, y: 2)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
+        .help(isConnected ? "\(provider.displayName) · connected" : provider.displayName)
     }
 }
 
-/// The one configuration card under the tiles: key (or server URL), model,
+/// The one configuration card under the pills: key (or server URL), model,
 /// connection status, test and "Set as default".
 private struct ProviderDetailCard: View {
     let provider: AIProvider
     let store: AIProviderStore
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
     @State private var keyDraft = ""
     @State private var showKey = false
     @State private var editingKey = false
@@ -656,81 +1063,66 @@ private struct ProviderDetailCard: View {
     private var isTesting: Bool { if case .testing = store.result(for: provider) { return true }; return false }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 9) {
                     if provider.kind.needsKey { keyField } else { baseURLField }
                 }
                 .frame(maxWidth: .infinity)
 
-                VStack(alignment: .leading, spacing: 7) {
-                    label("Model")
+                VStack(alignment: .leading, spacing: 9) {
+                    SettingsSectionLabel("Model")
                     modelField
                 }
-                .frame(width: 235)
+                .frame(width: 238)
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 statusPill
                 Spacer(minLength: 8)
-
-                Button { Task { await store.test(provider) } } label: {
-                    Text("Test connection")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(store.isConfigured(provider) ? MagpieTheme.ink : MagpieTheme.mutedInk)
-                        .padding(.horizontal, 16)
-                        .frame(height: 38)
-                        .background(Capsule().fill(isDarkMode ? Color.white.opacity(0.08) : Color(red: 241/255, green: 241/255, blue: 240/255)))
-                        .contentShape(Capsule())
+                GhostPillButton(title: "Test connection") { Task { await store.test(provider) } }
+                    .disabled(!store.isConfigured(provider) || isTesting)
+                    .opacity(store.isConfigured(provider) ? 1 : 0.45)
+                GelPillButton(title: isDefault ? "Default" : "Set as default", icon: isDefault ? "checkmark" : nil) {
+                    store.defaultProviderID = isDefault ? nil : provider.id
                 }
-                .buttonStyle(.microAnimated)
-                .disabled(!store.isConfigured(provider) || isTesting)
-
-                defaultButton
+                .disabled(!store.isConfigured(provider))
+                .opacity(store.isConfigured(provider) ? 1 : 0.45)
+                .help(isDefault ? "This provider powers AI features. Click to unset." : "Use this provider for AI features")
             }
         }
         .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(isDarkMode ? Color.white.opacity(0.10) : Color(white: 0.925), lineWidth: 1)
-        )
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
         .onAppear { editingKey = !store.hasKey(provider) }
     }
 
-    // MARK: Pieces
-
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(isDarkMode ? Color(white: 0.7) : Color(white: 0.33))
-    }
-
-    private func fieldBackground() -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(isDarkMode ? Color.white.opacity(0.06) : Color(red: 246/255, green: 246/255, blue: 245/255))
+    private func pillField() -> some View {
+        Capsule().fill(SP.fill).overlay(Capsule().strokeBorder(SP.stroke, lineWidth: 0.5))
     }
 
     private var maskedKey: String {
         let key = store.apiKey(for: provider)
         guard key.count > 8 else { return String(repeating: "•", count: max(key.count, 8)) }
-        let prefixLength = key.count > 14 ? min(7, (key.firstIndex(of: "-").map { key.distance(from: key.startIndex, to: $0) + 1 } ?? 3) + 4) : 3
-        return String(key.prefix(prefixLength)) + String(repeating: "•", count: 16) + String(key.suffix(4))
+        let dash = key.firstIndex(of: "-").map { key.distance(from: key.startIndex, to: $0) + 1 } ?? 3
+        let prefixLength = key.count > 14 ? min(7, dash + 4) : 3
+        return String(key.prefix(prefixLength)) + String(repeating: "•", count: 14) + String(key.suffix(4))
     }
 
     @ViewBuilder private var keyField: some View {
         HStack {
-            label("API key")
+            SettingsSectionLabel("API key")
             Spacer()
             Group {
                 if store.hasKey(provider) && !editingKey {
                     Button("Remove") { store.setAPIKey("", for: provider); editingKey = true }
-                        .foregroundStyle(.red.opacity(0.85))
+                        .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.42))
                 } else if store.hasKey(provider) {
                     Button("Cancel") { editingKey = false; keyDraft = "" }
-                        .foregroundStyle(MagpieTheme.mutedInk)
+                        .foregroundStyle(SP.muted)
                 } else {
                     Link("Get a key ↗", destination: URL(string: provider.docsURL)!)
-                        .foregroundStyle(MagpieTheme.accent)
+                        .foregroundStyle(SP.blue)
                 }
             }
             .buttonStyle(.plain)
@@ -740,52 +1132,51 @@ private struct ProviderDetailCard: View {
         HStack(spacing: 8) {
             if store.hasKey(provider) && !editingKey {
                 Text(showKey ? store.apiKey(for: provider) : maskedKey)
-                    .font(.system(size: 14))
-                    .tracking(showKey ? 0 : 1.6)
-                    .foregroundStyle(MagpieTheme.ink)
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .tracking(0.5)
+                    .foregroundStyle(Color(white: 0.87))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .textSelection(.disabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { editingKey = true; keyDraft = ""; keyFocused = true }
                     .help("Double-click to replace the key")
             } else {
                 Group {
-                    if showKey {
-                        TextField("", text: $keyDraft)
-                    } else {
-                        SecureField("", text: $keyDraft)
-                    }
+                    if showKey { TextField("", text: $keyDraft) } else { SecureField("", text: $keyDraft) }
                 }
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
-                .foregroundStyle(MagpieTheme.ink)
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundStyle(Color(white: 0.87))
                 .focused($keyFocused)
-                .inspectorPlaceholder(keyPlaceholder, when: keyDraft.isEmpty, size: 14)
+                .overlay(alignment: .leading) {
+                    if keyDraft.isEmpty {
+                        Text(keyPlaceholder).font(.system(size: 13.5)).foregroundStyle(SP.muted).allowsHitTesting(false)
+                    }
+                }
                 .onSubmit(saveKey)
 
                 if !keyDraft.isEmpty {
                     Button("Save", action: saveKey)
                         .buttonStyle(.plain)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(MagpieTheme.accent)
+                        .foregroundStyle(SP.blue)
                 }
             }
 
             Button { showKey.toggle() } label: {
                 Image(systemName: showKey ? "eye.slash" : "eye")
                     .font(.system(size: 13))
-                    .foregroundStyle(Color(white: 0.53))
+                    .foregroundStyle(SP.muted)
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(showKey ? "Hide key" : "Show key")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 15)
         .frame(height: 40)
-        .background(fieldBackground())
+        .background(pillField())
     }
 
     private var keyPlaceholder: String {
@@ -802,17 +1193,17 @@ private struct ProviderDetailCard: View {
     }
 
     @ViewBuilder private var baseURLField: some View {
-        label("Server URL")
+        SettingsSectionLabel("Server URL")
         TextField("", text: Binding(
             get: { store.baseURL(for: provider) },
             set: { store.setBaseURL($0, for: provider) }
         ))
         .textFieldStyle(.plain)
-        .font(.system(size: 14))
-        .foregroundStyle(MagpieTheme.ink)
-        .padding(.horizontal, 12)
+        .font(.system(size: 12.5, design: .monospaced))
+        .foregroundStyle(Color(white: 0.87))
+        .padding(.horizontal, 15)
         .frame(height: 40)
-        .background(fieldBackground())
+        .background(pillField())
     }
 
     @ViewBuilder private var modelField: some View {
@@ -834,24 +1225,23 @@ private struct ProviderDetailCard: View {
             HStack(spacing: 8) {
                 if isTesting && models.isEmpty {
                     ProgressView().controlSize(.small)
-                    Text("Loading models…").foregroundStyle(MagpieTheme.mutedInk)
+                    Text("Loading models…").foregroundStyle(SP.muted)
                 } else if models.isEmpty {
-                    Text(store.isConfigured(provider) ? "Test to load models" : "Add a key first")
-                        .foregroundStyle(MagpieTheme.mutedInk)
+                    Text(store.isConfigured(provider) ? "Test to load models" : "Add a key first").foregroundStyle(SP.muted)
                 } else {
-                    Text(current).foregroundStyle(MagpieTheme.ink)
+                    Text(current).foregroundStyle(Color(white: 0.87))
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(white: 0.53))
+                    .foregroundStyle(SP.muted)
             }
-            .font(.system(size: 14))
+            .font(.system(size: 13.5))
             .lineLimit(1)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 15)
             .frame(height: 40)
-            .background(fieldBackground())
-            .contentShape(Rectangle())
+            .background(pillField())
+            .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -862,88 +1252,57 @@ private struct ProviderDetailCard: View {
     @ViewBuilder private var statusPill: some View {
         switch store.result(for: provider) {
         case .testing:
-            pill(tint: MagpieTheme.mutedInk, fill: isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04)) {
-                ProgressView().controlSize(.mini)
-                Text("Testing…")
-            }
+            StatusPill(text: "Testing…", tint: SP.text2, dot: SP.muted, fill: Color.white.opacity(0.06))
         case .success:
-            let ms = store.latency(for: provider)
-            pill(tint: isDarkMode ? Color(red: 0.36, green: 0.82, blue: 0.55) : Color(red: 24/255, green: 121/255, blue: 78/255),
-                 fill: isDarkMode ? Color.green.opacity(0.14) : Color(red: 233/255, green: 248/255, blue: 239/255)) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
-                Text(ms.map { "Connected · \($0) ms" } ?? "Connected")
-            }
+            StatusPill(text: store.latency(for: provider).map { "Connected · \($0) ms" } ?? "Connected")
         case .failure(let message):
-            pill(tint: .orange, fill: Color.orange.opacity(isDarkMode ? 0.16 : 0.10)) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
-                Text(message).lineLimit(1).truncationMode(.tail)
-            }
-            .help(message)
+            StatusPill(text: message, tint: Color(red: 1, green: 0.7, blue: 0.4), dot: .orange, fill: Color.orange.opacity(0.14))
+                .help(message)
+                .frame(maxWidth: 260, alignment: .leading)
         case .idle:
             if store.isConfigured(provider), !store.discoveredModels(for: provider).isEmpty {
-                pill(tint: MagpieTheme.mutedInk, fill: isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04)) {
-                    Image(systemName: "key.fill").font(.system(size: 10))
-                    Text(provider.kind.needsKey ? "Key saved" : "Ready")
-                }
+                StatusPill(text: provider.kind.needsKey ? "Key saved" : "Ready", tint: SP.text2, dot: SP.muted, fill: Color.white.opacity(0.06))
             }
         }
-    }
-
-    private func pill<C: View>(tint: Color, fill: Color, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 8) { content() }
-            .font(.system(size: 13))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill))
-    }
-
-    @ViewBuilder private var defaultButton: some View {
-        let enabled = store.isConfigured(provider)
-        Button {
-            store.defaultProviderID = isDefault ? nil : provider.id
-        } label: {
-            HStack(spacing: 6) {
-                if isDefault { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
-                Text(isDefault ? "Default" : "Set as default")
-                    .font(.system(size: 13.5, weight: .semibold))
-            }
-            .foregroundStyle(MagpieTheme.accentGlassInk)
-            .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
-            .padding(.horizontal, 18)
-            .frame(height: 38)
-            .background(AccentGlassCapsule())
-            .contentShape(Capsule())
-            .opacity(enabled ? 1 : 0.45)
-        }
-        .buttonStyle(.microAnimated)
-        .disabled(!enabled)
-        .help(isDefault ? "This provider powers AI features. Click to unset." : "Use this provider for AI features")
     }
 }
 
-// MARK: - CLI Agents
+// MARK: - CLI Agents (+ MCP server)
 
 struct CLIAgentsSettingsView: View {
     let detector: CLIAgentDetector
     @AppStorage("ai.defaultCLIAgent") private var defaultAgentID = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Terminal coding agents installed on this Mac. The default one is pre-selected when you export a build pack.")
-                    .font(.system(size: 12)).foregroundStyle(MagpieTheme.mutedInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button { detector.detectAll() } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .medium))
-                }.buttonStyle(.plain).foregroundStyle(MagpieTheme.accent).help("Re-scan")
-            }
+        VStack(alignment: .leading, spacing: 22) {
+            MCPServerCard()
 
-            ForEach(CLIAgent.all) { agent in
-                CLIAgentRow(agent: agent, status: detector.status(for: agent),
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    SettingsSectionLabel("Found on this Mac")
+                    Spacer()
+                    Button { detector.detectAll() } label: {
+                        Label("Re-scan", systemImage: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(SP.muted)
+                }
+                SettingsGroup {
+                    ForEach(Array(CLIAgent.all.enumerated()), id: \.element.id) { index, agent in
+                        if index > 0 { SettingsDivider() }
+                        CLIAgentRow(
+                            agent: agent,
+                            status: detector.status(for: agent),
                             isDefault: defaultAgentID == agent.id,
-                            onSetDefault: { defaultAgentID = (defaultAgentID == agent.id ? "" : agent.id) })
+                            onSetDefault: { defaultAgentID = (defaultAgentID == agent.id ? "" : agent.id) }
+                        )
+                    }
+                }
+                Text("The default agent is pre-selected when you export a build pack.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(SP.faint)
+                    .padding(.leading, 2)
             }
         }
         .onAppear { if detector.statuses.isEmpty { detector.detectAll() } }
@@ -955,111 +1314,88 @@ private struct CLIAgentRow: View {
     let status: CLIStatus
     let isDefault: Bool
     let onSetDefault: () -> Void
+    @State private var copied = false
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    private var isMissing: Bool { if case .notFound = status { return true }; return false }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "terminal").font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(MagpieTheme.accent).frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(agent.displayName).font(.system(size: 13, weight: .semibold)).foregroundStyle(MagpieTheme.ink)
-                        if agent.isLegacy {
-                            Text("LEGACY").font(.system(size: 8, weight: .bold)).foregroundStyle(MagpieTheme.mutedInk)
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(MagpieTheme.mutedInk.opacity(0.15)))
-                        }
-                    }
-                    Text(agent.summary).font(.system(size: 11)).foregroundStyle(MagpieTheme.mutedInk)
-                }
-                Spacer()
-                statusView
-            }
-
-            if case .installed = status {
-                Button { onSetDefault() } label: {
-                    Text(isDefault ? "✓ Default agent" : "Set as default")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(SettingsButtonStyle(prominent: isDefault, enabled: true))
-            } else if case .notFound = status {
-                VStack(alignment: .leading, spacing: 6) {
-                    commandRow(label: "Install", command: agent.installCommand)
-                    commandRow(label: "Sign in", command: agent.authCommand)
-                    Link("Docs ↗", destination: URL(string: agent.docsURL)!)
-                        .font(.system(size: 11)).foregroundStyle(MagpieTheme.accent)
-                }
-            }
+    private var avatarColors: (Color, Color) {
+        switch agent.id {
+        case "claude": return (Color(red: 217/255, green: 119/255, blue: 87/255), .white)
+        case "codex": return (Color(red: 242/255, green: 242/255, blue: 244/255), Color(white: 0.07))
+        case "gemini", "antigravity": return (Color(red: 66/255, green: 133/255, blue: 244/255), .white)
+        default: return (Color(red: 47/255, green: 47/255, blue: 52/255), .white)
         }
-        .padding(14)
-        .background(SettingsStyle.card(isDarkMode))
     }
 
-    @ViewBuilder private var statusView: some View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(String(agent.displayName.prefix(1)))
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(avatarColors.1)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(avatarColors.0))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: agent.id == "claude" || agent.id == "codex" ? 0 : 0.5))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(agent.displayName).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
+                    if agent.isLegacy {
+                        Text("Legacy").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(SP.muted)
+                            .padding(.horizontal, 6).frame(height: 18)
+                            .background(Capsule().fill(Color.white.opacity(0.06)))
+                    }
+                }
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted).lineLimit(1)
+            }
+            .opacity(isMissing ? 0.55 : 1)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var subtitle: String {
         switch status {
-        case .installed(let version, _):
-            Label(version, systemImage: "checkmark.circle.fill")
-                .labelStyle(.titleAndIcon).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.green).lineLimit(1)
+        case .installed(let version, _): return version
+        case .notFound: return "Not installed"
+        default: return agent.summary
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        switch status {
+        case .installed:
+            if isDefault {
+                Button(action: onSetDefault) { StatusPill(text: "Default") }
+                    .buttonStyle(.plain)
+                    .help("Default agent for build packs. Click to unset.")
+            } else {
+                GhostPillButton(title: "Set as default", height: 32, action: onSetDefault)
+            }
         case .detecting, .unknown:
             ProgressView().controlSize(.small)
         case .notFound:
-            Text("Not found").font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
-        }
-    }
-
-    private func commandRow(label: String, command: String) -> some View {
-        HStack(spacing: 8) {
-            Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(MagpieTheme.mutedInk)
-                .frame(width: 44, alignment: .leading)
-            Text(command).font(.system(size: 11, design: .monospaced)).foregroundStyle(MagpieTheme.ink)
-                .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 0)
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
-            } label: {
-                Image(systemName: "doc.on.doc").font(.system(size: 11)).foregroundStyle(MagpieTheme.mutedInk)
-            }.buttonStyle(.plain).help("Copy")
-        }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(SettingsStyle.field(isDarkMode))
-    }
-}
-
-// MARK: - About
-
-struct AboutSettingsView: View {
-    private var version: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
-        return "\(v) (\(b))"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Magpie").font(.system(size: 18, weight: .bold)).foregroundStyle(MagpieTheme.ink)
-            Text("Version \(version)").font(.system(size: 12)).foregroundStyle(MagpieTheme.mutedInk)
-            Text("A personal library of references, skills, MCP servers and snippets for vibe-coders — exportable as build packs your AI agent can start from.")
-                .font(.system(size: 12)).foregroundStyle(MagpieTheme.mutedInk)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            HStack(spacing: 10) {
+                Link("Docs", destination: URL(string: agent.docsURL)!)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(SP.muted)
+                GhostPillButton(title: copied ? "Copied" : "Copy install", height: 32, icon: copied ? "checkmark" : "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(agent.installCommand, forType: .string)
+                    withAnimation(MagpieTheme.uiMotion) { copied = true }
+                    Task { try? await Task.sleep(nanoseconds: 1_500_000_000); withAnimation { copied = false } }
+                }
+                .help(agent.installCommand)
+            }
         }
     }
 }
 
-// MARK: - Shared styling
-
-// MARK: - MCP Server
-
-/// Lets an AI agent connect to this library over a local MCP endpoint. Toggles the
-/// loopback server (MCPServerManager.shared) and hands the user a ready-to-paste
-/// connection command / JSON config.
-struct MCPSettingsView: View {
+/// Local MCP server: on/off, ready-to-paste config, and (on demand) port,
+/// token and per-capability permissions.
+private struct MCPServerCard: View {
     @AppStorage("mcpEnabled") private var enabled = false
     @AppStorage("mcpPort") private var port = 4319
-    @AppStorage("isDarkMode") private var isDarkMode = false
     // Per-capability permissions (keys match MCPCapability.key). Default on.
     @AppStorage("mcpCap_browse") private var capBrowse = true
     @AppStorage("mcpCap_create") private var capCreate = true
@@ -1067,6 +1403,7 @@ struct MCPSettingsView: View {
     @AppStorage("mcpCap_edit") private var capEdit = true
     @AppStorage("mcpCap_export") private var capExport = true
     @State private var copied: String?
+    @State private var showAdvanced = false
 
     private var manager: MCPServerManager { .shared }
     private var token: String { manager.token }
@@ -1076,145 +1413,154 @@ struct MCPSettingsView: View {
     }
     private var jsonConfig: String {
         """
-        {
-          "mcpServers": {
+        { "mcpServers": {
             "magpie": {
               "type": "http",
               "url": "\(endpoint)",
               "headers": { "Authorization": "Bearer \(token)" }
             }
-          }
-        }
+        } }
         """
     }
 
-    private var statusText: String {
-        guard enabled else { return "Off" }
-        return manager.isRunning ? "Running — listening on 127.0.0.1:\(port)" : "Starting…"
-    }
-    private var statusColor: Color {
-        (enabled && manager.isRunning) ? MagpieTheme.accent : MagpieTheme.mutedInk
+    private var subtitle: String {
+        guard enabled else { return "Off · agents can't reach your library" }
+        return manager.isRunning ? "Running on localhost:\(port)" : "Starting…"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Let an AI agent (Claude Code, Cursor…) browse this library and add to it over a local connection. The server only listens on 127.0.0.1 and requires the token below. Keep Magpie running while you use it.")
-                .font(.system(size: 12))
-                .foregroundStyle(MagpieTheme.mutedInk)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Enable MCP server")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(MagpieTheme.ink)
-                    Text(statusText)
-                        .font(.system(size: 11))
-                        .foregroundStyle(statusColor)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "server.rack")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color(red: 207/255, green: 207/255, blue: 212/255))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(SP.fill))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Magpie MCP server").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted)
                 }
                 Spacer()
-                Toggle("Enable MCP server", isOn: $enabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(MagpieTheme.accent)
+                if enabled && manager.isRunning { StatusPill(text: "Running") }
+                GlassToggle(isOn: $enabled)
             }
-            .padding(12)
-            .background(SettingsStyle.card(isDarkMode))
-            .onChange(of: enabled) { _, newValue in manager.apply(enabled: newValue) }
 
-            // Everything below only shows while the server is enabled.
             if enabled {
                 if let err = manager.lastError {
                     Text(err)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.red)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.42))
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                SettingsStyle.sectionHeader("Connection")
-                HStack(spacing: 10) {
-                    SettingsStyle.fieldLabel("Port")
-                    TextField("4319", value: $port, format: .number.grouping(.never))
-                        .textFieldStyle(.plain)
-                        .frame(width: 70)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(SettingsStyle.field(isDarkMode))
-                        .onChange(of: port) { _, _ in manager.restart() }
-                    Spacer()
+                ZStack(alignment: .topTrailing) {
+                    Text(highlighted(jsonConfig))
+                        .font(.system(size: 12, design: .monospaced))
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .padding(.trailing, 60)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.28)))
+                    GhostPillButton(title: copied == "json" ? "Copied" : "Copy", height: 26, icon: copied == "json" ? "checkmark" : "doc.on.doc") {
+                        copy(jsonConfig, id: "json")
+                    }
+                    .padding(8)
                 }
-                copyRow(label: "Endpoint", value: endpoint, id: "endpoint")
-                copyRow(label: "Token", value: token, id: "token")
 
-                SettingsStyle.sectionHeader("Permissions")
-                Text("Choose what a connected agent may do. Changes apply immediately — a disabled action disappears from the agent's tool list.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(MagpieTheme.mutedInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                permissionToggle(.browse, $capBrowse)
-                permissionToggle(.create, $capCreate)
-                permissionToggle(.add, $capAdd)
-                permissionToggle(.edit, $capEdit)
-                permissionToggle(.export, $capExport)
+                HStack(spacing: 8) {
+                    GhostPillButton(title: copied == "cmd" ? "Copied" : "Copy Claude Code command", height: 32,
+                                    icon: copied == "cmd" ? "checkmark" : "terminal") { copy(claudeCommand, id: "cmd") }
+                    GhostPillButton(title: copied == "token" ? "Copied" : "Copy token", height: 32,
+                                    icon: copied == "token" ? "checkmark" : "key") { copy(token, id: "token") }
+                    Spacer()
+                    Button {
+                        withAnimation(MagpieTheme.uiMotion) { showAdvanced.toggle() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Port & permissions")
+                            Image(systemName: "chevron.down").rotationEffect(.degrees(showAdvanced ? 180 : 0))
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(SP.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
 
-                SettingsStyle.sectionHeader("Connect your agent")
-                actionButton("Copy Claude Code command", icon: "terminal", id: "cmd") { copy(claudeCommand, id: "cmd") }
-                actionButton("Copy JSON config", icon: "curlybraces", id: "json") { copy(jsonConfig, id: "json") }
-
-                Text("Paste the command in a terminal, or add the JSON to your agent's MCP config. Then ask it to search your library, add images/snippets, or export a context pack.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(MagpieTheme.mutedInk)
-                    .fixedSize(horizontal: false, vertical: true)
+                if showAdvanced {
+                    VStack(spacing: 0) {
+                        SettingsRow(icon: "number", title: "Port", subtitle: "Restarts the server when changed") {
+                            TextField("4319", value: $port, format: .number.grouping(.never))
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(Color(white: 0.87))
+                                .multilineTextAlignment(.center)
+                                .frame(width: 64, height: 30)
+                                .background(Capsule().fill(SP.fill))
+                                .onChange(of: port) { _, _ in manager.restart() }
+                        }
+                        permission(.browse, $capBrowse)
+                        permission(.create, $capCreate)
+                        permission(.add, $capAdd)
+                        permission(.edit, $capEdit)
+                        permission(.export, $capExport)
+                    }
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.18)))
+                    .transition(.opacity)
+                }
             }
         }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
         .animation(MagpieTheme.uiMotion, value: enabled)
+        .onChange(of: enabled) { _, newValue in manager.apply(enabled: newValue) }
     }
 
-    private func permissionToggle(_ capability: MCPCapability, _ isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(capability.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(MagpieTheme.ink)
-                Text(capability.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(MagpieTheme.mutedInk)
+    private func permission(_ capability: MCPCapability, _ isOn: Binding<Bool>) -> some View {
+        VStack(spacing: 0) {
+            SettingsDivider()
+            SettingsRow(icon: "checkmark.shield", title: capability.title, subtitle: capability.subtitle) {
+                GlassToggle(isOn: isOn)
             }
         }
-        .toggleStyle(.switch)
-        .tint(MagpieTheme.accent)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(SettingsStyle.card(isDarkMode))
     }
 
-    private func copyRow(label: String, value: String, id: String) -> some View {
-        HStack(spacing: 10) {
-            SettingsStyle.fieldLabel(label).frame(width: 64, alignment: .leading)
-            Text(value)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(MagpieTheme.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { copy(value, id: id) } label: {
-                Text(copied == id ? "Copied" : "Copy").font(.system(size: 11, weight: .medium))
-            }
-            .buttonStyle(SettingsButtonStyle(prominent: false, enabled: true))
+    /// Keys light blue, string values green (design code block).
+    private func highlighted(_ code: String) -> AttributedString {
+        var out = AttributedString()
+        var inString = false
+        var current = ""
+        var stringIndex = 0
+        func flush(_ color: Color) {
+            guard !current.isEmpty else { return }
+            var part = AttributedString(current)
+            part.foregroundColor = color
+            out += part
+            current = ""
         }
-        .padding(10)
-        .background(SettingsStyle.field(isDarkMode))
-    }
-
-    private func actionButton(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 12, weight: .medium))
-                Text(copied == id ? "Copied to clipboard" : title).font(.system(size: 12, weight: .medium))
-                Spacer()
+        for ch in code {
+            if ch == "\"" {
+                if inString {
+                    current.append(ch)
+                    // Alternate: a key is followed by ":", a value isn't — approximate by
+                    // counting strings: odd ones on a line are keys.
+                    flush(stringIndex % 2 == 0 ? Color(red: 138/255, green: 180/255, blue: 248/255) : Color(red: 126/255, green: 226/255, blue: 160/255))
+                    stringIndex += 1
+                    inString = false
+                } else {
+                    flush(Color(white: 0.7))
+                    current.append(ch)
+                    inString = true
+                }
+            } else {
+                if ch == "\n" && !inString { stringIndex = 0 }
+                current.append(ch)
             }
         }
-        .buttonStyle(SettingsButtonStyle(prominent: false, enabled: true))
+        flush(Color(white: 0.7))
+        return out
     }
 
     private func copy(_ text: String, id: String) {
@@ -1228,78 +1574,41 @@ struct MCPSettingsView: View {
     }
 }
 
-enum SettingsStyle {
-    static func card(_ dark: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(dark ? Color.white.opacity(0.04) : Color.white.opacity(0.6))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(MagpieTheme.hairline, lineWidth: 1))
-    }
+// MARK: - About
 
-    static func field(_ dark: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(MagpieTheme.hairline, lineWidth: 1))
+struct AboutSettingsView: View {
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+        return "Version \(v) (\(b))"
     }
-
-    static func sectionHeader(_ text: String) -> some View {
-        Text(text).font(.system(size: 11, weight: .semibold)).foregroundStyle(MagpieTheme.mutedInk)
-            .textCase(.uppercase).tracking(0.6).padding(.top, 4)
-    }
-
-    static func fieldLabel(_ text: String) -> some View {
-        Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(MagpieTheme.mutedInk)
-            .textCase(.uppercase).tracking(0.5)
-    }
-
-    static func actionRow(icon: String, title: String, subtitle: String,
-                          destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        ActionRow(icon: icon, title: title, subtitle: subtitle, destructive: destructive, action: action)
-    }
-}
-
-private struct ActionRow: View {
-    let icon: String, title: String, subtitle: String
-    let destructive: Bool
-    let action: () -> Void
-    @AppStorage("isDarkMode") private var isDarkMode = false
-    @State private var hover = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: icon).font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(destructive ? .red : MagpieTheme.accent).frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(destructive ? .red : MagpieTheme.ink)
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(MagpieTheme.mutedInk)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(MagpieTheme.mutedInk)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(hover ? (isDarkMode ? Color.white.opacity(0.05) : Color.black.opacity(0.04)) : .clear))
-            .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            Image("BrandIcon")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
+                .padding(.top, 18)
+            Text("Magpie")
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(SP.ink)
+                .padding(.top, 18)
+            Text(version)
+                .font(.system(size: 13))
+                .foregroundStyle(SP.muted)
+                .padding(.top, 4)
+            Text("Collect references. Hand them to your agents.")
+                .font(.system(size: 14))
+                .foregroundStyle(Color(white: 0.85))
+                .padding(.top, 18)
+            Spacer(minLength: 150)
+            Text("© 2026 Magpie")
+                .font(.system(size: 11.5))
+                .foregroundStyle(SP.faint)
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-    }
-}
-
-struct SettingsButtonStyle: ButtonStyle {
-    let prominent: Bool
-    let enabled: Bool
-    @AppStorage("isDarkMode") private var isDarkMode = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(prominent ? .white : (enabled ? MagpieTheme.ink : MagpieTheme.mutedInk))
-            .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(prominent ? MagpieTheme.accent
-                          : (isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.05)))
-            )
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        .frame(maxWidth: .infinity, minHeight: 548)
     }
 }

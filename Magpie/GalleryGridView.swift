@@ -831,6 +831,7 @@ struct GalleryGridView: View {
             toolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", tooltip: "Toggle Dark Mode") {
                 withAnimation(MagpieTheme.uiMotion) {
                     isDarkMode.toggle()
+                    UserDefaults.standard.set(isDarkMode ? "dark" : "light", forKey: ThemeMode.key)
                 }
             }
             toolbarIconButton(icon: "gearshape", tooltip: "Settings") {
@@ -847,7 +848,7 @@ struct GalleryGridView: View {
     /// pressing Esc closes it; clicks on the card itself are absorbed by it.
     private var settingsOverlay: some View {
         ZStack {
-            Color(red: 10/255, green: 10/255, blue: 12/255).opacity(0.45)
+            Color(red: 8/255, green: 8/255, blue: 10/255).opacity(0.55)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { closeSettings() }
