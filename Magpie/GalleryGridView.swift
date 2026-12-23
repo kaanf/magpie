@@ -90,10 +90,6 @@ struct GalleryGridView: View {
     @State private var showDeleteConfirmation = false
 
     @State private var contextTarget: ContextTarget?
-    // Measured toolbar pieces (see toolbarPlan).
-    @State private var brandWidth: CGFloat = 150
-    @State private var actionsWidth: CGFloat = 110
-    @State private var fullTabsWidth: CGFloat = 320
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -544,38 +540,31 @@ struct GalleryGridView: View {
             // switcher + search on the left, tab capsule centred, app actions
             // on the right. When the window gets narrow the tabs move right
             // of the left group, then drop their labels — they never overlap.
-            GeometryReader { geo in
-                let plan = toolbarPlan(width: geo.size.width)
-                ZStack(alignment: .leading) {
+            // Tabs always centred; the search field is dropped when it can't
+            // sit beside them, and the tabs lose their labels only as a last
+            // resort. Decided in one layout pass (no measured @State).
+            ViewThatFits(in: .horizontal) {
+                CenteredToolbarRow {
                     HStack(spacing: 12) {
                         brandMark
-                            .fixedSize()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { brandWidth = $0 }
-                        if plan.showsSearch {
-                            searchControl
-                        }
+                        searchControl
                     }
-                    .fixedSize()
-                    .padding(.leading, 20)
-
-                    topSegmentedControl(compact: plan.compactTabs)
-                        .fixedSize()
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                            if !plan.compactTabs { fullTabsWidth = width }
-                        }
-                        .frame(maxWidth: .infinity) // always centred
-
-                    HStack {
-                        Spacer(minLength: 0)
-                        appActions
-                            .fixedSize()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
-                    }
-                    .padding(.trailing, 20)
+                    topSegmentedControl(compact: false)
+                    appActions
                 }
-                .frame(width: geo.size.width, height: 38)
+                CenteredToolbarRow {
+                    brandMark
+                    topSegmentedControl(compact: false)
+                    appActions
+                }
+                CenteredToolbarRow {
+                    brandMark
+                    topSegmentedControl(compact: true)
+                    appActions
+                }
             }
             .frame(height: 38)
+            .padding(.horizontal, 20)
             .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
             .padding(.bottom, 14)
 
@@ -594,24 +583,6 @@ struct GalleryGridView: View {
                 .padding(.bottom, 12)
             }
         }
-    }
-
-    struct ToolbarPlan {
-        var showsSearch: Bool
-        var compactTabs: Bool
-    }
-
-    /// The tabs always stay centred. The search field is shown only while it
-    /// fits between the brand mark and the tabs; on narrower windows it is
-    /// hidden. Icon-only tabs are a last resort for very narrow windows.
-    private func toolbarPlan(width w: CGFloat) -> ToolbarPlan {
-        let gap: CGFloat = 12
-        let searchWidth: CGFloat = 10 + 13 + 6 + 150 + 6 + 12 + 10
-        let tabsLeft = (w - fullTabsWidth) / 2
-        let showsSearch = 20 + brandWidth + 12 + searchWidth + gap <= tabsLeft
-        let fullFits = 20 + brandWidth + gap <= tabsLeft
-            && tabsLeft + fullTabsWidth <= w - 20 - actionsWidth - gap
-        return ToolbarPlan(showsSearch: showsSearch, compactTabs: !fullFits)
     }
 
     // MARK: - Search (Manather's field, always open)
@@ -2333,5 +2304,28 @@ struct ColorFilterSwatch: View {
         .padding(.horizontal, -3)
         .onHover { isHovered = $0 }
         .help(base.label)
+    }
+}
+
+/// Three-part toolbar row: leading group, centred middle, trailing group.
+/// Its ideal width is what it needs to keep the middle exactly centred, so
+/// `ViewThatFits` can fall back to a slimmer row instead of shifting it.
+struct CenteredToolbarRow: Layout {
+    var gap: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        guard sizes.count == 3 else { return .zero }
+        let needed = 2 * (max(sizes[0].width, sizes[2].width) + gap) + sizes[1].width
+        let height = sizes.map(\.height).max() ?? 0
+        return CGSize(width: proposal.width.map { max($0, 0) } ?? needed, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(sizes[0]))
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(sizes[1]))
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(sizes[2]))
     }
 }
