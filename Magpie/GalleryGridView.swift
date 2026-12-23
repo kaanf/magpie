@@ -91,7 +91,7 @@ struct GalleryGridView: View {
 
     @State private var contextTarget: ContextTarget?
     // Measured toolbar pieces (see toolbarPlan).
-    @State private var leftGroupWidth: CGFloat = 360
+    @State private var brandWidth: CGFloat = 150
     @State private var actionsWidth: CGFloat = 110
     @State private var fullTabsWidth: CGFloat = 320
     /// Right-click menu of a collection / board card.
@@ -549,10 +549,13 @@ struct GalleryGridView: View {
                 ZStack(alignment: .leading) {
                     HStack(spacing: 12) {
                         brandMark
-                        searchControl
+                            .fixedSize()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { brandWidth = $0 }
+                        if plan.showsSearch {
+                            searchControl
+                        }
                     }
                     .fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftGroupWidth = $0 }
                     .padding(.leading, 20)
 
                     topSegmentedControl(compact: plan.compactTabs)
@@ -560,7 +563,7 @@ struct GalleryGridView: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                             if !plan.compactTabs { fullTabsWidth = width }
                         }
-                        .offset(x: plan.tabsX)
+                        .frame(maxWidth: .infinity) // always centred
 
                     HStack {
                         Spacer(minLength: 0)
@@ -594,25 +597,21 @@ struct GalleryGridView: View {
     }
 
     struct ToolbarPlan {
-        var tabsX: CGFloat
+        var showsSearch: Bool
         var compactTabs: Bool
     }
 
-    /// Centre the tabs when the left group (brand + search) leaves room,
-    /// otherwise start them just after it; icon-only tabs when even that
-    /// doesn't fit. Nothing is hidden and nothing overlaps.
+    /// The tabs always stay centred. The search field is shown only while it
+    /// fits between the brand mark and the tabs; on narrower windows it is
+    /// hidden. Icon-only tabs are a last resort for very narrow windows.
     private func toolbarPlan(width w: CGFloat) -> ToolbarPlan {
         let gap: CGFloat = 12
-        let leftEnd = 20 + leftGroupWidth + gap
-        let rightEdge = w - 20 - actionsWidth - gap
-        let compactTabsWidth: CGFloat = 3 * 40 + 2 * 2 + 6
-
-        func x(_ tabsW: CGFloat) -> CGFloat? {
-            let x = max((w - tabsW) / 2, leftEnd)
-            return x + tabsW <= rightEdge ? x : nil
-        }
-        if let x = x(fullTabsWidth) { return ToolbarPlan(tabsX: x, compactTabs: false) }
-        return ToolbarPlan(tabsX: x(compactTabsWidth) ?? leftEnd, compactTabs: true)
+        let searchWidth: CGFloat = 10 + 13 + 6 + 150 + 6 + 12 + 10
+        let tabsLeft = (w - fullTabsWidth) / 2
+        let showsSearch = 20 + brandWidth + 12 + searchWidth + gap <= tabsLeft
+        let fullFits = 20 + brandWidth + gap <= tabsLeft
+            && tabsLeft + fullTabsWidth <= w - 20 - actionsWidth - gap
+        return ToolbarPlan(showsSearch: showsSearch, compactTabs: !fullFits)
     }
 
     // MARK: - Search (Manather's field, always open)
