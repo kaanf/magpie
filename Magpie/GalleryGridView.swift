@@ -434,6 +434,7 @@ struct GalleryGridView: View {
             case "collections": selectedTab = .collections
             case "boards": selectedTab = .spaces
             case "board": openBoard = allBoards.first
+            case "settings": showSettings = true
             case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
             default: break
             }
@@ -846,7 +847,7 @@ struct GalleryGridView: View {
     /// pressing Esc closes it; clicks on the card itself are absorbed by it.
     private var settingsOverlay: some View {
         ZStack {
-            Color.black.opacity(0.35)
+            Color(red: 10/255, green: 10/255, blue: 12/255).opacity(0.45)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { closeSettings() }

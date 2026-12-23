@@ -26,11 +26,22 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .about:     return "About"
         }
     }
+    var subtitle: String {
+        switch self {
+        case .general:   return "Appearance and everyday behaviour."
+        case .libraries: return "Keep separate libraries for separate projects."
+        case .providers: return "Bring your own key. Keys are stored in the macOS Keychain, never on disk."
+        case .cli:       return "Coding agents on this Mac that can work with Magpie."
+        case .mcp:       return "Let local agents read and add to your library."
+        case .about:     return "Version, credits and links."
+        }
+    }
+
     var icon: String {
         switch self {
         case .general:   return "gearshape"
         case .libraries: return "books.vertical"
-        case .providers: return "key.horizontal"
+        case .providers: return "sparkle"
         case .cli:       return "terminal"
         case .mcp:       return "network"
         case .about:     return "info.circle"
@@ -53,26 +64,29 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider().overlay(MagpieTheme.hairline)
+            Rectangle().fill(MagpieTheme.hairline).frame(width: 1)
             content
         }
-        .frame(width: 720, height: 540)
+        .frame(width: 900, height: 540)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(MagpieTheme.paper)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(MagpieTheme.hairline, lineWidth: 1)
-                )
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(isDarkMode ? MagpieTheme.paper : Color.white)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.28), radius: 40, y: 18)
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(isDarkMode ? Color.white.opacity(0.08) : .clear, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 50, y: 40)
         .preferredColorScheme(isDarkMode ? .dark : .light)
         .onExitCommand { onDismiss() }
         // Esc closes the window regardless of which control has focus. A local
         // key monitor (the pattern used elsewhere in the app) is reliable here
         // where .onExitCommand / .onKeyPress depend on focus.
         .onAppear {
+            #if DEBUG
+            if let raw = UserDefaults.standard.string(forKey: "debugSettingsTab"), let t = SettingsTab(rawValue: raw) { tab = t }
+            #endif
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 if event.keyCode == 53 { onDismiss(); return nil }   // 53 = Esc
                 return event
@@ -88,46 +102,48 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.accent)
-                Text("Settings")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(MagpieTheme.ink)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
+            Text("Settings")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(white: 0.6))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
 
             ForEach(SettingsTab.allCases) { item in
                 tabButton(item)
             }
             Spacer()
         }
-        .frame(width: 196)
-        .padding(.horizontal, 8)
-        .background(MagpieTheme.paperDeep)
+        .padding(.horizontal, 12)
+        .padding(.top, 22)
+        .frame(width: 220)
+        .frame(maxHeight: .infinity)
+        .background(isDarkMode ? MagpieTheme.paperDeep : Color(red: 247/255, green: 247/255, blue: 246/255))
     }
 
     private func tabButton(_ item: SettingsTab) -> some View {
-        Button {
+        let on = tab == item
+        return Button {
             withAnimation(MagpieTheme.uiMotion) { tab = item }
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 10) {
                 Image(systemName: item.icon)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13, weight: on ? .semibold : .regular))
                     .frame(width: 18)
                 Text(item.title)
-                    .font(.system(size: 13, weight: tab == item ? .semibold : .medium))
+                    .font(.system(size: 14, weight: on ? .semibold : .regular))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(tab == item ? MagpieTheme.ink : MagpieTheme.mutedInk)
+            .foregroundStyle(on ? MagpieTheme.ink : (isDarkMode ? Color(white: 0.72) : Color(white: 0.27)))
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(tab == item ? (isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.05)) : .clear)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(on ? (isDarkMode ? Color.white.opacity(0.09) : Color.white) : .clear)
+                    .shadow(color: .black.opacity(on && !isDarkMode ? 0.05 : 0), radius: 1, y: 1)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.black.opacity(on && !isDarkMode ? 0.06 : 0), lineWidth: 1)
+                    )
             )
             .contentShape(Rectangle())
         }
@@ -138,26 +154,31 @@ struct SettingsView: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            // Title bar with close button.
-            HStack {
-                Text(tab.title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(MagpieTheme.ink)
+            // Title + subtitle, close button top-right.
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tab.title)
+                        .font(.system(size: 21, weight: .bold))
+                        .tracking(-0.2)
+                        .foregroundStyle(MagpieTheme.ink)
+                    Text(tab.subtitle)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color(white: 0.53))
+                }
                 Spacer()
                 Button { onDismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(MagpieTheme.mutedInk)
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(isDarkMode ? Color.white.opacity(0.07) : Color.black.opacity(0.05)))
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(isDarkMode ? Color(white: 0.75) : Color(white: 0.33))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(isDarkMode ? Color.white.opacity(0.08) : Color(red: 241/255, green: 241/255, blue: 240/255)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.microAnimated)
+                .offset(x: 10, y: -6)
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
-
-            Divider().overlay(MagpieTheme.hairline)
+            .padding(.horizontal, 30)
+            .padding(.top, 26)
+            .padding(.bottom, 20)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -179,8 +200,11 @@ struct SettingsView: View {
                         AboutSettingsView()
                     }
                 }
-                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 30)
+                .padding(.bottom, 26)
             }
+            .scrollIndicators(.never)
         }
     }
 }
@@ -447,239 +471,454 @@ struct LibrariesSettingsView: View {
 
 struct AIProvidersSettingsView: View {
     let store: AIProviderStore
+    @AppStorage("isDarkMode") private var isDarkMode = false
+    @State private var selectedID: String = ""
+
+    /// Tile order from the design (4 × 2).
+    private static let order = ["anthropic", "openai", "gemini", "openrouter", "xai", "deepseek", "mistral", "ollama"]
+    private var providers: [AIProvider] {
+        Self.order.compactMap(AIProvider.provider(id:)) + AIProvider.all.filter { !Self.order.contains($0.id) }
+    }
+    private var selected: AIProvider? {
+        AIProvider.provider(id: selectedID) ?? providers.first
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Connect a provider by API key. Keys are stored in your macOS Keychain — never in plain text. The default provider powers AI features.")
-                .font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 20) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(providers) { provider in
+                    ProviderTile(
+                        provider: provider,
+                        isSelected: provider.id == selected?.id,
+                        isConnected: isConnected(provider),
+                        isDarkMode: isDarkMode
+                    ) {
+                        withAnimation(MagpieTheme.uiMotion) { selectedID = provider.id }
+                        Task { await store.refreshModelsIfNeeded(provider) }
+                    }
+                }
+            }
+
+            if let provider = selected {
+                ProviderDetailCard(provider: provider, store: store)
+                    .id(provider.id)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                featureCard("Generate variation", "New takes on any image")
+                featureCard("Vision auto-tag", "Tags from what's in the picture")
+                featureCard("Sharpen brief", "Polish the export goal")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, -4)
+        }
+        .onAppear {
+            if selectedID.isEmpty { selectedID = store.defaultProviderID ?? "anthropic" }
+        }
+    }
+
+    private func isConnected(_ provider: AIProvider) -> Bool {
+        if case .success = store.result(for: provider) { return true }
+        return provider.kind.needsKey && store.hasKey(provider)
+    }
+
+    private func featureCard(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(MagpieTheme.ink)
+            Text(subtitle)
+                .font(.system(size: 12.5))
                 .foregroundStyle(MagpieTheme.mutedInk)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isDarkMode ? Color.white.opacity(0.04) : Color(red: 250/255, green: 250/255, blue: 249/255))
+        )
+    }
+}
 
-            ForEach(AIProvider.all) { provider in
-                ProviderRow(provider: provider, store: store)
-            }
+/// Colours and short labels for the provider tiles.
+enum ProviderBrand {
+    static func shortName(_ p: AIProvider) -> String {
+        switch p.id {
+        case "gemini": return "Gemini"
+        case "xai": return "xAI"
+        case "ollama": return "Ollama"
+        default: return p.displayName
+        }
+    }
+
+    static func letter(_ p: AIProvider) -> String {
+        switch p.id {
+        case "xai": return "x"
+        case "ollama": return "L"
+        case "openrouter": return "R"
+        default: return String(p.displayName.prefix(1)).uppercased()
+        }
+    }
+
+    static func color(_ p: AIProvider) -> Color {
+        func rgb(_ hex: UInt32) -> Color {
+            Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+        }
+        switch p.id {
+        case "anthropic": return rgb(0xD97757)
+        case "openai": return rgb(0x111111)
+        case "gemini": return rgb(0x4285F4)
+        case "openrouter": return rgb(0x6D28D9)
+        case "xai": return rgb(0x000000)
+        case "deepseek": return rgb(0x4D6BFE)
+        case "mistral": return rgb(0xF97316)
+        default: return rgb(0x555555)
         }
     }
 }
 
-private struct ProviderRow: View {
+private struct ProviderTile: View {
+    let provider: AIProvider
+    let isSelected: Bool
+    let isConnected: Bool
+    let isDarkMode: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Text(ProviderBrand.letter(provider))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(ProviderBrand.color(provider))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(isDarkMode ? 0.14 : 0), lineWidth: 1)
+                            )
+                    )
+                Text(ProviderBrand.shortName(provider))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(MagpieTheme.ink)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                if provider.id == "ollama" {
+                    Text("local")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(MagpieTheme.mutedInk)
+                }
+                if isConnected {
+                    Circle()
+                        .fill(Color(red: 48/255, green: 164/255, blue: 108/255))
+                        .frame(width: 8, height: 8)
+                        .help("Connected")
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(hover && !isSelected ? (isDarkMode ? Color.white.opacity(0.04) : Color.black.opacity(0.02)) : .clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? MagpieTheme.ink : (isDarkMode ? Color.white.opacity(0.10) : Color(white: 0.925)),
+                        lineWidth: isSelected ? 2 : 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+}
+
+/// The one configuration card under the tiles: key (or server URL), model,
+/// connection status, test and "Set as default".
+private struct ProviderDetailCard: View {
     let provider: AIProvider
     let store: AIProviderStore
 
     @AppStorage("isDarkMode") private var isDarkMode = false
-    @State private var expanded = false
     @State private var keyDraft = ""
     @State private var showKey = false
     @State private var editingKey = false
+    @FocusState private var keyFocused: Bool
 
     private var isDefault: Bool { store.defaultProviderID == provider.id }
+    private var isTesting: Bool { if case .testing = store.result(for: provider) { return true }; return false }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            if expanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    if provider.kind.needsKey { keySection }
-                    if provider.baseURLEditable { baseURLSection }
-                    modelSection
-                    footer
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 7) {
+                    if provider.kind.needsKey { keyField } else { baseURLField }
                 }
-                .padding(.top, 12)
-                .padding([.horizontal, .bottom], 14)
-            }
-        }
-        .background(SettingsStyle.card(isDarkMode))
-        .onAppear { editingKey = !store.isConfigured(provider) }
-    }
+                .frame(maxWidth: .infinity)
 
-    private var header: some View {
-        Button {
-            withAnimation(MagpieTheme.uiMotion) { expanded.toggle() }
-            // Opening a configured provider loads its live models if we don't have them yet.
-            if expanded { Task { await store.refreshModelsIfNeeded(provider) } }
-        } label: {
+                VStack(alignment: .leading, spacing: 7) {
+                    label("Model")
+                    modelField
+                }
+                .frame(width: 235)
+            }
+
             HStack(spacing: 10) {
-                Image(systemName: provider.iconSystemName)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(MagpieTheme.accent)
-                    .frame(width: 20)
-                Text(provider.displayName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-                if isDefault {
-                    Text("DEFAULT")
-                        .font(.system(size: 9, weight: .bold))
+                statusPill
+                Spacer(minLength: 8)
+
+                Button { Task { await store.test(provider) } } label: {
+                    Text("Test connection")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(store.isConfigured(provider) ? MagpieTheme.ink : MagpieTheme.mutedInk)
+                        .padding(.horizontal, 16)
+                        .frame(height: 38)
+                        .background(Capsule().fill(isDarkMode ? Color.white.opacity(0.08) : Color(red: 241/255, green: 241/255, blue: 240/255)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.microAnimated)
+                .disabled(!store.isConfigured(provider) || isTesting)
+
+                defaultButton
+            }
+        }
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(isDarkMode ? Color.white.opacity(0.10) : Color(white: 0.925), lineWidth: 1)
+        )
+        .onAppear { editingKey = !store.hasKey(provider) }
+    }
+
+    // MARK: Pieces
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(isDarkMode ? Color(white: 0.7) : Color(white: 0.33))
+    }
+
+    private func fieldBackground() -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(isDarkMode ? Color.white.opacity(0.06) : Color(red: 246/255, green: 246/255, blue: 245/255))
+    }
+
+    private var maskedKey: String {
+        let key = store.apiKey(for: provider)
+        guard key.count > 8 else { return String(repeating: "•", count: max(key.count, 8)) }
+        let prefixLength = key.count > 14 ? min(7, (key.firstIndex(of: "-").map { key.distance(from: key.startIndex, to: $0) + 1 } ?? 3) + 4) : 3
+        return String(key.prefix(prefixLength)) + String(repeating: "•", count: 16) + String(key.suffix(4))
+    }
+
+    @ViewBuilder private var keyField: some View {
+        HStack {
+            label("API key")
+            Spacer()
+            Group {
+                if store.hasKey(provider) && !editingKey {
+                    Button("Remove") { store.setAPIKey("", for: provider); editingKey = true }
+                        .foregroundStyle(.red.opacity(0.85))
+                } else if store.hasKey(provider) {
+                    Button("Cancel") { editingKey = false; keyDraft = "" }
+                        .foregroundStyle(MagpieTheme.mutedInk)
+                } else {
+                    Link("Get a key ↗", destination: URL(string: provider.docsURL)!)
                         .foregroundStyle(MagpieTheme.accent)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(MagpieTheme.accent.opacity(0.15)))
                 }
-                Spacer()
-                statusBadge
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.mutedInk)
             }
-            .padding(14)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .font(.system(size: 11.5, weight: .medium))
         }
-        .buttonStyle(.plain)
-    }
 
-    @ViewBuilder private var statusBadge: some View {
-        switch store.result(for: provider) {
-        case .testing:
-            ProgressView().controlSize(.small)
-        case .success:
-            Label("Connected", systemImage: "checkmark.circle.fill")
-                .labelStyle(.titleAndIcon).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.green)
-        case .failure(let msg):
-            Label(msg, systemImage: "exclamationmark.triangle.fill")
-                .labelStyle(.iconOnly).font(.system(size: 11))
-                .foregroundStyle(.orange).help(msg)
-        case .idle:
-            if store.isConfigured(provider) {
-                Image(systemName: "key.fill").font(.system(size: 10)).foregroundStyle(MagpieTheme.mutedInk)
-            }
-        }
-    }
-
-    // MARK: Key
-
-    @ViewBuilder private var keySection: some View {
-        if store.hasKey(provider) && !editingKey {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.shield.fill").foregroundStyle(.green).font(.system(size: 12))
-                Text("API key saved in Keychain").font(.system(size: 12)).foregroundStyle(MagpieTheme.ink)
-                Spacer()
-                Button("Replace") { editingKey = true; keyDraft = "" }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(MagpieTheme.accent)
-                Button("Remove") { store.setAPIKey("", for: provider) }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.red)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Group {
-                        if showKey {
-                            TextField(keyPlaceholder, text: $keyDraft)
-                        } else {
-                            SecureField(keyPlaceholder, text: $keyDraft)
-                        }
-                    }
-                    .textFieldStyle(.plain).font(.system(size: 12))
+        HStack(spacing: 8) {
+            if store.hasKey(provider) && !editingKey {
+                Text(showKey ? store.apiKey(for: provider) : maskedKey)
+                    .font(.system(size: 14))
+                    .tracking(showKey ? 0 : 1.6)
                     .foregroundStyle(MagpieTheme.ink)
-                    .padding(8).background(SettingsStyle.field(isDarkMode))
-
-                    Button { showKey.toggle() } label: {
-                        Image(systemName: showKey ? "eye.slash" : "eye").font(.system(size: 12))
-                            .foregroundStyle(MagpieTheme.mutedInk).frame(width: 30, height: 30)
-                            .background(SettingsStyle.field(isDarkMode))
-                    }.buttonStyle(.plain)
-
-                    Button("Save") {
-                        store.setAPIKey(keyDraft, for: provider)
-                        keyDraft = ""; editingKey = false; showKey = false
-                        // Saved a key → immediately pull the models it can use.
-                        Task { await store.refreshModels(provider) }
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.disabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { editingKey = true; keyDraft = ""; keyFocused = true }
+                    .help("Double-click to replace the key")
+            } else {
+                Group {
+                    if showKey {
+                        TextField("", text: $keyDraft)
+                    } else {
+                        SecureField("", text: $keyDraft)
                     }
-                    .buttonStyle(SettingsButtonStyle(prominent: true, enabled: !keyDraft.isEmpty))
-                    .disabled(keyDraft.isEmpty)
                 }
-                Link("Get an API key ↗", destination: URL(string: provider.docsURL)!)
-                    .font(.system(size: 11)).foregroundStyle(MagpieTheme.accent)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .foregroundStyle(MagpieTheme.ink)
+                .focused($keyFocused)
+                .inspectorPlaceholder(keyPlaceholder, when: keyDraft.isEmpty, size: 14)
+                .onSubmit(saveKey)
+
+                if !keyDraft.isEmpty {
+                    Button("Save", action: saveKey)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(MagpieTheme.accent)
+                }
             }
+
+            Button { showKey.toggle() } label: {
+                Image(systemName: showKey ? "eye.slash" : "eye")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(white: 0.53))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(showKey ? "Hide key" : "Show key")
         }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(fieldBackground())
     }
 
     private var keyPlaceholder: String {
         provider.keyPrefixHint.isEmpty ? "Paste API key" : "Paste API key (\(provider.keyPrefixHint)…)"
     }
 
-    // MARK: Base URL (Ollama / local)
-
-    private var baseURLSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SettingsStyle.fieldLabel("Server URL")
-            TextField(provider.defaultBaseURL, text: Binding(
-                get: { store.baseURL(for: provider) },
-                set: { store.setBaseURL($0, for: provider) }
-            ))
-            .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(MagpieTheme.ink)
-            .padding(8).background(SettingsStyle.field(isDarkMode))
-        }
+    private func saveKey() {
+        let trimmed = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.setAPIKey(trimmed, for: provider)
+        keyDraft = ""; editingKey = false; showKey = false
+        // Saved a key → immediately pull the models it can use.
+        Task { await store.refreshModels(provider) }
     }
 
-    // MARK: Model
+    @ViewBuilder private var baseURLField: some View {
+        label("Server URL")
+        TextField("", text: Binding(
+            get: { store.baseURL(for: provider) },
+            set: { store.setBaseURL($0, for: provider) }
+        ))
+        .textFieldStyle(.plain)
+        .font(.system(size: 14))
+        .foregroundStyle(MagpieTheme.ink)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(fieldBackground())
+    }
 
-    @ViewBuilder private var modelSection: some View {
+    @ViewBuilder private var modelField: some View {
         let models = store.discoveredModels(for: provider)
-        let isLoading = { if case .testing = store.result(for: provider) { return true }; return false }()
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                SettingsStyle.fieldLabel("Default model")
-                Spacer()
-                if !models.isEmpty {
-                    Button { Task { await store.refreshModels(provider) } } label: {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(MagpieTheme.mutedInk)
-                    }
-                    .buttonStyle(.plain).help("Reload the model list from the provider")
-                    .disabled(isLoading)
+        let current = store.selectedModel(for: provider)
+        Menu {
+            ForEach(models, id: \.self) { model in
+                Button {
+                    store.setSelectedModel(model, for: provider)
+                } label: {
+                    if model == current { Label(model, systemImage: "checkmark") } else { Text(model) }
                 }
             }
-
-            if isLoading {
-                HStack(spacing: 8) {
+            if !models.isEmpty {
+                Divider()
+                Button("Reload models") { Task { await store.refreshModels(provider) } }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if isTesting && models.isEmpty {
                     ProgressView().controlSize(.small)
-                    Text("Loading models…").font(.system(size: 12)).foregroundStyle(MagpieTheme.mutedInk)
+                    Text("Loading models…").foregroundStyle(MagpieTheme.mutedInk)
+                } else if models.isEmpty {
+                    Text(store.isConfigured(provider) ? "Test to load models" : "Add a key first")
+                        .foregroundStyle(MagpieTheme.mutedInk)
+                } else {
+                    Text(current).foregroundStyle(MagpieTheme.ink)
                 }
-            } else if models.isEmpty {
-                Text(store.isConfigured(provider)
-                     ? "No models loaded yet. Use “Test connection” to fetch the models available for this key."
-                     : "Add an API key to load the available models.")
-                    .font(.system(size: 12)).foregroundStyle(MagpieTheme.mutedInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Picker("", selection: Binding(
-                    get: { store.selectedModel(for: provider) },
-                    set: { store.setSelectedModel($0, for: provider) }
-                )) {
-                    ForEach(models, id: \.self) { Text($0).tag($0) }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(white: 0.53))
+            }
+            .font(.system(size: 14))
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(fieldBackground())
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(models.isEmpty)
+    }
+
+    @ViewBuilder private var statusPill: some View {
+        switch store.result(for: provider) {
+        case .testing:
+            pill(tint: MagpieTheme.mutedInk, fill: isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04)) {
+                ProgressView().controlSize(.mini)
+                Text("Testing…")
+            }
+        case .success:
+            let ms = store.latency(for: provider)
+            pill(tint: isDarkMode ? Color(red: 0.36, green: 0.82, blue: 0.55) : Color(red: 24/255, green: 121/255, blue: 78/255),
+                 fill: isDarkMode ? Color.green.opacity(0.14) : Color(red: 233/255, green: 248/255, blue: 239/255)) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                Text(ms.map { "Connected · \($0) ms" } ?? "Connected")
+            }
+        case .failure(let message):
+            pill(tint: .orange, fill: Color.orange.opacity(isDarkMode ? 0.16 : 0.10)) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+                Text(message).lineLimit(1).truncationMode(.tail)
+            }
+            .help(message)
+        case .idle:
+            if store.isConfigured(provider), !store.discoveredModels(for: provider).isEmpty {
+                pill(tint: MagpieTheme.mutedInk, fill: isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04)) {
+                    Image(systemName: "key.fill").font(.system(size: 10))
+                    Text(provider.kind.needsKey ? "Key saved" : "Ready")
                 }
-                .labelsHidden().pickerStyle(.menu).tint(MagpieTheme.ink)
             }
         }
     }
 
-    // MARK: Footer (test + set default)
+    private func pill<C: View>(tint: Color, fill: Color, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 8) { content() }
+            .font(.system(size: 13))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill))
+    }
 
-    private var footer: some View {
-        HStack(spacing: 10) {
-            Button {
-                Task { await store.test(provider) }
-            } label: {
-                Label("Test connection", systemImage: "bolt.horizontal")
-                    .font(.system(size: 12, weight: .medium))
+    @ViewBuilder private var defaultButton: some View {
+        let enabled = store.isConfigured(provider)
+        Button {
+            store.defaultProviderID = isDefault ? nil : provider.id
+        } label: {
+            HStack(spacing: 6) {
+                if isDefault { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
+                Text(isDefault ? "Default" : "Set as default")
+                    .font(.system(size: 13.5, weight: .semibold))
             }
-            .buttonStyle(SettingsButtonStyle(prominent: false, enabled: store.isConfigured(provider)))
-            .disabled(!store.isConfigured(provider))
-
-            if case .failure(let msg) = store.result(for: provider) {
-                Text(msg).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1)
-            }
-
-            Spacer()
-
-            Button {
-                store.defaultProviderID = isDefault ? nil : provider.id
-            } label: {
-                Text(isDefault ? "✓ Default" : "Set as default")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .buttonStyle(SettingsButtonStyle(prominent: isDefault, enabled: store.isConfigured(provider)))
-            .disabled(!store.isConfigured(provider))
+            .foregroundStyle(MagpieTheme.accentGlassInk)
+            .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+            .padding(.horizontal, 18)
+            .frame(height: 38)
+            .background(AccentGlassCapsule())
+            .contentShape(Capsule())
+            .opacity(enabled ? 1 : 0.45)
         }
+        .buttonStyle(.microAnimated)
+        .disabled(!enabled)
+        .help(isDefault ? "This provider powers AI features. Click to unset." : "Use this provider for AI features")
     }
 }
 
@@ -864,7 +1103,7 @@ struct MCPSettingsView: View {
                 .foregroundStyle(MagpieTheme.mutedInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Toggle(isOn: $enabled) {
+            HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Enable MCP server")
                         .font(.system(size: 13, weight: .medium))
@@ -873,9 +1112,12 @@ struct MCPSettingsView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(statusColor)
                 }
+                Spacer()
+                Toggle("Enable MCP server", isOn: $enabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(MagpieTheme.accent)
             }
-            .toggleStyle(.switch)
-            .tint(MagpieTheme.accent)
             .padding(12)
             .background(SettingsStyle.card(isDarkMode))
             .onChange(of: enabled) { _, newValue in manager.apply(enabled: newValue) }

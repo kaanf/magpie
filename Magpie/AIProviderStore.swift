@@ -22,6 +22,10 @@ enum ConnectionResult: Equatable {
 final class AIProviderStore {
     /// Transient per-provider test results (reset each session).
     private(set) var results: [String: ConnectionResult] = [:]
+    /// Round-trip time of the last successful test, in milliseconds.
+    private(set) var latencies: [String: Int] = [:]
+
+    func latency(for provider: AIProvider) -> Int? { latencies[provider.id] }
 
     /// Which provider the app uses by default for AI features.
     var defaultProviderID: String? {
@@ -142,9 +146,12 @@ final class AIProviderStore {
             return
         }
         results[provider.id] = .testing
+        let started = ContinuousClock.now
         let outcome = await ProviderConnectionService.test(
             provider: provider, key: key, baseURL: baseURL(for: provider)
         )
+        let elapsed = ContinuousClock.now - started
+        latencies[provider.id] = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
         if case .success(let models) = outcome, !models.isEmpty {
             setCachedModels(models, for: provider)
             // Drop a stale pick and auto-select a default if needed.
