@@ -576,14 +576,8 @@ final class MCPLibraryService {
 
     private func fetchPageTitle(_ url: URL) async throws -> String? {
         let (data, _) = try await URLSession.shared.data(from: url)
-        guard let html = String(data: data, encoding: .utf8),
-              let range = html.range(of: "<title>([^<]+)</title>",
-                                     options: [.regularExpression, .caseInsensitive]) else { return nil }
-        let clean = html[range]
-            .replacingOccurrences(of: "<title>", with: "", options: .caseInsensitive)
-            .replacingOccurrences(of: "</title>", with: "", options: .caseInsensitive)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return clean.isEmpty ? nil : clean
+        guard let html = String(data: data, encoding: .utf8) else { return nil }
+        return HTMLTitle.extract(from: html)
     }
 
     /// Reads `name:` out of a leading `--- … ---` YAML frontmatter block, if any.

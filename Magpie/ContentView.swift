@@ -420,6 +420,7 @@ struct ContentView: View {
         }
         .onAppear {
             LibraryManager.ensureActive(context: modelContext)
+            HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()
             // Bring up the local MCP server if the user has enabled it (Settings → MCP Server).
             MCPServerManager.shared.configure(container: modelContext.container)

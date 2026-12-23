@@ -146,12 +146,8 @@ enum AssetIngest {
             do {
                 let (data, _) = try await URLSession.shared.data(from: url)
                 if let html = String(data: data, encoding: .utf8),
-                   let range = html.range(of: "<title>([^<]+)</title>", options: [.regularExpression, .caseInsensitive]) {
-                    let clean = html[range]
-                        .replacingOccurrences(of: "<title>", with: "", options: .caseInsensitive)
-                        .replacingOccurrences(of: "</title>", with: "", options: .caseInsensitive)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !clean.isEmpty { pageTitle = clean }
+                   let clean = HTMLTitle.extract(from: html) {
+                    pageTitle = clean
                 }
             } catch { /* keep host as fallback */ }
 

@@ -93,15 +93,8 @@ struct AddWebLinkSheet: View {
             do {
                 let (data, _) = try await URLSession.shared.data(from: url)
                 if let html = String(data: data, encoding: .utf8),
-                   let range = html.range(of: "<title>([^<]+)</title>", options: [.regularExpression, .caseInsensitive]) {
-                    let rawTag = html[range]
-                    let cleanTitle = rawTag
-                        .replacingOccurrences(of: "<title>", with: "", options: .caseInsensitive)
-                        .replacingOccurrences(of: "</title>", with: "", options: .caseInsensitive)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleanTitle.isEmpty {
-                        pageTitle = cleanTitle
-                    }
+                   let cleanTitle = HTMLTitle.extract(from: html) {
+                    pageTitle = cleanTitle
                 }
             } catch {
                 // Use host as fallback title
