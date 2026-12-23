@@ -297,6 +297,60 @@ struct LibraryAmbientBackground: View {
 /// app seem to "not show up". On launch we bring the window to front and, if it
 /// isn't on the screen under the cursor, recenter it there. If it's already on
 /// the cursor's screen we leave the user's manual placement alone.
+/// Window state the toolbar layout depends on.
+@Observable
+final class WindowChrome {
+    static let shared = WindowChrome()
+
+    /// In full screen there are no traffic lights, and the spacer toolbar is
+    /// removed (AppKit would draw it as an opaque bar over our toolbar row).
+    fileprivate(set) var isFullScreen = false
+
+    /// Left room the toolbar row keeps free for the traffic lights.
+    var leadingInset: CGFloat { isFullScreen ? 20 : MagpieTheme.trafficLightInset }
+
+    private var observers: [NSObjectProtocol] = []
+
+    /// An empty unified toolbar makes the (transparent) title bar taller, which
+    /// drops the traffic lights onto the same line as our toolbar row.
+    static func attachSpacerToolbar(to window: NSWindow) {
+        // A window restored straight into full screen never posts
+        // willEnterFullScreen, so check the style mask too.
+        let fullScreen = window.styleMask.contains(.fullScreen)
+        shared.isFullScreen = fullScreen
+        if fullScreen {
+            window.toolbar = nil
+            return
+        }
+        if window.toolbar == nil {
+            let toolbar = NSToolbar(identifier: "MagpieMainToolbar")
+            toolbar.showsBaselineSeparator = false
+            window.toolbar = toolbar
+        }
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+    }
+
+    func observe(_ window: NSWindow) {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                window.toolbar = nil
+                self?.isFullScreen = true
+            },
+            center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                window.toolbar = nil
+                self?.isFullScreen = true
+            },
+            center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                WindowChrome.attachSpacerToolbar(to: window)
+                self?.isFullScreen = false
+            },
+        ]
+    }
+}
+
 private struct WindowConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -307,13 +361,8 @@ private struct WindowConfigurator: NSViewRepresentable {
             // row instead of leaving them pinned to the very top edge.
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
-            if window.toolbar == nil {
-                let toolbar = NSToolbar(identifier: "MagpieMainToolbar")
-                toolbar.showsBaselineSeparator = false
-                window.toolbar = toolbar
-            }
-            window.toolbarStyle = .unified
-            window.titlebarSeparatorStyle = .none
+            WindowChrome.attachSpacerToolbar(to: window)
+            WindowChrome.shared.observe(window)
             let mouse = NSEvent.mouseLocation
             let cursorScreen = NSScreen.screens.first { $0.frame.contains(mouse) }
             if let screen = cursorScreen, !window.frame.intersects(screen.frame) {
@@ -325,6 +374,19 @@ private struct WindowConfigurator: NSViewRepresentable {
             }
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            #if DEBUG
+            // Screenshot hooks: `-debugFullScreen YES`, `-debugWindowWidth 900`
+            let defaults = UserDefaults.standard
+            let debugWidth = defaults.double(forKey: "debugWindowWidth")
+            if debugWidth > 0 {
+                var frame = window.frame
+                frame.size.width = debugWidth
+                window.setFrame(frame, display: true)
+            }
+            if defaults.bool(forKey: "debugFullScreen") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.toggleFullScreen(nil) }
+            }
+            #endif
         }
         return view
     }

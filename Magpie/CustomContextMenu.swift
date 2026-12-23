@@ -12,10 +12,11 @@ import AppKit
 // MARK: - Right-click detection
 
 /// Transparent overlay that reports right-clicks (and control-clicks) without
-/// swallowing left-clicks or hover. It does NO coordinate conversion, so it
-/// stays correct under the global UI zoom — the caller reads the SwiftUI frame.
+/// swallowing left-clicks or hover. It reports where inside itself the click
+/// landed as a fraction of its size (0…1), so the caller can map it onto the
+/// SwiftUI frame — that stays correct under the global UI zoom.
 struct RightClickCatcher: NSViewRepresentable {
-    var onRightClick: () -> Void
+    var onRightClick: (CGPoint) -> Void
 
     func makeNSView(context: Context) -> NSView {
         let view = ClickView()
@@ -28,7 +29,9 @@ struct RightClickCatcher: NSViewRepresentable {
     }
 
     private final class ClickView: NSView {
-        var onRightClick: (() -> Void)?
+        var onRightClick: ((CGPoint) -> Void)?
+
+        override var isFlipped: Bool { true }
 
         // Only claim the hit for right / control clicks; pass everything else
         // (left click, hover) through to the SwiftUI content underneath.
@@ -40,13 +43,19 @@ struct RightClickCatcher: NSViewRepresentable {
             return (isRight || isControlLeft) ? self : nil
         }
 
+        private func report(_ event: NSEvent) {
+            let p = convert(event.locationInWindow, from: nil)
+            let w = max(bounds.width, 1), h = max(bounds.height, 1)
+            onRightClick?(CGPoint(x: min(max(p.x / w, 0), 1), y: min(max(p.y / h, 0), 1)))
+        }
+
         override func rightMouseDown(with event: NSEvent) {
-            onRightClick?()
+            report(event)
         }
 
         override func mouseDown(with event: NSEvent) {
             if event.modifierFlags.contains(.control) {
-                onRightClick?()
+                report(event)
             } else {
                 super.mouseDown(with: event)
             }
@@ -55,15 +64,41 @@ struct RightClickCatcher: NSViewRepresentable {
 }
 
 extension View {
-    /// Reports a right-click along with this view's frame in the given space.
-    func onRightClick(in space: CoordinateSpace, perform: @escaping (CGRect) -> Void) -> some View {
+    /// Reports a right-click with the pointer location in the given space.
+    func onRightClick(in space: CoordinateSpace, perform: @escaping (CGPoint) -> Void) -> some View {
         overlay(
             GeometryReader { proxy in
-                RightClickCatcher {
-                    perform(proxy.frame(in: space))
+                RightClickCatcher { unit in
+                    let frame = proxy.frame(in: space)
+                    perform(CGPoint(x: frame.minX + unit.x * frame.width,
+                                    y: frame.minY + unit.y * frame.height))
                 }
             }
         )
+    }
+}
+
+/// Places a menu with its top-left corner just below-right of the pointer,
+/// flipping left / up when it would run off the container. The menu is
+/// measured first, so there is no estimating and no jump.
+struct MenuAnchorLayout: Layout {
+    let point: CGPoint
+    var margin: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let menu = subviews.first else { return }
+        let size = menu.sizeThatFits(.unspecified)
+        var x = point.x + 2
+        var y = point.y + 2
+        if x + size.width > bounds.width - margin { x = point.x - size.width - 2 }
+        if y + size.height > bounds.height - margin { y = point.y - size.height - 2 }
+        x = min(max(margin, x), max(margin, bounds.width - size.width - margin))
+        y = min(max(margin, y), max(margin, bounds.height - size.height - margin))
+        menu.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), proposal: ProposedViewSize(size))
     }
 }
 
@@ -134,19 +169,19 @@ extension View {
     func menuPanelChrome(_ palette: MenuPalette = MenuPalette()) -> some View {
         self
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .environment(\.colorScheme, .dark)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(palette.panel)
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(palette.stroke, lineWidth: 0.5)
             )
-            .shadow(color: palette.shadow, radius: 25, x: 0, y: 20)
+            .shadow(color: palette.shadow, radius: 14, x: 0, y: 8)
     }
 }
 
@@ -158,7 +193,7 @@ private struct MenuDivider: View {
             .fill(palette.divider)
             .frame(height: 1)
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
     }
 }
 
@@ -168,7 +203,8 @@ private struct MenuDivider: View {
 /// opens its entries in a second panel beside this one.
 struct MagpieMenu: View {
     let entries: [MenuEntry]
-    var width: CGFloat = 240
+    /// Narrowest the panel gets; it grows to fit its longest row.
+    var minWidth: CGFloat = 180
     /// Open submenus to the left (when the menu sits near the right edge).
     var submenuOnLeft = false
     let onDismiss: () -> Void
@@ -180,6 +216,9 @@ struct MagpieMenu: View {
     #else
     @State private var openSubmenu: String?
     #endif
+
+    /// Panel padding (5) + gap between the two panels (4).
+    private let submenuGap: CGFloat = 9
 
     var body: some View {
         VStack(spacing: 0) {
@@ -220,22 +259,44 @@ struct MagpieMenu: View {
                             openSubmenu = entry.id
                         }
                     }
-                    .overlay(alignment: submenuOnLeft ? .topTrailing : .topLeading) {
+                    // The fly-out hangs beside the row, outside the panel; its
+                    // first row lines up with this one.
+                    .overlay {
                         if openSubmenu == entry.id {
-                            MagpieMenu(entries: children, width: 240, onDismiss: onDismiss)
-                                // Panel padding (6) + a 6 pt gap between panels.
-                                .offset(x: submenuOnLeft ? -width : width, y: -6)
-                                .transition(.opacity)
+                            FlyoutLayout(onLeft: submenuOnLeft, gap: submenuGap) {
+                                MagpieMenu(entries: children, minWidth: minWidth, onDismiss: onDismiss)
+                            }
+                            .transition(.opacity)
                         }
                     }
                     .zIndex(openSubmenu == entry.id ? 1 : 0)
                 }
             }
         }
-        .padding(6)
-        .frame(width: width)
-        .menuPanelChrome()
+        .frame(minWidth: minWidth - 10)
+        .padding(5)
         .fixedSize()
+        .menuPanelChrome()
+    }
+}
+
+/// Puts a fly-out beside its row, outside the panel: to the right (or left)
+/// with `gap` between the row and the fly-out, its first row level with this
+/// one. Measures the fly-out, so no width has to be known in advance.
+struct FlyoutLayout: Layout {
+    let onLeft: Bool
+    let gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let menu = subviews.first else { return }
+        let size = menu.sizeThatFits(.unspecified)
+        let x = onLeft ? bounds.minX - gap - size.width : bounds.maxX + gap
+        // The fly-out's own 5 pt padding sits above its first row.
+        menu.place(at: CGPoint(x: x, y: bounds.minY - 5), proposal: ProposedViewSize(size))
     }
 }
 
@@ -249,20 +310,20 @@ struct MenuRowLabel: View {
 
     var body: some View {
         let ink: Color = isHighlighted ? .white : (entry.isDestructive ? palette.destructive : palette.label)
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if let icon = entry.icon {
                 Image(systemName: icon)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .frame(width: 16)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .frame(width: 14)
             }
             Text(entry.title)
-                .font(.system(size: 13.5))
+                .font(.system(size: 13))
                 .lineLimit(1)
                 .fixedSize()
-            Spacer(minLength: 12)
+            Spacer(minLength: 16)
             if let detail = entry.detail {
                 Text(detail)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(isHighlighted ? palette.detailHighlighted : palette.detail)
                     .lineLimit(1)
                     .fixedSize()
@@ -278,10 +339,10 @@ struct MenuRowLabel: View {
             }
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 12)
-        .frame(height: 34)
+        .padding(.horizontal, 9)
+        .frame(height: 26)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isHighlighted
                       ? (entry.isDestructive ? palette.destructiveHighlight : palette.highlight)
                       : Color.clear)
@@ -303,7 +364,7 @@ private struct NewCollectionMenuField: View {
         if isEditing {
             TextField("Collection name", text: $name)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
+                .font(.system(size: 13))
                 .foregroundStyle(palette.label)
                 .focused($focused)
                 .onSubmit {
@@ -313,10 +374,10 @@ private struct NewCollectionMenuField: View {
                     name = ""
                 }
                 .onExitCommand { isEditing = false }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color.white.opacity(0.08))
                 )
                 .onAppear { DispatchQueue.main.async { focused = true } }
@@ -352,7 +413,7 @@ struct AddMenuView: View {
             .divider("1"),
             .action("Skill", detail: "SKILL.md", onSkill),
             .action("MCP server", onMCPServer),
-        ], width: 240, onDismiss: onDismiss)
+        ], onDismiss: onDismiss)
     }
 }
 
@@ -380,7 +441,7 @@ struct LibraryMenuView: View {
         entries.append(.divider("1"))
         entries.append(.action("New library", onNewLibrary))
         entries.append(.action("Import library…", detail: "ZIP", onImport))
-        return MagpieMenu(entries: entries, width: 240, onDismiss: onDismiss)
+        return MagpieMenu(entries: entries, onDismiss: onDismiss)
     }
 }
 
@@ -409,7 +470,7 @@ struct AssetContextMenuView: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        MagpieMenu(entries: entries, width: 240, submenuOnLeft: submenuOnLeft, onDismiss: onDismiss)
+        MagpieMenu(entries: entries, submenuOnLeft: submenuOnLeft, onDismiss: onDismiss)
     }
 
     private var entries: [MenuEntry] {

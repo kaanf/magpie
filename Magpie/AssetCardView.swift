@@ -17,7 +17,7 @@ struct AssetCardView: View {
     let onSelect: () -> Void
     /// Right-click — reports the card's frame (in the gallery space) so the
     /// custom context menu can position itself.
-    let onContextMenu: (CGRect) -> Void
+    let onContextMenu: (CGPoint) -> Void
 
     @AppStorage("isDarkMode") private var isDarkMode = false
     @State private var isHovered = false
@@ -57,8 +57,8 @@ struct AssetCardView: View {
             .onTapGesture {
                 onSelect()
             }
-            .onRightClick(in: .named("gallerySpace")) { frame in
-                onContextMenu(frame)
+            .onRightClick(in: .named("gallerySpace")) { point in
+                onContextMenu(point)
             }
     }
 

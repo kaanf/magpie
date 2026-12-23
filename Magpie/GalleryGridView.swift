@@ -34,21 +34,21 @@ enum SortOrder: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// The asset whose custom context menu is open, plus the card's frame (in the
-/// gallery coordinate space) used to position the menu.
+/// The asset whose custom context menu is open, plus where the pointer was
+/// (in the gallery coordinate space) — the menu opens there.
 struct ContextTarget {
     let asset: AssetItem
-    let frame: CGRect
+    let point: CGPoint
 }
 
 /// A collection or board card whose right-click menu is open.
 enum CardMenuTarget {
-    case collection(name: String, frame: CGRect)
-    case board(Board, frame: CGRect)
+    case collection(name: String, point: CGPoint)
+    case board(Board, point: CGPoint)
 
-    var frame: CGRect {
+    var point: CGPoint {
         switch self {
-        case .collection(_, let frame), .board(_, let frame): return frame
+        case .collection(_, let point), .board(_, let point): return point
         }
     }
 }
@@ -90,6 +90,10 @@ struct GalleryGridView: View {
     @State private var showDeleteConfirmation = false
 
     @State private var contextTarget: ContextTarget?
+    // Measured toolbar pieces (see toolbarPlan).
+    @State private var switcherWidth: CGFloat = 180
+    @State private var actionsWidth: CGFloat = 122
+    @State private var fullTabsWidth: CGFloat = 364
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -422,12 +426,12 @@ struct GalleryGridView: View {
             switch UserDefaults.standard.string(forKey: "debugOpenMenu") {
             case "asset":
                 if let first = visibleAssets.first {
-                    contextTarget = ContextTarget(asset: first, frame: CGRect(x: 360, y: 300, width: 200, height: 200))
+                    contextTarget = ContextTarget(asset: first, point: CGPoint(x: 420, y: 380))
                 }
             case "collection":
                 selectedTab = .collections
                 if let name = collectionNames.first {
-                    cardMenu = .collection(name: name, frame: CGRect(x: 260, y: 160, width: 260, height: 260))
+                    cardMenu = .collection(name: name, point: CGPoint(x: 330, y: 230))
                 }
             case "add": showAddMenu = true
             case "library": showLibraryMenu = true
@@ -539,28 +543,33 @@ struct GalleryGridView: View {
             // Row 1 shares its line with the traffic lights: library switcher +
             // search on the left, the tab capsule centred, app actions on the right.
             GeometryReader { geo in
-                ZStack(alignment: .center) {
-                    HStack(alignment: .center, spacing: 10) {
-                        // Left group stops short of the centred tab capsule
-                        // (≈360 pt wide); the search field gives way first.
-                        HStack(spacing: 10) {
-                            libraryMenu
-                                .layoutPriority(1)
-                            searchField
+                let plan = toolbarPlan(width: geo.size.width)
+                ZStack(alignment: .topLeading) {
+                    libraryMenu
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { switcherWidth = $0 }
+                        .offset(x: WindowChrome.shared.leadingInset, y: 3)
+
+                    topSegmentedControl(compact: plan.compactTabs)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                            if !plan.compactTabs { fullTabsWidth = width }
                         }
-                        .frame(
-                            width: max(0, geo.size.width / 2 - 180 - 12 - MagpieTheme.trafficLightInset),
-                            alignment: .leading
-                        )
+                        .offset(x: plan.tabsX)
+
+                    searchField(width: plan.searchWidth)
+                        .offset(x: WindowChrome.shared.leadingInset + switcherWidth + 10, y: 3)
+                        .zIndex(2) // an expanded icon-search may cover the tabs
+
+                    HStack {
                         Spacer(minLength: 0)
                         appActions
+                            .fixedSize()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
                     }
-                    .padding(.leading, MagpieTheme.trafficLightInset)
                     .padding(.trailing, 16)
-
-                    topSegmentedControl
+                    .offset(y: 3)
                 }
-                .frame(width: geo.size.width, height: 44)
+                .frame(width: geo.size.width, height: 44, alignment: .topLeading)
             }
             .frame(height: 44)
             .padding(.top, MagpieTheme.trafficLightCenterY - 22)
@@ -591,8 +600,68 @@ struct GalleryGridView: View {
         }
     }
 
-    /// Always-visible search capsule ("Search library  ⌘F").
-    private var searchField: some View {
+    /// How the first toolbar row fits the window: the tab capsule stays centred
+    /// while it can; the search field gives way first (250 → 160 pt), then the
+    /// tabs move right, then search folds into an icon, and last the tabs drop
+    /// their labels.
+    struct ToolbarPlan {
+        var searchWidth: CGFloat
+        var tabsX: CGFloat
+        var compactTabs: Bool
+    }
+
+    private func toolbarPlan(width w: CGFloat) -> ToolbarPlan {
+        let gap: CGFloat = 10
+        let leftFixed = WindowChrome.shared.leadingInset + switcherWidth + gap
+        let rightEdge = w - 16 - actionsWidth - gap
+        let compactTabsWidth: CGFloat = 3 * 46 + 2 * 2 + 8
+
+        func fit(_ tabsW: CGFloat) -> (CGFloat, CGFloat)? {
+            let centred = (w - tabsW) / 2
+            let room = centred - gap - leftFixed
+            if room >= 160 && centred + tabsW <= rightEdge { return (min(250, room), centred) }
+            if leftFixed + 160 + gap + tabsW <= rightEdge { return (160, leftFixed + 160 + gap) }
+            let afterIcon = max(centred, leftFixed + 38 + gap)
+            if afterIcon + tabsW <= rightEdge { return (38, afterIcon) }
+            return nil
+        }
+
+        if let (search, x) = fit(fullTabsWidth) {
+            return ToolbarPlan(searchWidth: search, tabsX: x, compactTabs: false)
+        }
+        if let (search, x) = fit(compactTabsWidth) {
+            return ToolbarPlan(searchWidth: search, tabsX: x, compactTabs: true)
+        }
+        return ToolbarPlan(searchWidth: 38, tabsX: max(leftFixed + 38 + gap, (w - compactTabsWidth) / 2), compactTabs: true)
+    }
+
+    /// Search capsule ("Search library  ⌘F"). At icon width it is a round
+    /// button that opens to a full field over the tabs while in use.
+    @ViewBuilder
+    private func searchField(width: CGFloat) -> some View {
+        let isIcon = width < 100
+        let isOpen = !isIcon || isSearchFocused || !searchText.isEmpty
+        if isOpen {
+            searchCapsule
+                .frame(width: isIcon ? 220 : width, height: 38)
+                .transition(.opacity)
+        } else {
+            Button {
+                isSearchFocused = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+                    .toolbarPill()
+            }
+            .buttonStyle(.plain)
+            .help("Search (⌘F)")
+        }
+    }
+
+    private var searchCapsule: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
@@ -601,6 +670,7 @@ struct GalleryGridView: View {
             TextField(searchPlaceholder, text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5))
+                .lineLimit(1)
                 .focused($isSearchFocused)
                 .onKeyPress(.escape) {
                     searchText = ""
@@ -618,6 +688,7 @@ struct GalleryGridView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(Color.primary.opacity(0.05))
                     )
+                    .fixedSize()
             } else {
                 Button {
                     searchText = ""
@@ -632,8 +703,6 @@ struct GalleryGridView: View {
         }
         .padding(.leading, 13)
         .padding(.trailing, 6)
-        .frame(minWidth: 38, maxWidth: 250)
-        .frame(height: 38)
         .contentShape(Capsule())
         .onTapGesture { isSearchFocused = true }
         .toolbarPill()
@@ -658,7 +727,10 @@ struct GalleryGridView: View {
                     .frame(width: 30, height: 30)
                     .clipShape(Circle())
 
-                Text(currentLibraryName)
+                // Long names are shortened by hand: the capsule sizes to fit.
+                Text(currentLibraryName.count > 22
+                     ? String(currentLibraryName.prefix(21)) + "…"
+                     : currentLibraryName)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
@@ -685,7 +757,7 @@ struct GalleryGridView: View {
     /// Dimmed backdrop + the styled library menu, anchored under the brand mark.
     private var libraryMenuOverlay: some View {
         ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.18)
+            Color.clear
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { closeLibraryMenu() }
@@ -700,7 +772,7 @@ struct GalleryGridView: View {
                 onDismiss: { closeLibraryMenu() }
             )
             // Hang just below the "My Library" capsule.
-            .padding(.leading, MagpieTheme.trafficLightInset)
+            .padding(.leading, WindowChrome.shared.leadingInset)
             .padding(.top, MagpieTheme.trafficLightCenterY + 19 + 8)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
         }
@@ -762,7 +834,7 @@ struct GalleryGridView: View {
         isSearchFocused = true
     }
 
-    private var topSegmentedControl: some View {
+    private func topSegmentedControl(compact: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(MainTab.allCases) { tab in
                 let isSelected = selectedTab == tab
@@ -780,9 +852,9 @@ struct GalleryGridView: View {
                         selectedTab = tab
                     }
                 } label: {
-                    tabLabel(for: tab)
+                    tabLabel(for: tab, compact: compact)
                         .foregroundStyle(textColor)
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, compact ? 15 : 18)
                         .frame(height: 36)
                         .background(
                             // The active capsule is a single shared shape that
@@ -806,7 +878,7 @@ struct GalleryGridView: View {
     }
 
     @ViewBuilder
-    private func tabLabel(for tab: MainTab) -> some View {
+    private func tabLabel(for tab: MainTab, compact: Bool) -> some View {
         HStack(spacing: 8) {
             switch tab {
             case .library:
@@ -819,9 +891,12 @@ struct GalleryGridView: View {
                 Image(systemName: "rectangle.3.group.fill")
                     .font(.system(size: 12, weight: .semibold))
             }
-            Text(tab.rawValue)
-                .font(.system(size: 14, weight: .semibold))
+            if !compact {
+                Text(tab.rawValue)
+                    .font(.system(size: 14, weight: .semibold))
+            }
         }
+        .help(tab.rawValue)
     }
 
     /// Right-hand capsule: blue "+" (add menu) · dark-mode toggle · settings.
@@ -952,7 +1027,7 @@ struct GalleryGridView: View {
     /// Dimmed backdrop + custom add menu dropping down from the toolbar "+".
     private var addMenuOverlay: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.18)
+            Color.clear
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { closeAddMenu() }
@@ -1125,9 +1200,9 @@ struct GalleryGridView: View {
                             .hoverLift()
                     }
                     .buttonStyle(.plain)
-                    .onRightClick(in: .named("gallerySpace")) { frame in
+                    .onRightClick(in: .named("gallerySpace")) { point in
                         withAnimation(MagpieTheme.menuMotion) {
-                            cardMenu = .collection(name: name, frame: frame)
+                            cardMenu = .collection(name: name, point: point)
                         }
                     }
                 }
@@ -1307,9 +1382,9 @@ struct GalleryGridView: View {
                             .hoverLift()
                     }
                     .buttonStyle(.plain)
-                    .onRightClick(in: .named("gallerySpace")) { frame in
+                    .onRightClick(in: .named("gallerySpace")) { point in
                         withAnimation(MagpieTheme.menuMotion) {
-                            cardMenu = .board(board, frame: frame)
+                            cardMenu = .board(board, point: point)
                         }
                     }
                 }
@@ -1723,9 +1798,9 @@ struct GalleryGridView: View {
                                         // .animation(value: selectedAsset != nil).
                                         selectedAsset = asset
                                     },
-                                    onContextMenu: { frame in
+                                    onContextMenu: { point in
                                         withAnimation(MagpieTheme.menuMotion) {
-                                            contextTarget = ContextTarget(asset: asset, frame: frame)
+                                            contextTarget = ContextTarget(asset: asset, point: point)
                                         }
                                     }
                                 )
@@ -2002,47 +2077,54 @@ struct GalleryGridView: View {
 
     // MARK: - Custom Context Menu
 
-    private let contextMenuWidth: CGFloat = 240
-
-    private func contextMenuOverlay(_ target: ContextTarget) -> some View {
+    /// Full-window layer for a right-click menu: an invisible backdrop that
+    /// closes the menu on any click (no dimming — like a native menu), and the
+    /// menu itself opening at the pointer.
+    private func menuLayer<Menu: View>(
+        at point: CGPoint,
+        dismiss: @escaping () -> Void,
+        @ViewBuilder menu: @escaping (_ submenuOnLeft: Bool) -> Menu
+    ) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                // Dimmed backdrop — click anywhere to dismiss.
-                Color.black.opacity(0.18)
-                    .ignoresSafeArea()
+                Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture { dismissContextMenu() }
+                    .onTapGesture { dismiss() }
+                    .onRightClick(in: .local) { _ in dismiss() }
 
-                AssetContextMenuView(
-                    asset: target.asset,
-                    isDarkMode: isDarkMode,
-                    collections: collectionNames,
-                    onCreateCollection: { createCollectionEntity($0) },
-                    isTrash: isTrashView,
-                    // Not enough room on the right for the 240 pt fly-out.
-                    submenuOnLeft: min(target.frame.minX, geo.size.width - contextMenuWidth - 12)
-                        + contextMenuWidth + 246 > geo.size.width,
-                    onOpen: { selectedAsset = target.asset },
-                    onCopyPrompt: { copyPrompt(target.asset) },
-                    onCopyImage: canCopyImage(target.asset) ? { copyImageToPasteboard(target.asset) } : nil,
-                    onRevealInFinder: target.asset.relativeFilePath.isEmpty ? nil : { revealInFinder(target.asset) },
-                    onDuplicate: { duplicateAsset(target.asset) },
-                    onExport: target.asset.relativeFilePath.isEmpty ? nil : { exportAsset(target.asset) },
-                    onTrash: { moveAssetToTrash(target.asset) },
-                    onRestore: { restoreAsset(target.asset) },
-                    onDeletePermanently: {
-                        assetToDelete = target.asset
-                        showDeleteConfirmation = true
-                    },
-                    onDismiss: { dismissContextMenu() }
-                )
-                .offset(
-                    x: min(target.frame.minX, max(8, geo.size.width - contextMenuWidth - 12)),
-                    y: min(target.frame.minY, max(8, geo.size.height - 360))
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
+                MenuAnchorLayout(point: point) {
+                    // Room for the menu plus a fly-out (~2 × 220 pt) on the right?
+                    menu(point.x + 440 > geo.size.width)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
+                }
             }
-            .onExitCommand { dismissContextMenu() }
+            .onExitCommand { dismiss() }
+        }
+    }
+
+    private func contextMenuOverlay(_ target: ContextTarget) -> some View {
+        menuLayer(at: target.point, dismiss: { dismissContextMenu() }) { submenuOnLeft in
+            AssetContextMenuView(
+                asset: target.asset,
+                isDarkMode: isDarkMode,
+                collections: collectionNames,
+                onCreateCollection: { createCollectionEntity($0) },
+                isTrash: isTrashView,
+                submenuOnLeft: submenuOnLeft,
+                onOpen: { selectedAsset = target.asset },
+                onCopyPrompt: { copyPrompt(target.asset) },
+                onCopyImage: canCopyImage(target.asset) ? { copyImageToPasteboard(target.asset) } : nil,
+                onRevealInFinder: target.asset.relativeFilePath.isEmpty ? nil : { revealInFinder(target.asset) },
+                onDuplicate: { duplicateAsset(target.asset) },
+                onExport: target.asset.relativeFilePath.isEmpty ? nil : { exportAsset(target.asset) },
+                onTrash: { moveAssetToTrash(target.asset) },
+                onRestore: { restoreAsset(target.asset) },
+                onDeletePermanently: {
+                    assetToDelete = target.asset
+                    showDeleteConfirmation = true
+                },
+                onDismiss: { dismissContextMenu() }
+            )
         }
     }
 
@@ -2066,26 +2148,12 @@ struct GalleryGridView: View {
     // MARK: - Collection / board card menus
 
     private func cardMenuOverlay(_ target: CardMenuTarget) -> some View {
-        GeometryReader { geo in
-            // Open near the middle of the card, kept on screen.
-            let x = min(target.frame.midX, max(8, geo.size.width - contextMenuWidth - 12))
-            let y = min(target.frame.midY, max(8, geo.size.height - 260))
-            ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.18)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { dismissCardMenu() }
-
-                MagpieMenu(
-                    entries: cardMenuEntries(target),
-                    width: contextMenuWidth,
-                    submenuOnLeft: x + contextMenuWidth + 246 > geo.size.width,
-                    onDismiss: { dismissCardMenu() }
-                )
-                .offset(x: x, y: y)
-                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
-            }
-            .onExitCommand { dismissCardMenu() }
+        menuLayer(at: target.point, dismiss: { dismissCardMenu() }) { submenuOnLeft in
+            MagpieMenu(
+                entries: cardMenuEntries(target),
+                submenuOnLeft: submenuOnLeft,
+                onDismiss: { dismissCardMenu() }
+            )
         }
     }
 
