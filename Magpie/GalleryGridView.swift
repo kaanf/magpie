@@ -91,9 +91,10 @@ struct GalleryGridView: View {
 
     @State private var contextTarget: ContextTarget?
     // Measured toolbar pieces (see toolbarPlan).
-    @State private var switcherWidth: CGFloat = 180
-    @State private var actionsWidth: CGFloat = 122
-    @State private var fullTabsWidth: CGFloat = 364
+    @State private var switcherWidth: CGFloat = 160
+    @State private var actionsWidth: CGFloat = 110
+    @State private var fullTabsWidth: CGFloat = 320
+    @State private var isSearchExpanded = false
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -540,25 +541,29 @@ struct GalleryGridView: View {
 
     private var topBar: some View {
         VStack(spacing: 0) {
-            // Row 1 shares its line with the traffic lights: library switcher +
-            // search on the left, the tab capsule centred, app actions on the right.
+            // Row 1 sits under the traffic lights (as in Manather): library
+            // switcher + search on the left, tab capsule centred, app actions
+            // on the right. When the window gets narrow the tabs move right
+            // of the left group, then drop their labels — they never overlap.
             GeometryReader { geo in
                 let plan = toolbarPlan(width: geo.size.width)
-                ZStack(alignment: .topLeading) {
-                    libraryMenu
-                        .fixedSize()
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { switcherWidth = $0 }
-                        .offset(x: WindowChrome.shared.leadingInset, y: 3)
+                ZStack(alignment: .leading) {
+                    HStack(spacing: 10) {
+                        libraryMenu
+                            .fixedSize()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { switcherWidth = $0 }
+                        searchControl
+                    }
+                    .fixedSize()
+                    .padding(.leading, 20)
+                    .zIndex(2) // the open search field may run over the tabs
 
                     topSegmentedControl(compact: plan.compactTabs)
+                        .fixedSize()
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                             if !plan.compactTabs { fullTabsWidth = width }
                         }
                         .offset(x: plan.tabsX)
-
-                    searchField(width: plan.searchWidth)
-                        .offset(x: WindowChrome.shared.leadingInset + switcherWidth + 10, y: 3)
-                        .zIndex(2) // an expanded icon-search may cover the tabs
 
                     HStack {
                         Spacer(minLength: 0)
@@ -566,13 +571,12 @@ struct GalleryGridView: View {
                             .fixedSize()
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
                     }
-                    .padding(.trailing, 16)
-                    .offset(y: 3)
+                    .padding(.trailing, 20)
                 }
-                .frame(width: geo.size.width, height: 44, alignment: .topLeading)
+                .frame(width: geo.size.width, height: 38)
             }
-            .frame(height: 44)
-            .padding(.top, MagpieTheme.trafficLightCenterY - 22)
+            .frame(height: 38)
+            .padding(.top, WindowChrome.shared.isFullScreen ? 14 : MagpieTheme.titleBarInset)
             .padding(.bottom, 14)
 
             // Row 2: Tabs and Filters — library-only. Categories (All / Unsorted /
@@ -592,120 +596,104 @@ struct GalleryGridView: View {
         }
     }
 
-    private var searchPlaceholder: String {
-        switch selectedTab {
-        case .library: return "Search library"
-        case .collections: return "Search collections"
-        case .spaces: return "Search boards"
-        }
-    }
-
-    /// How the first toolbar row fits the window: the tab capsule stays centred
-    /// while it can; the search field gives way first (250 → 160 pt), then the
-    /// tabs move right, then search folds into an icon, and last the tabs drop
-    /// their labels.
     struct ToolbarPlan {
-        var searchWidth: CGFloat
         var tabsX: CGFloat
         var compactTabs: Bool
     }
 
+    /// Centre the tabs when the left group leaves room, otherwise start them
+    /// just after it; icon-only tabs when even that doesn't fit.
     private func toolbarPlan(width w: CGFloat) -> ToolbarPlan {
-        let gap: CGFloat = 10
-        let leftFixed = WindowChrome.shared.leadingInset + switcherWidth + gap
-        let rightEdge = w - 16 - actionsWidth - gap
-        let compactTabsWidth: CGFloat = 3 * 46 + 2 * 2 + 8
+        let gap: CGFloat = 12
+        // The collapsed search icon (26 pt) is what counts; the open field
+        // may run over the tabs while it's in use.
+        let leftEnd = 20 + switcherWidth + 10 + 26 + gap
+        let rightEdge = w - 20 - actionsWidth - gap
+        let compactTabsWidth: CGFloat = 3 * 40 + 2 * 2 + 6
 
-        func fit(_ tabsW: CGFloat) -> (CGFloat, CGFloat)? {
-            let centred = (w - tabsW) / 2
-            let room = centred - gap - leftFixed
-            if room >= 160 && centred + tabsW <= rightEdge { return (min(250, room), centred) }
-            if leftFixed + 160 + gap + tabsW <= rightEdge { return (160, leftFixed + 160 + gap) }
-            let afterIcon = max(centred, leftFixed + 38 + gap)
-            if afterIcon + tabsW <= rightEdge { return (38, afterIcon) }
-            return nil
+        func x(_ tabsW: CGFloat) -> CGFloat? {
+            let x = max((w - tabsW) / 2, leftEnd)
+            return x + tabsW <= rightEdge ? x : nil
         }
-
-        if let (search, x) = fit(fullTabsWidth) {
-            return ToolbarPlan(searchWidth: search, tabsX: x, compactTabs: false)
-        }
-        if let (search, x) = fit(compactTabsWidth) {
-            return ToolbarPlan(searchWidth: search, tabsX: x, compactTabs: true)
-        }
-        return ToolbarPlan(searchWidth: 38, tabsX: max(leftFixed + 38 + gap, (w - compactTabsWidth) / 2), compactTabs: true)
+        if let x = x(fullTabsWidth) { return ToolbarPlan(tabsX: x, compactTabs: false) }
+        return ToolbarPlan(tabsX: x(compactTabsWidth) ?? leftEnd, compactTabs: true)
     }
 
-    /// Search capsule ("Search library  ⌘F"). At icon width it is a round
-    /// button that opens to a full field over the tabs while in use.
+    // MARK: - Search (as in Manather: an icon that opens into a small field)
+
     @ViewBuilder
-    private func searchField(width: CGFloat) -> some View {
-        let isIcon = width < 100
-        let isOpen = !isIcon || isSearchFocused || !searchText.isEmpty
-        if isOpen {
-            searchCapsule
-                .frame(width: isIcon ? 220 : width, height: 38)
-                .transition(.opacity)
+    private var searchControl: some View {
+        if isSearchExpanded {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+
+                TextField("Search...", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .frame(width: 150)
+                    .focused($isSearchFocused)
+                    .onSubmit {
+                        if searchText.isEmpty { collapseSearch() }
+                    }
+                    .onKeyPress(.escape) {
+                        searchText = ""
+                        collapseSearch()
+                        return .handled
+                    }
+
+                Button {
+                    searchText = ""
+                    collapseSearch()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(MagpieTheme.hairline, lineWidth: 1)
+                    )
+            )
+            .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
         } else {
             Button {
-                isSearchFocused = true
+                expandSearch()
             } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
-                    .frame(width: 38, height: 38)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
                     .contentShape(Circle())
-                    .toolbarPill()
             }
             .buttonStyle(.plain)
             .help("Search (⌘F)")
         }
     }
 
-    private var searchCapsule: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
-
-            TextField(searchPlaceholder, text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
-                .lineLimit(1)
-                .focused($isSearchFocused)
-                .onKeyPress(.escape) {
-                    searchText = ""
-                    isSearchFocused = false
-                    return .handled
-                }
-
-            if searchText.isEmpty {
-                Text("⌘F")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
-                    )
-                    .fixedSize()
-            } else {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Clear search")
-            }
+    private func expandSearch() {
+        withAnimation(MagpieTheme.uiMotion) {
+            isSearchExpanded = true
         }
-        .padding(.leading, 13)
-        .padding(.trailing, 6)
-        .contentShape(Capsule())
-        .onTapGesture { isSearchFocused = true }
-        .toolbarPill()
+        // Focus after the field exists in the hierarchy
+        DispatchQueue.main.async {
+            isSearchFocused = true
+        }
+    }
+
+    private func collapseSearch() {
+        isSearchFocused = false
+        withAnimation(MagpieTheme.uiMotion) {
+            isSearchExpanded = false
+        }
     }
 
     // MARK: - Library switcher
@@ -720,33 +708,33 @@ struct GalleryGridView: View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showLibraryMenu.toggle() }
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 8) {
                 Image("BrandIcon")
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 24, height: 24)
                     .clipShape(Circle())
 
                 // Long names are shortened by hand: the capsule sizes to fit.
                 Text(currentLibraryName.count > 22
                      ? String(currentLibraryName.prefix(21)) + "…"
                      : currentLibraryName)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
 
                 Text("\(liveCount)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(Color(red: 153/255, green: 153/255, blue: 158/255))
                     .monospacedDigit()
 
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(Color(red: 153/255, green: 153/255, blue: 153/255))
             }
             .padding(.leading, 4)
-            .padding(.trailing, 12)
-            .frame(height: 38)
+            .padding(.trailing, 10)
+            .frame(height: 32)
             .contentShape(Capsule())
             .toolbarPill()
         }
@@ -772,8 +760,8 @@ struct GalleryGridView: View {
                 onDismiss: { closeLibraryMenu() }
             )
             // Hang just below the "My Library" capsule.
-            .padding(.leading, WindowChrome.shared.leadingInset)
-            .padding(.top, MagpieTheme.trafficLightCenterY + 19 + 8)
+            .padding(.leading, 20)
+            .padding(.top, MagpieTheme.titleBarInset + 38 + 2)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
         }
         .onExitCommand { closeLibraryMenu() }
@@ -830,10 +818,6 @@ struct GalleryGridView: View {
         }
     }
 
-    private func expandSearch() {
-        isSearchFocused = true
-    }
-
     private func topSegmentedControl(compact: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(MainTab.allCases) { tab in
@@ -854,8 +838,8 @@ struct GalleryGridView: View {
                 } label: {
                     tabLabel(for: tab, compact: compact)
                         .foregroundStyle(textColor)
-                        .padding(.horizontal, compact ? 15 : 18)
-                        .frame(height: 36)
+                        .padding(.horizontal, compact ? 13 : 15)
+                        .frame(height: 30)
                         .background(
                             // The active capsule is a single shared shape that
                             // slides between tabs instead of popping in place.
@@ -873,27 +857,27 @@ struct GalleryGridView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(4)
+        .padding(3)
         .toolbarPill()
     }
 
     @ViewBuilder
     private func tabLabel(for tab: MainTab, compact: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             switch tab {
             case .library:
                 Image(systemName: "books.vertical.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
             case .collections:
                 Image(systemName: "folder.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
             case .spaces:
                 Image(systemName: "rectangle.3.group.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
             }
             if !compact {
                 Text(tab.rawValue)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
             }
         }
         .help(tab.rawValue)
@@ -906,8 +890,8 @@ struct GalleryGridView: View {
                 addButton
                 Rectangle()
                     .fill(Color.primary.opacity(0.10))
-                    .frame(width: 1, height: 18)
-                    .padding(.horizontal, 6)
+                    .frame(width: 1, height: 16)
+                    .padding(.horizontal, 5)
             }
             toolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", tooltip: "Toggle Dark Mode") {
                 withAnimation(MagpieTheme.uiMotion) {
@@ -919,8 +903,8 @@ struct GalleryGridView: View {
             }
         }
         .padding(.leading, 3)
-        .padding(.trailing, 4)
-        .frame(height: 38)
+        .padding(.trailing, 3)
+        .frame(height: 32)
         .toolbarPill()
     }
 
@@ -950,9 +934,9 @@ struct GalleryGridView: View {
     private func toolbarIconButton(icon: String, tooltip: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255))
-                .frame(width: 32, height: 32)
+                .frame(width: 28, height: 28)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1011,12 +995,12 @@ struct GalleryGridView: View {
             ZStack {
                 AccentGlassCircle()
                 Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(MagpieTheme.accentGlassInk)
                     // Spin into an "×" while the menu is open.
                     .rotationEffect(.degrees(showAddMenu ? 45 : 0))
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 26, height: 26)
             .animation(MagpieTheme.menuMotion, value: showAddMenu)
         }
         .buttonStyle(.microAnimated)
@@ -1042,8 +1026,8 @@ struct GalleryGridView: View {
                 onMCPServer: { showMCPServerSheet = true }
             )
             // Hang under the toolbar capsule, right-aligned with it.
-            .padding(.trailing, 16)
-            .padding(.top, MagpieTheme.trafficLightCenterY + 19 + 8)
+            .padding(.trailing, 20)
+            .padding(.top, MagpieTheme.titleBarInset + 38 + 2)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
         }
         .onExitCommand { closeAddMenu() }
@@ -1082,8 +1066,8 @@ struct GalleryGridView: View {
                             .foregroundStyle(isDarkMode ? Color.white.opacity(0.4) : Color(red: 165/255, green: 165/255, blue: 170/255))
                             .monospacedDigit()
                     }
-                    .padding(.horizontal, 13)
-                    .frame(height: 30)
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
                     .background(
                         ZStack {
                             if isSelected {
@@ -1661,7 +1645,7 @@ struct GalleryGridView: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
-        .frame(height: 36)
+        .frame(height: 32)
         .toolbarPill()
     }
 
@@ -1741,7 +1725,7 @@ struct GalleryGridView: View {
              + Text(Image(systemName: "chevron.down")).font(.system(size: 9, weight: .bold)))
             .foregroundStyle(isDarkMode ? Color.white.opacity(0.9) : Color(white: 0.13))
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .frame(height: 26)
             .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)

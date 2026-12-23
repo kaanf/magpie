@@ -65,14 +65,7 @@ enum MagpieTheme {
 
     /// Top inset that keeps content clear of the macOS window controls
     /// (the red/yellow/green "traffic lights") on our hidden-title-bar window.
-    static let titleBarInset: CGFloat = 46
-
-    /// Vertical centre of the traffic lights (the window carries an empty
-    /// unified toolbar, see WindowConfigurator). Toolbar rows that share the
-    /// line with the lights are centred on this.
-    static let trafficLightCenterY: CGFloat = 26
-    /// Room the traffic lights take on the left of a toolbar row.
-    static let trafficLightInset: CGFloat = 92
+    static let titleBarInset: CGFloat = 28
 
     // MARK: - Motion
     //
@@ -302,49 +295,21 @@ struct LibraryAmbientBackground: View {
 final class WindowChrome {
     static let shared = WindowChrome()
 
-    /// In full screen there are no traffic lights, and the spacer toolbar is
-    /// removed (AppKit would draw it as an opaque bar over our toolbar row).
+    /// In full screen there are no traffic lights, so the toolbar can sit higher.
     fileprivate(set) var isFullScreen = false
-
-    /// Left room the toolbar row keeps free for the traffic lights.
-    var leadingInset: CGFloat { isFullScreen ? 20 : MagpieTheme.trafficLightInset }
 
     private var observers: [NSObjectProtocol] = []
 
-    /// An empty unified toolbar makes the (transparent) title bar taller, which
-    /// drops the traffic lights onto the same line as our toolbar row.
-    static func attachSpacerToolbar(to window: NSWindow) {
-        // A window restored straight into full screen never posts
-        // willEnterFullScreen, so check the style mask too.
-        let fullScreen = window.styleMask.contains(.fullScreen)
-        shared.isFullScreen = fullScreen
-        if fullScreen {
-            window.toolbar = nil
-            return
-        }
-        if window.toolbar == nil {
-            let toolbar = NSToolbar(identifier: "MagpieMainToolbar")
-            toolbar.showsBaselineSeparator = false
-            window.toolbar = toolbar
-        }
-        window.toolbarStyle = .unified
-        window.titlebarSeparatorStyle = .none
-    }
-
     func observe(_ window: NSWindow) {
+        // A window restored straight into full screen posts no notification.
+        isFullScreen = window.styleMask.contains(.fullScreen)
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                window.toolbar = nil
-                self?.isFullScreen = true
-            },
-            center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                window.toolbar = nil
                 self?.isFullScreen = true
             },
             center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                WindowChrome.attachSpacerToolbar(to: window)
                 self?.isFullScreen = false
             },
         ]
@@ -356,12 +321,6 @@ private struct WindowConfigurator: NSViewRepresentable {
         let view = NSView()
         DispatchQueue.main.async {
             guard let window = view.window else { return }
-            // An empty unified toolbar makes the (transparent) title bar taller,
-            // which drops the traffic lights onto the same line as our toolbar
-            // row instead of leaving them pinned to the very top edge.
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            WindowChrome.attachSpacerToolbar(to: window)
             WindowChrome.shared.observe(window)
             let mouse = NSEvent.mouseLocation
             let cursorScreen = NSScreen.screens.first { $0.frame.contains(mouse) }
