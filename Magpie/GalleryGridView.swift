@@ -431,6 +431,8 @@ struct GalleryGridView: View {
                 }
             case "add": showAddMenu = true
             case "library": showLibraryMenu = true
+            case "collections": selectedTab = .collections
+            case "boards": selectedTab = .spaces
             case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
             default: break
             }
@@ -1090,89 +1092,82 @@ struct GalleryGridView: View {
         // from membership rather than a single grouping key. Loose (uncollected)
         // saves go into "Unassigned".
         let groups = self.groups
-        let names = collectionNames // real collections (incl. empty) + legacy names
+        let query = debouncedSearch.trimmingCharacters(in: .whitespaces)
+        let allNames = collectionNames // real collections (incl. empty) + legacy names
+        let names = query.isEmpty ? allNames : allNames.filter { $0.localizedCaseInsensitiveContains(query) }
         let unassigned = groups.unassigned
-        let columns = [GridItem(.adaptive(minimum: 184, maximum: 240), spacing: 22)]
+        let showUnassigned = !unassigned.isEmpty && (query.isEmpty || "Unassigned".localizedCaseInsensitiveContains(query))
+        let saves = assets.reduce(0) { $1.isTrash ? $0 : $0 + 1 }
+        let columns = [GridItem(.adaptive(minimum: 230), spacing: 20)]
 
-        return ScrollView {
-            LazyVGrid(columns: columns, spacing: 20) {
-                // Create a new (possibly empty) collection.
-                Button {
-                    showNewCollectionSheet = true
-                } label: {
-                    newCollectionCard
-                        .hoverLift()
-                }
-                .buttonStyle(.plain)
+        return VStack(spacing: 0) {
+            PageHeader(
+                title: "Collections",
+                subtitle: "\(allNames.count) \(allNames.count == 1 ? "collection" : "collections") · \(saves) \(saves == 1 ? "save" : "saves")",
+                actionTitle: "New collection",
+                isDarkMode: isDarkMode
+            ) { showNewCollectionSheet = true }
+            .padding(.horizontal, 32)
+            .padding(.top, 10)
 
-                // Every real collection, including empty ones.
-                ForEach(names, id: \.self) { name in
-                    let items = groups.items(in: name)
-                    Button {
-                        withAnimation(MagpieTheme.uiMotion) { openCollection = name }
-                    } label: {
-                        CollectionFolderCard(title: name, count: items.count, items: items, isDarkMode: isDarkMode)
-                            .hoverLift()
-                    }
-                    .buttonStyle(.plain)
-                    .onRightClick(in: .named("gallerySpace")) { point in
-                        withAnimation(MagpieTheme.menuMotion) {
-                            cardMenu = .collection(name: name, point: point)
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 20) {
+                    // Every real collection, including empty ones.
+                    ForEach(names, id: \.self) { name in
+                        let items = groups.items(in: name)
+                        Button {
+                            withAnimation(MagpieTheme.uiMotion) { openCollection = name }
+                        } label: {
+                            CollectionFolderCard(title: name, count: items.count, items: items,
+                                                 isDarkMode: isDarkMode,
+                                                 isMenuTarget: isMenuTarget(collection: name))
+                                .hoverLift()
+                        }
+                        .buttonStyle(.plain)
+                        .onRightClick(in: .named("gallerySpace")) { point in
+                            withAnimation(MagpieTheme.menuMotion) {
+                                cardMenu = .collection(name: name, point: point)
+                            }
                         }
                     }
-                }
 
-                // Loose saves that aren't in any collection (shown last, read-only).
-                if !unassigned.isEmpty {
+                    // Loose saves that aren't in any collection (read-only).
+                    if showUnassigned {
+                        Button {
+                            withAnimation(MagpieTheme.uiMotion) { openCollection = "Unassigned" }
+                        } label: {
+                            CollectionFolderCard(title: "Unassigned", count: unassigned.count, items: unassigned,
+                                                 isDarkMode: isDarkMode, isUnassigned: true)
+                                .hoverLift()
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Create a new (possibly empty) collection — always last.
                     Button {
-                        withAnimation(MagpieTheme.uiMotion) { openCollection = "Unassigned" }
+                        showNewCollectionSheet = true
                     } label: {
-                        CollectionFolderCard(title: "Unassigned", count: unassigned.count, items: unassigned, isDarkMode: isDarkMode)
-                            .hoverLift()
+                        NewItemCard(title: "New collection", height: CollectionFolderCard.height,
+                                    radius: 18, isDarkMode: isDarkMode)
                     }
                     .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 32)
+                .padding(.top, 28)
+                .padding(.bottom, 32)
             }
-            .padding(24)
+            .scrollTopFade()
         }
-        .scrollTopFade()
     }
 
-    /// Dashed "+" card that opens the new-collection sheet. Mirrors the "New
-    /// board" card so the two tabs feel the same.
-    private var newCollectionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(
-                        isDarkMode ? Color.white.opacity(0.18) : Color.black.opacity(0.15),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
-                    )
-                    .frame(height: 150)
-                Image(systemName: "folder.badge.plus")
-                    .font(.system(size: 30, weight: .light))
-                    .foregroundStyle(MagpieTheme.accent)
-            }
-            .frame(maxWidth: .infinity)
+    private func isMenuTarget(collection name: String) -> Bool {
+        if case .collection(let target, _) = cardMenu { return target == name }
+        return false
+    }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text("New collection")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(isDarkMode ? Color.white : Color.primary)
-                Text("Group saves together")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isDarkMode ? Color.white.opacity(0.5) : Color.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-        }
-        .padding(12)
-        .background(isDarkMode ? Color.white.opacity(0.03) : Color.white.opacity(0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(isDarkMode ? Color.white.opacity(0.05) : Color.black.opacity(0.05), lineWidth: 1)
-        )
+    private func isMenuTarget(board: Board) -> Bool {
+        if case .board(let target, _) = cardMenu { return target.id == board.id }
+        return false
     }
 
     // MARK: - Collection detail (browse inside one collection)
@@ -1278,204 +1273,64 @@ struct GalleryGridView: View {
     // MARK: - Boards tab
 
     private var boardsGrid: some View {
-        let columns = [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 20)]
+        let query = debouncedSearch.trimmingCharacters(in: .whitespaces)
+        let boards = query.isEmpty ? allBoards : allBoards.filter { $0.title.localizedCaseInsensitiveContains(query) }
+        // Paths for the image items the mini canvases draw.
+        var imagePaths: [UUID: String] = [:]
+        for asset in assets where !asset.relativeFilePath.isEmpty {
+            imagePaths[asset.id] = asset.relativeFilePath
+        }
 
-        return ScrollView {
-            LazyVGrid(columns: columns, spacing: 20) {
-                Button {
-                    showNewBoardSheet = true
-                } label: {
-                    newBoardCard
-                        .hoverLift()
-                }
-                .buttonStyle(.plain)
+        return VStack(spacing: 0) {
+            PageHeader(
+                title: "Boards",
+                subtitle: "Moodboards for your next build",
+                actionTitle: "New board",
+                isDarkMode: isDarkMode
+            ) { showNewBoardSheet = true }
+            .padding(.horizontal, 32)
+            .padding(.top, 10)
 
-                ForEach(allBoards) { board in
-                    Button {
-                        withAnimation(MagpieTheme.overlayMotion) { openBoard = board }
-                    } label: {
-                        boardCard(board)
-                            .hoverLift()
-                    }
-                    .buttonStyle(.plain)
-                    .onRightClick(in: .named("gallerySpace")) { point in
-                        withAnimation(MagpieTheme.menuMotion) {
-                            cardMenu = .board(board, point: point)
+            GeometryReader { geo in
+                // Three columns like the design; two when the window is narrow.
+                let count = geo.size.width < 900 ? 2 : 3
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 24), count: count)
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 24) {
+                        ForEach(boards) { board in
+                            Button {
+                                withAnimation(MagpieTheme.overlayMotion) { openBoard = board }
+                            } label: {
+                                BoardCard(board: board, imagePaths: imagePaths, isDarkMode: isDarkMode,
+                                          isMenuTarget: isMenuTarget(board: board)) { point in
+                                    withAnimation(MagpieTheme.menuMotion) {
+                                        cardMenu = .board(board, point: point)
+                                    }
+                                }
+                                .hoverLift(scale: 1.01)
+                            }
+                            .buttonStyle(.plain)
+                            .onRightClick(in: .named("gallerySpace")) { point in
+                                withAnimation(MagpieTheme.menuMotion) {
+                                    cardMenu = .board(board, point: point)
+                                }
+                            }
                         }
+
+                        Button {
+                            showNewBoardSheet = true
+                        } label: {
+                            NewItemCard(title: "New board", height: BoardCard.height,
+                                        radius: 20, isDarkMode: isDarkMode)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 32)
+                    .padding(.top, 28)
+                    .padding(.bottom, 32)
                 }
+                .scrollTopFade()
             }
-            .padding(24)
-        }
-        .scrollTopFade()
-    }
-
-    private var newBoardCard: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        isDarkMode ? Color.white.opacity(0.18) : Color.black.opacity(0.15),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
-                    )
-                    .frame(height: 120)
-                Image(systemName: "plus")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(MagpieTheme.accent)
-            }
-            .frame(maxWidth: .infinity)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("New board")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(isDarkMode ? Color.white : Color.primary)
-                Text("Start a mood-board canvas")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isDarkMode ? Color.white.opacity(0.5) : Color.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-        }
-        .padding(10)
-        .background(isDarkMode ? Color.white.opacity(0.03) : Color.white.opacity(0.4))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isDarkMode ? Color.white.opacity(0.05) : Color.black.opacity(0.05), lineWidth: 1)
-        )
-    }
-
-    private func boardCard(_ board: Board) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            boardPreviewArea(board)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(board.title.isEmpty ? "Untitled board" : board.title)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(isDarkMode ? Color.white : Color.primary)
-                    .lineLimit(1)
-
-                Text("\(board.items.count) item\(board.items.count == 1 ? "" : "s")")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isDarkMode ? Color.white.opacity(0.5) : Color.secondary)
-            }
-            .padding(.horizontal, 4)
-        }
-        .padding(10)
-        .background(isDarkMode ? Color.white.opacity(0.03) : Color.white.opacity(0.4))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isDarkMode ? Color.white.opacity(0.05) : Color.black.opacity(0.05), lineWidth: 1)
-        )
-    }
-
-    /// Thumbnail area for a board card.
-    /// Uses up to 3 images already on the board (cheap — same cached thumbnails).
-    /// Falls back to a content-type summary, then an empty hint.
-    @ViewBuilder
-    private func boardPreviewArea(_ board: Board) -> some View {
-        let imagePaths: [String] = board.items
-            .filter { $0.kind == .image }
-            .compactMap { item -> String? in
-                guard let id = item.assetID,
-                      let asset = assets.first(where: { $0.id == id }),
-                      !asset.relativeFilePath.isEmpty else { return nil }
-                return asset.relativeFilePath
-            }
-            .prefix(3)
-            .map { $0 }
-
-        ZStack {
-            // Dark base (always visible behind images / in empty state)
-            MagpieTheme.viewerBackground
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if !imagePaths.isEmpty {
-                boardImageCollage(imagePaths)
-            } else {
-                boardNoImageHint(board)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.white.opacity(0.07), lineWidth: 1)
-        )
-    }
-
-    /// 1 image → full bleed.  2 → side-by-side.  3 → left large + right column.
-    @ViewBuilder
-    private func boardImageCollage(_ paths: [String]) -> some View {
-        switch paths.count {
-        case 1:
-            CachedImageView(relativePath: paths[0], maxSize: 400, contentMode: .fill)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case 2:
-            HStack(spacing: 2) {
-                ForEach(paths, id: \.self) { path in
-                    CachedImageView(relativePath: path, maxSize: 250, contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                }
-            }
-
-        default: // 3+
-            HStack(spacing: 2) {
-                CachedImageView(relativePath: paths[0], maxSize: 300, contentMode: .fill)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-
-                VStack(spacing: 2) {
-                    CachedImageView(relativePath: paths[1], maxSize: 200, contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                    CachedImageView(relativePath: paths[2], maxSize: 200, contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
-
-    /// Shown when there are no image items — summarises content types with icons.
-    @ViewBuilder
-    private func boardNoImageHint(_ board: Board) -> some View {
-        if board.items.isEmpty {
-            VStack(spacing: 6) {
-                Image(systemName: "square.dashed")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(.white.opacity(0.18))
-                Text("Empty board")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.28))
-            }
-        } else {
-            let noteCount  = board.items.filter { $0.kind == .note || $0.kind == .text  }.count
-            let shapeCount = board.items.filter { $0.kind == .shape || $0.kind == .frame }.count
-
-            HStack(spacing: 20) {
-                if noteCount > 0 {
-                    boardHintItem(icon: "note.text", count: noteCount)
-                }
-                if shapeCount > 0 {
-                    boardHintItem(icon: "square.on.circle", count: shapeCount)
-                }
-            }
-        }
-    }
-
-    private func boardHintItem(icon: String, count: Int) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(.white.opacity(0.42))
-            Text("\(count)")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.32))
         }
     }
 
