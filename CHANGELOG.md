@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.1.15] — 2026-12-24
+
+Signed by Apple, a festive icon and AI that runs on your Claude subscription.
+
+#### 🔏 Signed and notarized
+- **Magpie is now signed with a Developer ID and notarized by Apple.** It opens
+  without the "unidentified developer" warning, and the Safari extension no
+  longer needs **Allow Unsigned Extensions**.
+
+#### 🤖 AI
+- **Claude Code (subscription)** provider: AI features can run through your
+  installed Claude Code and its Pro/Max sign-in, with no API key needed.
+- **Design language…** in a collection's menu: AI looks at up to 12 of its
+  images and writes a style guide (palette, type, spacing, components, CSS
+  tokens). It's exported with the collection as `design.md`.
+
+#### ✨ Polish
+- 🎄 A holiday app icon.
+- Glossy Aqua-style primary buttons and switches.
+- The details-panel button in the viewer is easy to see in light mode now.
+
+#### 🐞 Fixes
+- **← / →** in the viewer work again, even right after you've used search.
+
 ## [0.1.14] — 2026-12-24
 
 Light mode everywhere, a calmer look and a faster library.
