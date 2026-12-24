@@ -219,7 +219,28 @@ nonisolated enum ThumbnailPipeline {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let bundle = Bundle.main.bundleIdentifier ?? "magpie"
         return caches.appendingPathComponent(bundle, isDirectory: true)
+            .appendingPathComponent("Thumbnails-v2", isDirectory: true)
+    }
+
+    /// The pre-v2 cache kept a near-copy of every original at every size. It is
+    /// deleted once, the first time any thumbnail is requested.
+    private static let legacyCleanup: Void = {
+        let legacy = directory.deletingLastPathComponent()
             .appendingPathComponent("Thumbnails", isDirectory: true)
+        try? FileManager.default.removeItem(at: legacy)
+    }()
+
+    /// A thumbnail is only written to disk when the original is clearly bigger
+    /// than it. Otherwise the original is nearly the same size, so decoding it
+    /// again is cheap and a stored copy would just double the disk use.
+    private static let minShrinkFactor = 1.5
+
+    private static func longestEdge(of url: URL) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return max(w, h)
     }
 
     /// One folder per asset path, so an asset's thumbnails can be removed even
@@ -244,6 +265,7 @@ nonisolated enum ThumbnailPipeline {
     }
 
     static func thumbnail(relativePath: String, maxPixels: Int) async -> NSImage? {
+        _ = legacyCleanup
         let source = FileManagerHelper.absolutePath(for: relativePath)
         guard let stamp = modificationStamp(of: source) else { return nil }
         let cached = cacheFile(for: relativePath, bucket: maxPixels, stamp: stamp)
@@ -263,7 +285,13 @@ nonisolated enum ThumbnailPipeline {
         }
         guard let generated else { return nil }
 
-        store(generated, at: cached, bucket: maxPixels)
+        // Videos always store their frame (grabbing it is slow). Images only
+        // when the original is much bigger than the thumbnail.
+        let worthStoring = isVideo(source)
+            || (longestEdge(of: source).map { Double($0) > Double(maxPixels) * minShrinkFactor } ?? true)
+        if worthStoring {
+            store(generated, at: cached, bucket: maxPixels)
+        }
         return wrap(generated)
     }
 
@@ -367,7 +395,7 @@ nonisolated enum ThumbnailPipeline {
         guard let destination = CGImageDestinationCreateWithData(
             data as CFMutableData, type.identifier as CFString, 1, nil
         ) else { return }
-        let options = transparent ? nil : [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary
+        let options = transparent ? nil : [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary
         CGImageDestinationAddImage(destination, image, options)
         guard CGImageDestinationFinalize(destination) else { return }
 
