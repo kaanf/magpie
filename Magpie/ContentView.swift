@@ -324,7 +324,21 @@ private struct WindowConfigurator: NSViewRepresentable {
             WindowChrome.shared.observe(window)
             let mouse = NSEvent.mouseLocation
             let cursorScreen = NSScreen.screens.first { $0.frame.contains(mouse) }
-            if let screen = cursorScreen, !window.frame.intersects(screen.frame) {
+            // First launch: SwiftUI doesn't reliably honour `.defaultSize` and can
+            // open the window across the whole screen. Apply the default size
+            // ourselves once, centred; after that the saved frame is respected.
+            let defaults = UserDefaults.standard
+            if !defaults.bool(forKey: "didApplyInitialWindowSize"),
+               !window.styleMask.contains(.fullScreen),
+               let screen = cursorScreen ?? window.screen ?? NSScreen.main {
+                let vf = screen.visibleFrame
+                let size = NSSize(width: min(MagpieApp.defaultWindowSize.width, vf.width),
+                                  height: min(MagpieApp.defaultWindowSize.height, vf.height))
+                let frame = NSRect(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2,
+                                   width: size.width, height: size.height)
+                window.setFrame(frame, display: true)
+                defaults.set(true, forKey: "didApplyInitialWindowSize")
+            } else if let screen = cursorScreen, !window.frame.intersects(screen.frame) {
                 let vf = screen.visibleFrame
                 var frame = window.frame
                 frame.origin.x = vf.midX - frame.width / 2
@@ -335,7 +349,6 @@ private struct WindowConfigurator: NSViewRepresentable {
             NSApp.activate(ignoringOtherApps: true)
             #if DEBUG
             // Screenshot hooks: `-debugFullScreen YES`, `-debugWindowWidth 900`
-            let defaults = UserDefaults.standard
             let debugWidth = defaults.double(forKey: "debugWindowWidth")
             if debugWidth > 0 {
                 var frame = window.frame
