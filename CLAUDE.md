@@ -93,7 +93,9 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 - Кеш изображений: `ImageCache` (`ImageCache.swift`) — два уровня: память (NSCache,
   бюджет зависит от RAM) + диск (`~/Library/Caches/<bundle>/Thumbnails`, JPEG/PNG,
   ключ — путь + mtime оригинала, переживает перезапуск). Размеры тамбнейлов
-  квантуются в бакеты 200…1600 px. Декод только вне главного потока и сразу
+  квантуются в бакеты 200…1600 px. На диск (`Thumbnails-v2`, JPEG q0.75) тамбнейл пишется
+  только если оригинал > 1.5× бакета — иначе декодируется из оригинала (не дублируем).
+  Скриншоты сайтов (`WebsiteScreenshotManager`) — `.nonPersistent()` store, без дискового кеша. Декод только вне главного потока и сразу
   (`ShouldCacheImmediately`); одинаковые запросы склеиваются, параллельность
   ограничена `AsyncGate`. Полные изображения > 8192 px даунсемплятся.
 - Галерея: фильтр/сортировка, masonry-раскладка и группы коллекций мемоизируются
@@ -133,7 +135,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 - Вкладки (левый сайдбар): **General**, **Libraries**, **AI Providers**,
   **CLI Agents**, **About**.
   - **General** — разделы Content (Import from ~/.claude, Load Demo), Storage
-    (Clear Image Cache), Global Screenshot Hotkey. Тумблера темы здесь НЕТ — он
+    (кнопка Cache → Clear: тамбнейлы + WebKit-кеш `WebCache`, куки/логины остаются), Global Screenshot Hotkey. Тумблера темы здесь НЕТ — он
     живёт кнопкой sun/moon рядом с шестерёнкой в тулбаре (не дублировать).
   - **Libraries** (`LibrariesSettingsView`, самодостаточна: свой `@Query<Library>`
     + `modelContext`) — список всех библиотек (активная помечена «ACTIVE» +
