@@ -410,6 +410,6 @@ GitHub Release **при пуше тега `v*`** (имя DMG и заголово
    Debug+Release у приложения и у `MagpieSafariExtension`) до новой версии.
 3. Добавь секцию `## [X.Y.Z] — YYYY-MM-DD` в начало `CHANGELOG.md` (под `[Unreleased]`).
 4. Закоммить, запушь `main`, затем `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. Проверь сборку: `curl -s https://api.github.com/repos/kaanf/Magpie/actions/runs?per_page=3`
+5. Проверь сборку: `curl -s https://api.github.com/repos/kaanf/magpie/actions/runs?per_page=3`
    (поле `conclusion`) и релиз: `.../releases/latest` (ассет `.dmg`). `gh` НЕ установлен —
    используй GitHub API через curl (репозиторий публичный, токен не нужен для чтения).

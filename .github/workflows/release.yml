@@ -115,7 +115,7 @@ jobs:
              Allow Unsigned Extensions** (turn on the Develop menu under
              Settings → Advanced).
 
-          _Apple Silicon (arm64) · macOS 14+ · see the full [CHANGELOG](https://github.com/kaanf/Magpie/blob/main/CHANGELOG.md)._
+          _macOS 26.5+ · Apple Silicon & Intel · see the full [CHANGELOG](https://github.com/kaanf/magpie/blob/main/CHANGELOG.md)._
           EOF
 
           gh release create "$TAG" dist/*.dmg \

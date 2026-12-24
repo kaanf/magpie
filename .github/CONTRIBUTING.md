@@ -5,8 +5,8 @@ genuinely welcome.
 
 ## Ways to contribute
 
-- **💡 Suggest a feature** — [open a feature request](https://github.com/kaanf/Magpie/issues/new?template=feature_request.yml).
-- **🐛 Report a bug** — [open a bug report](https://github.com/kaanf/Magpie/issues/new?template=bug_report.yml).
+- **💡 Suggest a feature** — [open a feature request](https://github.com/kaanf/magpie/issues/new?template=feature_request.yml).
+- **🐛 Report a bug** — [open a bug report](https://github.com/kaanf/magpie/issues/new?template=bug_report.yml).
 - **🔧 Send a pull request** — fix a bug or build a feature (see below).
 
 If you're planning a larger change, please open an issue first so we can agree on
@@ -24,7 +24,7 @@ project's synchronized file groups.
 ## Building
 
 ```bash
-git clone https://github.com/kaanf/Magpie.git
+git clone https://github.com/kaanf/magpie.git
 cd Magpie
 open Magpie.xcodeproj   # then press ⌘R in Xcode
 ```
