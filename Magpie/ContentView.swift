@@ -48,20 +48,23 @@ enum MagpieTheme {
     /// Magpie blue (#3B82F6): selection, highlighted menu rows, focus rings.
     static let accent = Color(red: 59/255, green: 130/255, blue: 246/255)
 
-    /// The pale "glass" blue used on primary buttons (+, Generate variation,
-    /// Set as default, Export PNG). Text on it uses `accentGlassInk`.
+    /// Body of the Aqua "Blueberry" gel used on every primary button (+ Add,
+    /// Generate variation, Visit site, Set as default, Export PNG): saturated
+    /// blue, darker at the top. Text on it uses `accentGlassInk` + `.aquaInk()`.
     static let accentGlass = LinearGradient(
         stops: [
-            .init(color: Color(red: 237/255, green: 244/255, blue: 255/255), location: 0),
-            .init(color: Color(red: 214/255, green: 231/255, blue: 255/255), location: 0.18),
-            .init(color: Color(red: 162/255, green: 199/255, blue: 255/255), location: 0.50),
-            .init(color: Color(red: 153/255, green: 203/255, blue: 248/255), location: 0.80),
-            .init(color: Color(red: 162/255, green: 210/255, blue: 247/255), location: 1),
+            .init(color: Color(red: 11/255, green: 79/255, blue: 194/255), location: 0),
+            .init(color: Color(red: 20/255, green: 98/255, blue: 214/255), location: 0.42),
+            .init(color: Color(red: 42/255, green: 132/255, blue: 236/255), location: 0.72),
+            .init(color: Color(red: 79/255, green: 169/255, blue: 255/255), location: 1),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
-    static let accentGlassInk = Color(red: 11/255, green: 26/255, blue: 58/255)
+    /// White glyphs/labels on the Aqua gel.
+    static let accentGlassInk = Color.white
+    /// Deep navy used for the gel's rim and the embossed shadow under its text.
+    static let aquaNavy = Color(red: 3/255, green: 28/255, blue: 88/255)
 
     /// Top inset that keeps content clear of the macOS window controls
     /// (the red/yellow/green "traffic lights") on our hidden-title-bar window.
@@ -173,18 +176,80 @@ struct ToolbarPill: ViewModifier {
     }
 }
 
-/// Round pale-blue glass button face (the toolbar "+").
+/// Classic Mac OS X Aqua gel, modelled as a translucent lens lit from above:
+/// soft blue rim · saturated blue body · white gloss on the top half · cyan
+/// "caustic" glow pooling at the bottom · soft blue halo around it.
+/// Used by `AccentGlassCircle` and `AccentGlassCapsule` so every primary
+/// button in the app shares one look.
+struct AquaGel<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            ZStack(alignment: .top) {
+                // Body
+                shape.fill(MagpieTheme.accentGlass)
+                // Caustic: light focused through the lens, collecting at the bottom.
+                shape.fill(
+                    EllipticalGradient(
+                        colors: [
+                            Color(red: 150/255, green: 225/255, blue: 1).opacity(0.95),
+                            Color(red: 110/255, green: 200/255, blue: 1).opacity(0.35),
+                            .clear,
+                        ],
+                        center: .bottom,
+                        startRadiusFraction: 0,
+                        endRadiusFraction: 0.75
+                    )
+                )
+                // Inner shade under the top rim, and a thin light line at the bottom.
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [MagpieTheme.aquaNavy.opacity(0.3), .clear, Color(red: 190/255, green: 240/255, blue: 1).opacity(0.6)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.5
+                )
+                .blur(radius: 0.8)
+                .clipShape(shape)
+                // Gloss: white reflection on the top half with a crisp lower edge.
+                Capsule()
+                    .fill(LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.97), location: 0),
+                            .init(color: .white.opacity(0.62), location: 0.45),
+                            .init(color: .white.opacity(0.14), location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .frame(height: h * 0.47)
+                    .padding(.horizontal, max(4, h * 0.14))
+                    .padding(.top, 2)
+                // Rim: a soft edge in the body's own blue, not a dark outline.
+                shape.strokeBorder(Color(red: 20/255, green: 75/255, blue: 180/255).opacity(0.35), lineWidth: 0.5)
+            }
+        }
+        .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
+        .shadow(color: Color(red: 40/255, green: 130/255, blue: 1).opacity(0.45), radius: 7, y: 3)
+    }
+}
+
+extension View {
+    /// Embossed white text/glyph on the Aqua gel (navy shade above, soft drop below).
+    func aquaInk() -> some View {
+        self
+            .shadow(color: MagpieTheme.aquaNavy.opacity(0.55), radius: 0, y: -0.5)
+            .shadow(color: MagpieTheme.aquaNavy.opacity(0.5), radius: 1, y: 1)
+    }
+}
+
+/// Round Aqua gel button face.
 struct AccentGlassCircle: View {
     var body: some View {
-        Circle()
-            .fill(MagpieTheme.accentGlass)
-            .overlay(
-                // Soft inner glow at the bottom, like the design's inset highlight.
-                Circle()
-                    .fill(LinearGradient(colors: [.clear, .white.opacity(0.45)], startPoint: .center, endPoint: .bottom))
-            )
-            .shadow(color: Color(red: 20/255, green: 50/255, blue: 110/255).opacity(0.25), radius: 1, y: 1)
-            .shadow(color: Color(red: 20/255, green: 50/255, blue: 110/255).opacity(0.16), radius: 4, y: 3)
+        AquaGel(shape: Circle())
     }
 }
 

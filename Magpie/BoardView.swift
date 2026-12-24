@@ -538,7 +538,7 @@ struct BoardView: View {
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(MagpieTheme.accentGlassInk)
-                    .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+                    .aquaInk()
                     .padding(.leading, 13)
                     .padding(.trailing, 16)
                     .frame(height: 36)

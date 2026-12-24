@@ -96,7 +96,7 @@ final class CLIAgentDetector {
 
     /// Finds the absolute path of `command`: first via a login shell (to pick up
     /// the user's PATH), then by probing the common install directories.
-    private nonisolated static func resolvePath(for command: String) -> String? {
+    nonisolated static func resolvePath(for command: String) -> String? {
         if let viaShell = run("/bin/zsh", ["-lic", "command -v \(command) 2>/dev/null"])?
             .trimmingCharacters(in: .whitespacesAndNewlines), !viaShell.isEmpty,
             FileManager.default.isExecutableFile(atPath: viaShell) {

@@ -133,6 +133,14 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   - `manifest.json` — машиночитаемый индекс.
 - Вся логика в `ContextPackExporter.swift` (один `writePack` + дескриптор `Layout`
   на формат).
+- **Design language** (`DesignLanguage.swift`): меню коллекции → «Design language…»
+  открывает `DesignLanguageSheet`. AI по умолчанию смотрит до 12 картинок коллекции
+  (картинки/гифки/скриншоты ссылок, уменьшены до 1024 px JPEG) + их палитры/теги/
+  промпты и пишет markdown-стайлгайд (палитра с ролями, типографика, отступы,
+  формы, компоненты, Do/Don't, CSS-токены). Хранится на коллекции
+  (`AssetCollection.designLanguage` / `designLanguageDate`), при экспорте пишется
+  как `design.md` (+ шаг в ▶ Start, поле `designLanguage` в manifest; MCP-экспорт тоже).
+  Мульти-картиночный вызов — `AIClient.visionChat(images:)`.
 
 ### Настройки — окно (Settings)
 - Шестерёнка в правом верхнем углу открывает **модальное окно по центру**
@@ -152,13 +160,20 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
     `GalleryGridView.onChange` сбрасывает фильтры/выбор при любом переключении.
 - **AI Providers** — подключение нейросетей по API-ключу. Провайдеры в
   `AIProvider.swift`: OpenRouter, OpenAI, Anthropic, Google Gemini, xAI (Grok),
-  DeepSeek, Mistral, Ollama (local). Ключ → **Keychain** (`KeychainStore.swift`),
+  DeepSeek, Mistral, Ollama (local), **Claude Code (subscription)**. Ключ → **Keychain** (`KeychainStore.swift`),
   НИКОГДА не в UserDefaults/логах; ввод через `SecureField` с показом/скрытием.
   Кнопка **Test connection** (`AIProviderStore.swift` → `ProviderConnectionService`,
   async URLSession): OpenAI-совм. `GET /models` (Bearer), Anthropic `GET /v1/models`
   (`x-api-key`+`anthropic-version`), Gemini `GET /v1beta/models?key=`, Ollama
   `GET /api/tags`. Несекретное (модель, baseURL для Ollama, провайдер по
-  умолчанию) — в UserDefaults. Сами AI-фичи (Generate variation, auto-tag,
+  умолчанию) — в UserDefaults.
+  **Claude Code (subscription)** (`ProviderKind.claudeCode`, `ClaudeCodeRunner.swift`) —
+  без ключа: запускает установленный у пользователя `claude -p` (его вход Pro/Max).
+  Прямые запросы к API с токеном подписки запрещены правилами Anthropic — только
+  через сам CLI. Каждый вызов изолирован: пустая temp-папка, `--setting-sources ""`,
+  `--strict-mcp-config`, инструменты — ничего (текст) или только `Read` (картинка
+  копируется в temp-папку). Test = `claude auth status` (без расхода лимита).
+  Модели — алиасы `sonnet/haiku/opus/fable`. Генерацию картинок не умеет. Сами AI-фичи (Generate variation, auto-tag,
   генерация context.md) — ещё не подключены к этим ключам (следующий шаг).
 - **CLI Agents** — Claude Code (`claude`), Codex CLI (`codex`), Antigravity CLI
   (`antigravity`, замена Gemini CLI), Gemini CLI (`gemini`, legacy).
@@ -301,6 +316,8 @@ API умеет лишь операции с библиотекой (не про�
       (использует git-identity пользователя, иначе нейтральный фолбэк). На будущее: `gh repo create`.
 - [ ] Шаблоны проектов («лендинг», «телеграм-бот» — преднаполненные паки)
 - [ ] Quick Look (Space), Spotlight-индексация
+- [ ] Умные предложения коллекций (группировка Unsorted, «подходит к коллекции») —
+      спецификация в `SMART_COLLECTIONS_SPEC.md`, дизайн — Cape, кадр 11
 
 ### Идеи (бэклог)
 - Версионирование промптов; история изменений
@@ -341,6 +358,9 @@ API умеет лишь операции с библиотекой (не про�
   через адаптивную палитру: `MagpieTheme.fg(opacity)`, `.gray(white)`,
   `.adaptive(light:dark:)`, `.panel`, `viewer*`. Белый оставляем только поверх
   картинок/акцента; скримы и тени — чёрные в обеих темах.
+- **Переключатели — только Aqua** (`GlassToggle` в `SettingsView.swift`): вкл. —
+  синий гель `AquaGel`, выкл. — вдавленный серый жёлоб, ручка — белая «жемчужина».
+  Для `Toggle` с подписью — `.toggleStyle(.aqua)` / `.aquaCompact`. Никаких `.switch`.
 - **Тени — только шкала `.elevation(.low|.mid|.high)`** (`Theme.swift`), никаких
   ad-hoc `.shadow`. В светлой теме тени очень слабые. Меню и панели с обводкой —
   без тени (инспектор, контекст-меню). Исключения: тень для читаемости текста
@@ -376,6 +396,8 @@ Magpie/
 ├── AIProvider.swift             — каталог AI-провайдеров (метаданные)
 ├── AIProviderStore.swift        — стор ключей/моделей + ProviderConnectionService (Test)
 ├── KeychainStore.swift          — безопасное хранение секретов в Keychain
+├── DesignLanguage.swift         — «Design language» коллекции: генерация + окно
+├── ClaudeCodeRunner.swift       — провайдер «Claude Code (subscription)»: вызовы через `claude -p`
 ├── CLIAgent.swift               — каталог CLI-агентов + детектор установки
 ├── AddWebLinkSheet.swift        — добавление ссылки
 ├── AddCodeSnippetSheet.swift    — добавление сниппета

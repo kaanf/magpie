@@ -27,6 +27,10 @@ final class AssetCollection {
     // Which library this collection belongs to (nil = adopted by the default
     // library on first launch — see LibraryManager.adoptOrphans).
     var libraryID: UUID? = nil
+    /// AI-written style guide for the collection (markdown; see DesignLanguage.swift).
+    /// Exported with the collection as `design.md`. nil = not extracted yet.
+    var designLanguage: String? = nil
+    var designLanguageDate: Date? = nil
 
     init(name: String, libraryID: UUID? = nil) {
         self.id = UUID()

@@ -103,6 +103,7 @@ enum ContextPackExporter {
 
     private static let mediaDir = "images"
     private static let snippetsDir = "snippets"
+    private static let designFile = "design.md"
 
     // MARK: - Entry point
 
@@ -111,7 +112,7 @@ enum ContextPackExporter {
     /// (what they want built); empty means "let the agent infer from materials".
     /// Call from the main actor.
     static func export(projectName: String, assets: [AssetItem], target: ExportTarget = .generic,
-                       goal: String = "", gitInit: Bool = false) {
+                       goal: String = "", designLanguage: String = "", gitInit: Bool = false) {
         let panel = NSSavePanel()
         panel.title = "Export — \(target.menuLabel)"
         panel.nameFieldStringValue = sanitized(projectName) + target.folderSuffix
@@ -121,7 +122,8 @@ enum ContextPackExporter {
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try writePack(to: url, projectName: projectName, assets: assets, target: target, goal: goal)
+                try writePack(to: url, projectName: projectName, assets: assets, target: target,
+                              goal: goal, designLanguage: designLanguage)
                 // Optionally turn the pack into a git repo with a first commit. A
                 // git failure shouldn't lose the export — warn but keep the folder.
                 if gitInit {
@@ -150,7 +152,8 @@ enum ContextPackExporter {
 
     /// Writes a pack directly to `root` with no save panel. Used by the interactive
     /// `export(…)` above and by the MCP server (which already knows the destination).
-    static func writePack(to root: URL, projectName: String, assets: [AssetItem], target: ExportTarget, goal: String) throws {
+    static func writePack(to root: URL, projectName: String, assets: [AssetItem], target: ExportTarget,
+                          goal: String, designLanguage: String = "") throws {
         let fm = FileManager.default
         let layout = Layout.of(target)
         let trimmedGoal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -184,6 +187,12 @@ enum ContextPackExporter {
             mcpPath = layout.mcpPathLabel
         }
 
+        // 3b. design.md — the collection's AI-extracted design language, if any.
+        let design = designLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !design.isEmpty {
+            try design.write(to: root.appendingPathComponent(designFile), atomically: true, encoding: .utf8)
+        }
+
         // 4. context.md — the catalog.
         let catalog = buildCatalog(
             projectName: projectName,
@@ -198,7 +207,8 @@ enum ContextPackExporter {
         try catalog.write(to: root.appendingPathComponent("context.md"), atomically: true, encoding: .utf8)
 
         // 5. Entry file — the control panel + ▶ Start workflow.
-        let entry = buildEntryDoc(projectName: projectName, layout: layout, goal: trimmedGoal, assets: live, mcpPath: mcpPath)
+        let entry = buildEntryDoc(projectName: projectName, layout: layout, goal: trimmedGoal, assets: live,
+                                  mcpPath: mcpPath, hasDesign: !design.isEmpty)
         try entry.write(to: root.appendingPathComponent(layout.entryName), atomically: true, encoding: .utf8)
 
         // 6. manifest.json — machine-readable index.
@@ -210,7 +220,9 @@ enum ContextPackExporter {
             skillRefs: skillRefs,
             mcpKeys: mcpKeys
         )
-        let jsonData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+        var manifestOut = manifest
+        if !design.isEmpty { manifestOut["designLanguage"] = designFile }
+        let jsonData = try JSONSerialization.data(withJSONObject: manifestOut, options: [.prettyPrinted, .sortedKeys])
         try jsonData.write(to: root.appendingPathComponent("manifest.json"))
     }
 
@@ -361,7 +373,8 @@ enum ContextPackExporter {
 
     /// The short "control panel": what the pack is, a map of the folders that
     /// actually exist, and the universal ▶ Start workflow.
-    private static func buildEntryDoc(projectName: String, layout: Layout, goal: String, assets: [AssetItem], mcpPath: String?) -> String {
+    private static func buildEntryDoc(projectName: String, layout: Layout, goal: String, assets: [AssetItem],
+                                      mcpPath: String?, hasDesign: Bool = false) -> String {
         let hasImages = assets.contains { $0.assetType == .image || $0.assetType == .gif || $0.assetType == .video }
         let hasSkills = assets.contains { $0.assetType == .skill }
         let hasSnippets = assets.contains { $0.assetType == .codeSnippet }
@@ -399,6 +412,7 @@ enum ContextPackExporter {
         - `context.md` — the catalog (read this first).
 
         """
+        if hasDesign { md += "- `\(designFile)` — the design language: palette, typography, spacing, components and CSS tokens. Follow it.\n" }
         if hasImages { md += "- `\(mediaDir)/` — visual references: the look & feel to match.\n" }
         if hasSkills {
             let suffix = layout.autoWired ? " (loaded automatically)" : ""
@@ -428,6 +442,9 @@ enum ContextPackExporter {
             "Read **`context.md`** end to end.",
             "Restate in 2–3 sentences what you're about to build and the stack you'll use. Ask only genuinely blocking questions; otherwise proceed."
         ]
+        if hasDesign {
+            steps.append("Read **`\(designFile)`** — it is the design system for this project. Use its colours, fonts, spacing, radii and CSS tokens exactly; it overrides your own taste.")
+        }
         if hasImages {
             steps.append("Treat the files in `\(mediaDir)/` as the **visual target** — match their layout, spacing, colours (each image's palette is listed in `context.md`) and overall mood.")
         }

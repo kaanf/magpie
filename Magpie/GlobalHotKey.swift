@@ -179,9 +179,7 @@ struct HotKeyRecorderView: View {
                 Text("Screenshot hotkey")
                     .font(.system(size: 11, weight: .semibold))
             }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .tint(MagpieTheme.accent)
+            .toggleStyle(.aquaCompact)
 
             HStack {
                 Text("Shortcut")

@@ -128,31 +128,91 @@ struct SettingsRow<Trailing: View>: View {
     }
 }
 
-/// Pale-blue glass switch (design).
+/// Aqua switch: when on, the track is the same blue Aqua gel as the app's
+/// primary buttons (`AquaGel`); when off, a recessed grey groove. The knob is a
+/// glossy white pearl. Used everywhere a switch appears — directly as
+/// `GlassToggle`, or through `.toggleStyle(.aqua)` for a labelled `Toggle`.
 struct GlassToggle: View {
     @Binding var isOn: Bool
+    var compact = false
+
+    @Environment(\.colorScheme) private var scheme
+
+    private var width: CGFloat { compact ? 32 : 40 }
+    private var height: CGFloat { compact ? 19 : 24 }
+    private var knob: CGFloat { height - 4 }
+
     var body: some View {
         Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { isOn.toggle() }
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule()
-                    .fill(isOn
-                          ? AnyShapeStyle(LinearGradient(colors: [Color(red: 162/255, green: 199/255, blue: 255/255), Color(red: 127/255, green: 176/255, blue: 245/255)], startPoint: .top, endPoint: .bottom))
-                          : AnyShapeStyle(MagpieTheme.fg(0.14)))
-                Circle()
-                    .fill(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
-                    .frame(width: 20, height: 20)
+                offTrack
+                    .opacity(isOn ? 0 : 1)
+                AquaGel(shape: Capsule())
+                    .opacity(isOn ? 1 : 0)
+                pearl
+                    .frame(width: knob, height: knob)
                     .padding(2)
             }
-            .frame(width: 40, height: 24)
+            .frame(width: width, height: height)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "On" : "Off")
     }
+
+    /// The groove the knob sits in when off: slightly darker at the top, as if
+    /// pressed into the surface.
+    private var offTrack: some View {
+        let dark = scheme == .dark
+        return Capsule()
+            .fill(LinearGradient(
+                colors: dark
+                    ? [Color.white.opacity(0.10), Color.white.opacity(0.16)]
+                    : [Color(white: 0.80), Color(white: 0.89)],
+                startPoint: .top, endPoint: .bottom))
+            .overlay(
+                Capsule().strokeBorder(
+                    LinearGradient(colors: [Color.black.opacity(dark ? 0.45 : 0.22), Color.black.opacity(0.04)],
+                                   startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1)
+                .blur(radius: 0.6)
+                .clipShape(Capsule())
+            )
+    }
+
+    /// Glossy white knob: bright top, soft grey base, a thin rim and a drop shadow.
+    private var pearl: some View {
+        Circle()
+            .fill(LinearGradient(colors: [.white, Color(white: 0.86)], startPoint: .top, endPoint: .bottom))
+            .overlay(
+                Ellipse()
+                    .fill(LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: knob * 0.62, height: knob * 0.42)
+                    .offset(y: -knob * 0.2)
+            )
+            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.32), radius: 1.5, y: 1)
+    }
+}
+
+/// `Toggle(…) { label }.toggleStyle(.aqua)` — label on the left, Aqua switch on the right.
+struct AquaToggleStyle: ToggleStyle {
+    var compact = false
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            configuration.label
+            Spacer(minLength: 8)
+            GlassToggle(isOn: configuration.$isOn, compact: compact)
+        }
+    }
+}
+
+extension ToggleStyle where Self == AquaToggleStyle {
+    static var aqua: AquaToggleStyle { AquaToggleStyle() }
+    static var aquaCompact: AquaToggleStyle { AquaToggleStyle(compact: true) }
 }
 
 /// Pill segmented control.
@@ -215,7 +275,7 @@ struct GelPillButton: View {
                 Text(title).font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(MagpieTheme.accentGlassInk)
-            .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+            .aquaInk()
             .padding(.horizontal, 18)
             .frame(height: 36)
             .background(AccentGlassCapsule())
@@ -985,7 +1045,7 @@ struct AIProvidersSettingsView: View {
     @AppStorage(AIFeatures.briefKey) private var briefOn = true
 
     /// Pill order from the design.
-    private static let order = ["anthropic", "openai", "gemini", "openrouter", "xai", "deepseek", "mistral", "ollama"]
+    private static let order = ["anthropic", "claudecode", "openai", "gemini", "openrouter", "xai", "deepseek", "mistral", "ollama"]
     private var providers: [AIProvider] {
         Self.order.compactMap(AIProvider.provider(id:)) + AIProvider.all.filter { !Self.order.contains($0.id) }
     }
@@ -1054,6 +1114,7 @@ enum ProviderBrand {
         case "gemini": return "Gemini"
         case "xai": return "xAI"
         case "ollama": return "Ollama"
+        case "claudecode": return "Claude Code"
         default: return p.displayName
         }
     }
@@ -1063,6 +1124,7 @@ enum ProviderBrand {
         case "xai": return "x"
         case "ollama": return "L"
         case "openrouter": return "R"
+        case "claudecode": return ">_"
         default: return String(p.displayName.prefix(1)).uppercased()
         }
     }
@@ -1074,6 +1136,7 @@ enum ProviderBrand {
         }
         switch p.id {
         case "anthropic": return (rgb(0xD97757), .white)
+        case "claudecode": return (rgb(0x1F1E1D), rgb(0xD97757))
         case "openai", "xai": return (rgb(0xF2F2F4), rgb(0x111111))
         case "gemini": return (rgb(0x4285F4), .white)
         case "openrouter": return (rgb(0x6D28D9), .white)
@@ -1102,7 +1165,9 @@ private struct ProviderPill: View {
                 Text(ProviderBrand.shortName(provider))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(isSelected ? MagpieTheme.gray(0.07) : MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
-                if provider.id == "ollama" {
+                if provider.kind == .claudeCode {
+                    Text("subscription").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
+                } else if provider.id == "ollama" {
                     Text("local").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
                 }
                 if isConnected {
@@ -1140,7 +1205,8 @@ private struct ProviderDetailCard: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 9) {
-                    if provider.kind.needsKey { keyField } else { baseURLField }
+                    if provider.kind == .claudeCode { claudeCodeInfo }
+                    else if provider.kind.needsKey { keyField } else { baseURLField }
                 }
                 .frame(maxWidth: .infinity)
 
@@ -1264,6 +1330,26 @@ private struct ProviderDetailCard: View {
         keyDraft = ""; editingKey = false; showKey = false
         // Saved a key → immediately pull the models it can use.
         Task { await store.refreshModels(provider) }
+    }
+
+    /// Claude Code has no key: it uses the account the user signed in with in
+    /// the `claude` CLI. Explain that instead of showing a key field.
+    @ViewBuilder private var claudeCodeInfo: some View {
+        HStack {
+            SettingsSectionLabel("Sign-in")
+            Spacer()
+            Text("Experimental")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(SP.muted)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(MagpieTheme.fg(0.06)))
+        }
+        Text("Uses the Claude Pro/Max account you're signed in to in Claude Code — no API key. " +
+             "Needs the `claude` CLI installed (Settings → CLI Agents). Calls count toward your " +
+             "Claude Code usage and take a few seconds each. Can't generate images.")
+            .font(.system(size: 12))
+            .foregroundStyle(SP.text2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var baseURLField: some View {

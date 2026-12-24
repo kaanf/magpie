@@ -91,6 +91,8 @@ final class AIProviderStore {
         let stored = UserDefaults.standard.string(forKey: "ai.model.\(provider.id)") ?? ""
         let models = cachedModels(for: provider)
         if !stored.isEmpty, models.isEmpty || models.contains(stored) { return stored }
+        // Claude Code takes fixed aliases — usable before the first "Test".
+        if provider.kind == .claudeCode, models.isEmpty { return ClaudeCodeRunner.defaultModel }
         return bestDefaultModel(for: provider, from: models)
     }
 
@@ -190,6 +192,7 @@ enum ProviderConnectionService {
         case .anthropic:        urlString = "\(base)/v1/models"
         case .gemini:           urlString = "\(base)/models?key=\(key)"
         case .ollama:           urlString = "\(base)/api/tags"
+        case .claudeCode:       return await ClaudeCodeRunner.connectionStatus()
         }
         guard let url = URL(string: urlString) else { return .failure("Bad base URL") }
 
@@ -201,7 +204,7 @@ enum ProviderConnectionService {
         case .anthropic:
             request.setValue(key, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        case .gemini, .ollama:
+        case .gemini, .ollama, .claudeCode:
             break // key is in the query string / not needed
         }
 
@@ -239,6 +242,8 @@ enum ProviderConnectionService {
         case .ollama:
             let arr = json["models"] as? [[String: Any]] ?? []
             return arr.compactMap { $0["name"] as? String }.sorted()
+        case .claudeCode:
+            return []
         }
     }
 }

@@ -129,6 +129,7 @@ struct GalleryGridView: View {
 
     // A collection export awaiting its goal sheet (set from the export menus).
     @State private var pendingExport: PendingExport?
+    @State private var designLanguageTarget: DesignLanguageTarget?
 
     /// Memoized filter/sort, masonry split and collection groups (see
     /// GalleryDerivedCache). Not observable: it never triggers an update.
@@ -412,6 +413,11 @@ struct GalleryGridView: View {
         .sheet(isPresented: $showNewCollectionSheet) {
             NewCollectionSheet(existingNames: collectionNames) { _ in }
         }
+        .sheet(item: $designLanguageTarget) { target in
+            if let collection = activeCollections.first(where: { $0.name == target.name }) {
+                DesignLanguageSheet(collection: collection, assets: assets(inCollection: target.name))
+            }
+        }
         .sheet(item: $pendingExport) { pending in
             ExportGoalSheet(target: pending.target, collectionName: pending.name, assets: pending.assets) { goal, gitInit in
                 ContextPackExporter.export(
@@ -419,6 +425,7 @@ struct GalleryGridView: View {
                     assets: pending.assets,
                     target: pending.target,
                     goal: goal,
+                    designLanguage: activeCollections.first { $0.name == pending.name }?.designLanguage ?? "",
                     gitInit: gitInit
                 )
             }
@@ -428,7 +435,7 @@ struct GalleryGridView: View {
             // keyboard back to the library so ⌘V / ⌘⌫ work right away.
             DispatchQueue.main.async {
                 isSearchFocused = false
-                NSApp.keyWindow?.makeFirstResponder(nil)
+                (NSApp.keyWindow ?? NSApp.mainWindow)?.makeFirstResponder(nil)
             }
             #if DEBUG
             // Screenshot hook: `open Magpie.app --args -debugOpenMenu asset|collection|add|library|detail`
@@ -785,7 +792,7 @@ struct GalleryGridView: View {
         .help(tab.rawValue)
     }
 
-    /// Right-hand capsule: blue "+" (add menu) · dark-mode toggle · settings.
+    /// Right-hand capsule: Aqua "+ Add" (add menu) · dark-mode toggle · settings.
     private var appActions: some View {
         HStack(spacing: 2) {
             if !isTrashView {
@@ -888,20 +895,26 @@ struct GalleryGridView: View {
 
     // MARK: - Add Button
 
-    /// The pale-blue glass "+" in the right toolbar capsule; opens the add menu.
+    /// The Aqua gel "+ Add" pill in the right toolbar capsule; opens the add menu.
     private var addButton: some View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
         } label: {
-            ZStack {
-                AccentGlassCircle()
+            HStack(spacing: 4) {
                 Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(MagpieTheme.accentGlassInk)
+                    .font(.system(size: 11, weight: .heavy))
                     // Spin into an "×" while the menu is open.
                     .rotationEffect(.degrees(showAddMenu ? 45 : 0))
+                Text("Add")
+                    .font(.system(size: 12.5, weight: .semibold))
             }
-            .frame(width: 26, height: 26)
+            .foregroundStyle(MagpieTheme.accentGlassInk)
+            .aquaInk()
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .frame(height: 26)
+            .background(AccentGlassCapsule())
+            .contentShape(Capsule())
             .animation(MagpieTheme.menuMotion, value: showAddMenu)
         }
         .buttonStyle(.microAnimated)
@@ -1195,6 +1208,11 @@ struct GalleryGridView: View {
                             }
                         } label: {
                             Label("Export for…", systemImage: "shippingbox.and.arrow.backward")
+                        }
+                        Button {
+                            designLanguageTarget = DesignLanguageTarget(name: name)
+                        } label: {
+                            Label("Design Language…", systemImage: "swatchpalette")
                         }
                         Divider()
                         Button(role: .destructive) {
@@ -1928,6 +1946,7 @@ struct GalleryGridView: View {
                 .action("Rename") { beginRename(.collection(name)) },
                 .divider("1"),
                 .submenu("Export for…", icon: "square.and.arrow.down", exports),
+                .action("Design language…") { designLanguageTarget = DesignLanguageTarget(name: name) },
                 .action("Duplicate") { duplicateCollection(name) },
                 .divider("2"),
                 .action("Delete collection", destructive: true) { deleteCollection(name) },
@@ -2002,6 +2021,13 @@ struct GalleryGridView: View {
             n += 1
         }
         createCollectionEntity(copyName)
+        // Carry the design language over to the copy.
+        if let source = activeCollections.first(where: { $0.name == name }), source.designLanguage != nil {
+            let copy = activeCollections.first { $0.name == copyName }
+                ?? (try? modelContext.fetch(FetchDescriptor<AssetCollection>()))?.first { $0.name == copyName && $0.libraryID == source.libraryID }
+            copy?.designLanguage = source.designLanguage
+            copy?.designLanguageDate = source.designLanguageDate
+        }
         for asset in assets(inCollection: name) {
             asset.addToCollection(copyName)
         }

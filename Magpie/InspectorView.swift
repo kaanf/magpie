@@ -30,28 +30,10 @@ enum InspectorColors {
     static let pillStroke = MagpieTheme.fg(0.08)
 }
 
-/// Pale-blue glass capsule used for the inspector's primary action.
+/// Aqua gel capsule used for every primary action (see `AquaGel`).
 struct AccentGlassCapsule: View {
     var body: some View {
-        Capsule()
-            .fill(MagpieTheme.accentGlass)
-            .overlay(
-                // Top shine and soft bottom shade, like the design's gel button.
-                VStack(spacing: 0) {
-                    Capsule()
-                        .fill(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                        .frame(height: 10)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 3)
-                    Spacer(minLength: 0)
-                    Capsule()
-                        .fill(LinearGradient(colors: [.clear, Color(red: 67/255, green: 90/255, blue: 135/255).opacity(0.28)], startPoint: .top, endPoint: .bottom))
-                        .frame(height: 14)
-                        .padding(.horizontal, 5)
-                        .padding(.bottom, 2)
-                }
-            )
-            .elevation(.low)
+        AquaGel(shape: Capsule())
     }
 }
 
@@ -334,7 +316,7 @@ struct InspectorView: View {
                     .font(.system(size: 11, weight: .bold))
             }
             .foregroundStyle(MagpieTheme.accentGlassInk)
-            .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+            .aquaInk()
             .frame(maxWidth: .infinity)
             .frame(height: 40)
             .background(AccentGlassCapsule())
@@ -367,7 +349,7 @@ struct InspectorView: View {
                     }
                 }
                 .foregroundStyle(MagpieTheme.accentGlassInk)
-                .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
+                .aquaInk()
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
                 .background(AccentGlassCapsule())

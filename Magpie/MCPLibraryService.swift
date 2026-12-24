@@ -446,8 +446,11 @@ final class MCPLibraryService {
         let root = uniqueDirectory(in: parent, base: folderName)
 
         do {
+            let design = ((try? ctx.fetch(FetchDescriptor<AssetCollection>())) ?? [])
+                .first { $0.name == name && $0.libraryID == libraryID }?.designLanguage ?? ""
             try ContextPackExporter.writePack(to: root, projectName: name,
-                                              assets: packAssets, target: target, goal: goal)
+                                              assets: packAssets, target: target, goal: goal,
+                                              designLanguage: design)
         } catch {
             throw MCPServiceError.writeFailed(error.localizedDescription)
         }

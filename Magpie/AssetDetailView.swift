@@ -46,6 +46,15 @@ struct AssetDetailView: View {
         return assets.firstIndex(where: { $0.id == asset.id }) ?? 0
     }
 
+    /// Inspector toggle when on: deep blue in light mode (pale blue washed out
+    /// on the white viewer), the original pale blue in dark mode.
+    private var inspectorToggleOn: Color {
+        MagpieTheme.adaptive(
+            light: Color(red: 37/255, green: 99/255, blue: 235/255),
+            dark: Color(red: 122/255, green: 167/255, blue: 255/255)
+        )
+    }
+
     private var canGoBack: Bool { currentIndex > 0 }
     private var canGoForward: Bool { currentIndex < assets.count - 1 }
 
@@ -123,6 +132,12 @@ struct AssetDetailView: View {
         .onAppear {
             loadImage()
             installKeyMonitor()
+            // The gallery's search field stays on screen behind the viewer and
+            // can still hold the keyboard; the key monitor then thinks the user
+            // is typing and lets ←/→ through. Drop that focus on open.
+            DispatchQueue.main.async {
+                (NSApp.keyWindow ?? NSApp.mainWindow)?.makeFirstResponder(nil)
+            }
         }
         .onDisappear {
             removeKeyMonitor()
@@ -545,8 +560,15 @@ struct AssetDetailView: View {
             } label: {
                 Image(systemName: "sidebar.right")
                     .font(.system(size: 15))
-                    .foregroundStyle(showInspector ? Color(red: 122/255, green: 167/255, blue: 255/255) : MagpieTheme.gray(0.73))
+                    .foregroundStyle(showInspector ? inspectorToggleOn : MagpieTheme.gray(0.73))
                     .frame(width: 28, height: 28)
+                    .background(
+                        // Light mode: a soft blue chip makes the "on" state read
+                        // on the near-white viewer; dark mode keeps the bare icon.
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(MagpieTheme.adaptive(light: MagpieTheme.accent.opacity(0.12), dark: .clear))
+                            .opacity(showInspector ? 1 : 0)
+                    )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.microAnimated)

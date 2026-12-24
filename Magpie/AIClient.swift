@@ -5,6 +5,10 @@
 //  Calls the user's default AI provider for the app's two AI features:
 //  • chat(…)              — refine the export goal text (any provider).
 //  • generateVariation(…) — make an image variation (OpenAI / xAI / Gemini).
+//  • suggestTags / describePrompt — vision calls on an image.
+//
+//  The "Claude Code (subscription)" provider doesn't use HTTP at all: those
+//  calls go through ClaudeCodeRunner, which runs the user's `claude` CLI.
 //
 //  Credentials/config are resolved from the same places Settings writes them
 //  (Keychain via KeychainStore, prefs via AIProviderStore). Keys never leave the
@@ -96,6 +100,8 @@ enum AIClient {
                 ["role": "system", "content": system],
                 ["role": "user", "content": user]
             ]]
+        case .claudeCode:
+            return try await ClaudeCodeRunner.ask(prompt: user, system: system, model: cfg.model)
         }
 
         let data = try await post(url, headers: headers, body: body, timeout: 60)
@@ -120,7 +126,7 @@ enum AIClient {
                 throw AIError.imagesUnsupported(cfg.provider.displayName)
             }
             return try await openAIImage(cfg: cfg, model: imageModel, prompt: prompt)
-        case .anthropic, .ollama:
+        case .anthropic, .ollama, .claudeCode:
             throw AIError.imagesUnsupported(cfg.provider.displayName)
         }
     }
@@ -188,14 +194,14 @@ enum AIClient {
         guard let cfg = resolveDefault() else { throw AIError.notConnected }
         guard !asset.relativeFilePath.isEmpty else { throw AIError.badResponse }
         let src = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
-        guard let imgData = try? Data(contentsOf: src) else { throw AIError.badResponse }
+        guard FileManager.default.fileExists(atPath: src.path) else { throw AIError.badResponse }
 
         let instruction = "You are tagging a visual reference image for a design library. " +
             "Look at the image and return 3 to 6 short lowercase tags (single words or two-word " +
             "phrases) describing its subject, style, colours and mood. " +
             "Return ONLY the tags as a comma-separated list — no numbering, no explanation."
         let text = try await visionChat(cfg: cfg, instruction: instruction,
-                                        imageData: imgData, mime: mimeType(for: asset.relativeFilePath))
+                                        images: [(src, mimeType(for: asset.relativeFilePath))])
         let tags = parseTags(text)
         guard !tags.isEmpty else { throw AIError.badResponse }
         return tags
@@ -206,25 +212,36 @@ enum AIClient {
         guard let cfg = resolveDefault() else { throw AIError.notConnected }
         guard !asset.relativeFilePath.isEmpty else { throw AIError.badResponse }
         let src = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
-        guard let imgData = try? Data(contentsOf: src) else { throw AIError.badResponse }
+        guard FileManager.default.fileExists(atPath: src.path) else { throw AIError.badResponse }
 
         let instruction = "Write a single image-generation prompt (40 to 80 words) that would recreate " +
             "this image: subject, composition, style, lighting, colours and mood. " +
             "Return ONLY the prompt text — no preamble, no quotes, no lists."
         let text = try await visionChat(cfg: cfg, instruction: instruction,
-                                        imageData: imgData, mime: mimeType(for: asset.relativeFilePath))
+                                        images: [(src, mimeType(for: asset.relativeFilePath))])
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
         guard !prompt.isEmpty else { throw AIError.badResponse }
         return prompt
     }
 
-    /// One-shot "describe this image" call. Each provider has its own way of
-    /// attaching an image to a chat request; the text reply is parsed the same way
+    /// One-shot "look at these images" call. Each provider has its own way of
+    /// attaching images to a chat request; the text reply is parsed the same way
     /// as `chat(…)`. Requires the chosen model to support vision.
-    private static func visionChat(cfg: ResolvedProvider, instruction: String,
-                                   imageData: Data, mime: String) async throws -> String {
-        let b64 = imageData.base64EncodedString()
+    static func visionChat(cfg: ResolvedProvider, instruction: String,
+                                   images: [(url: URL, mime: String)],
+                                   maxTokens: Int = 300, timeout: TimeInterval = 60) async throws -> String {
+        // Claude Code reads the files itself; every HTTP provider gets base64.
+        if cfg.provider.kind == .claudeCode {
+            return try await ClaudeCodeRunner.ask(prompt: instruction, system: nil, model: cfg.model,
+                                                  images: images.map(\.url), timeout: max(90, timeout))
+        }
+        var encoded: [(b64: String, mime: String)] = []
+        for image in images {
+            guard let data = try? Data(contentsOf: image.url) else { throw AIError.badResponse }
+            encoded.append((data.base64EncodedString(), image.mime))
+        }
+
         let url: URL
         var headers: [String: String] = ["Content-Type": "application/json"]
         var body: [String: Any]
@@ -233,40 +250,35 @@ enum AIClient {
         case .openAICompatible:
             url = try makeURL("\(cfg.baseURL)/chat/completions")
             headers["Authorization"] = "Bearer \(cfg.key)"
-            body = ["model": cfg.model, "messages": [[
-                "role": "user",
-                "content": [
-                    ["type": "text", "text": instruction],
-                    ["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(b64)"]]
-                ]
-            ]]]
+            let parts: [[String: Any]] = [["type": "text", "text": instruction]] + encoded.map {
+                ["type": "image_url", "image_url": ["url": "data:\($0.mime);base64,\($0.b64)"]]
+            }
+            body = ["model": cfg.model, "messages": [["role": "user", "content": parts]]]
         case .anthropic:
             url = try makeURL("\(cfg.baseURL)/v1/messages")
             headers["x-api-key"] = cfg.key
             headers["anthropic-version"] = "2023-06-01"
-            body = ["model": cfg.model, "max_tokens": 300, "messages": [[
-                "role": "user",
-                "content": [
-                    ["type": "image", "source": ["type": "base64", "media_type": mime, "data": b64]],
-                    ["type": "text", "text": instruction]
-                ]
-            ]]]
+            let parts: [[String: Any]] = encoded.map {
+                ["type": "image", "source": ["type": "base64", "media_type": $0.mime, "data": $0.b64]]
+            } + [["type": "text", "text": instruction]]
+            body = ["model": cfg.model, "max_tokens": maxTokens,
+                    "messages": [["role": "user", "content": parts]]]
         case .gemini:
             url = try makeURL("\(cfg.baseURL)/models/\(cfg.model):generateContent?key=\(cfg.key)")
-            body = ["contents": [[
-                "parts": [
-                    ["text": instruction],
-                    ["inline_data": ["mime_type": mime, "data": b64]]
-                ]
-            ]]]
+            let parts: [[String: Any]] = [["text": instruction]] + encoded.map {
+                ["inline_data": ["mime_type": $0.mime, "data": $0.b64]]
+            }
+            body = ["contents": [["parts": parts]]]
         case .ollama:
             url = try makeURL("\(cfg.baseURL)/api/chat")
             body = ["model": cfg.model, "stream": false, "messages": [[
-                "role": "user", "content": instruction, "images": [b64]
+                "role": "user", "content": instruction, "images": encoded.map(\.b64)
             ]]]
+        case .claudeCode:
+            throw AIError.badResponse // handled above
         }
 
-        let data = try await post(url, headers: headers, body: body, timeout: 60)
+        let data = try await post(url, headers: headers, body: body, timeout: timeout)
         guard let text = parseChatText(data, kind: cfg.provider.kind), !text.isEmpty else {
             throw AIError.badResponse
         }
@@ -323,6 +335,8 @@ enum AIClient {
             return parts?.compactMap { $0["text"] as? String }.joined()
         case .ollama:
             return (root["message"] as? [String: Any])?["content"] as? String
+        case .claudeCode:
+            return nil
         }
     }
 

@@ -18,8 +18,9 @@ enum ProviderKind {
     case anthropic          // x-api-key + anthropic-version, GET /v1/models
     case gemini             // ?key=…, GET /v1beta/models
     case ollama             // local, no key, GET /api/tags
+    case claudeCode         // the user's installed `claude` CLI (their Pro/Max sign-in), no key
 
-    var needsKey: Bool { self != .ollama }
+    var needsKey: Bool { self != .ollama && self != .claudeCode }
 }
 
 struct AIProvider: Identifiable, Hashable {
@@ -52,6 +53,13 @@ extension AIProvider {
             defaultBaseURL: "https://openrouter.ai/api/v1", baseURLEditable: false,
             keyPrefixHint: "sk-or-", docsURL: "https://openrouter.ai/keys",
             suggestedModels: ["openai/gpt-5", "anthropic/claude-opus-4-8", "google/gemini-2.5-pro"]
+        ),
+        AIProvider(
+            id: "claudecode", displayName: "Claude Code (subscription)", kind: .claudeCode,
+            iconSystemName: "terminal",
+            defaultBaseURL: "", baseURLEditable: false,
+            keyPrefixHint: "", docsURL: "https://code.claude.com/docs",
+            suggestedModels: ClaudeCodeRunner.modelAliases
         ),
         AIProvider(
             id: "openai", displayName: "OpenAI", kind: .openAICompatible,

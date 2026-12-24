@@ -134,8 +134,7 @@ struct ExportGoalSheet: View {
                         .foregroundStyle(MagpieTheme.mutedInk)
                 }
             }
-            .toggleStyle(.switch)
-            .tint(MagpieTheme.accent)
+            .toggleStyle(.aqua)
 
             HStack(spacing: 12) {
                 Spacer()
