@@ -125,6 +125,7 @@ struct AssetDetailView: View {
             loadTask?.cancel()
             videoPlayer?.pause()
             videoPlayer = nil
+            ImageCache.shared.releaseFullImages()
         }
         .onChange(of: selectedAsset) { _, _ in
             videoPlayer?.pause()

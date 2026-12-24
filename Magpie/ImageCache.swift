@@ -52,8 +52,35 @@ final class ImageCache {
         // crowd out whatever the user is actually working in.
         let smallMachine = ProcessInfo.processInfo.physicalMemory <= 8 * 1024 * 1024 * 1024
         thumbnailCache.totalCostLimit = (smallMachine ? 96 : 192) * 1024 * 1024
-        fullImageCache.countLimit = 6
+        // The viewer only needs the open image and its two neighbours.
+        fullImageCache.countLimit = 3
         fullImageCache.totalCostLimit = (smallMachine ? 128 : 256) * 1024 * 1024
+
+        // Give memory back when macOS asks for it, or when Magpie is hidden.
+        // Each decoded image also has a twin in CoreAnimation for display, which
+        // only goes away once the cache lets go of the image.
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            self?.thumbnailCache.removeAllObjects()
+            self?.fullImageCache.removeAllObjects()
+        }
+        pressure.resume()
+        memoryPressureSource = pressure
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didHideNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.fullImageCache.removeAllObjects()
+        }
+    }
+
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+
+    /// Drops the decoded full-size images (memory only; thumbnails stay).
+    /// Called when the viewer closes, so an idle window doesn't hold several
+    /// full-resolution bitmaps it no longer shows.
+    func releaseFullImages() {
+        fullImageCache.removeAllObjects()
     }
 
     // MARK: - Keys
