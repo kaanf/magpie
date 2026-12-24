@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div class="pop">
+  <div class="ph">
+    <img src="icon-64.png" alt="">
+    <b>Save to Magpie</b>
+    <label class="pill" id="libPill"><span id="libName">Library</span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>
+      <select id="library" aria-label="Library"></select>
+    </label>
+  </div>
+
+  <div id="offline" class="offline" hidden>
+    <p><b>Magpie isn't running.</b><span>Open the app to save from Safari.</span></p>
+    <button id="launch" class="gel">Open Magpie</button>
+  </div>
+
+  <div id="main" hidden>
+    <div class="lb"><span id="count">On this page</span><a id="selectAll" href="#">Select all</a></div>
+    <div class="th" id="grid"></div>
+    <div class="empty" id="empty" hidden>No images on this page — you can still save the page itself.</div>
+
+    <div class="list">
+      <label class="li">
+        <div class="gl"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></div>
+        <div class="tx">Keep the page link<small id="host"></small></div>
+        <input type="checkbox" id="keepLink" class="tg">
+      </label>
+      <label class="li">
+        <div class="gl"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/></svg></div>
+        <div class="tx">Auto-tag<small>Name and tag each image with AI</small></div>
+        <input type="checkbox" id="autoTag" class="tg">
+      </label>
+    </div>
+
+    <div class="to">Save to
+      <label class="pill"><span id="colName">Unsorted</span>
+        <svg class="ic" viewBox="0 0 24 24"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>
+        <select id="collection" aria-label="Collection"></select>
+      </label>
+    </div>
+
+    <button class="gel" id="save" disabled>Save</button>
+  </div>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>

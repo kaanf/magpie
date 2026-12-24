@@ -30,7 +30,7 @@ discussions — and whenever someone is representing the project in public.
 ## Enforcement
 
 If you experience or witness unacceptable behavior, please report it by opening a
-[private security advisory](https://github.com/Manath-iq/Magpie/security/advisories/new)
+[private security advisory](https://github.com/kaanf/Magpie/security/advisories/new)
 or contacting the maintainer directly. All reports will be reviewed and handled
 discreetly. Maintainers may remove comments, commits, issues, or contributors that
 violate this Code of Conduct.

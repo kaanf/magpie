@@ -6,9 +6,49 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		0A5AFE082FD2212200408B48 /* MagpieSafariExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		0A5AFE112FD2212200408B48 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0737545A2FD2212200408B48 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0A5AFE102FD2212200408B48;
+			remoteInfo = MagpieSafariExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0A5AFE072FD2212200408B48 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				0A5AFE082FD2212200408B48 /* MagpieSafariExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MagpieSafariExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		073754622FD2212200408B48 /* Magpie.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Magpie.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0A5AFE032FD2212200408B48 /* Exceptions for "MagpieSafariExtension" folder in "MagpieSafariExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				MagpieSafariExtension.entitlements,
+			);
+			target = 0A5AFE102FD2212200408B48 /* MagpieSafariExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		073754642FD2212200408B48 /* Magpie */ = {
@@ -16,10 +56,25 @@
 			path = Magpie;
 			sourceTree = "<group>";
 		};
+		0A5AFE022FD2212200408B48 /* MagpieSafariExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0A5AFE032FD2212200408B48 /* Exceptions for "MagpieSafariExtension" folder in "MagpieSafariExtension" target */,
+			);
+			path = MagpieSafariExtension;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		0737545F2FD2212200408B48 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A5AFE052FD2212200408B48 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -33,6 +88,7 @@
 			isa = PBXGroup;
 			children = (
 				073754642FD2212200408B48 /* Magpie */,
+				0A5AFE022FD2212200408B48 /* MagpieSafariExtension */,
 				073754632FD2212200408B48 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +97,7 @@
 			isa = PBXGroup;
 			children = (
 				073754622FD2212200408B48 /* Magpie.app */,
+				0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -55,10 +112,12 @@
 				0737545E2FD2212200408B48 /* Sources */,
 				0737545F2FD2212200408B48 /* Frameworks */,
 				073754602FD2212200408B48 /* Resources */,
+				0A5AFE072FD2212200408B48 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				0A5AFE092FD2212200408B48 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				073754642FD2212200408B48 /* Magpie */,
@@ -69,6 +128,28 @@
 			productName = Magpie;
 			productReference = 073754622FD2212200408B48 /* Magpie.app */;
 			productType = "com.apple.product-type.application";
+		};
+		0A5AFE102FD2212200408B48 /* MagpieSafariExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A5AFE142FD2212200408B48 /* Build configuration list for PBXNativeTarget "MagpieSafariExtension" */;
+			buildPhases = (
+				0A5AFE042FD2212200408B48 /* Sources */,
+				0A5AFE052FD2212200408B48 /* Frameworks */,
+				0A5AFE062FD2212200408B48 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0A5AFE022FD2212200408B48 /* MagpieSafariExtension */,
+			);
+			name = MagpieSafariExtension;
+			packageProductDependencies = (
+			);
+			productName = MagpieSafariExtension;
+			productReference = 0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -81,6 +162,9 @@
 				LastUpgradeCheck = 2650;
 				TargetAttributes = {
 					073754612FD2212200408B48 = {
+						CreatedOnToolsVersion = 26.5;
+					};
+					0A5AFE102FD2212200408B48 = {
 						CreatedOnToolsVersion = 26.5;
 					};
 				};
@@ -100,12 +184,20 @@
 			projectRoot = "";
 			targets = (
 				073754612FD2212200408B48 /* Magpie */,
+				0A5AFE102FD2212200408B48 /* MagpieSafariExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		073754602FD2212200408B48 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A5AFE062FD2212200408B48 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -122,7 +214,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0A5AFE042FD2212200408B48 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0A5AFE092FD2212200408B48 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0A5AFE102FD2212200408B48 /* MagpieSafariExtension */;
+			targetProxy = 0A5AFE112FD2212200408B48 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0737546D2FD2212300408B48 /* Debug */ = {
@@ -261,7 +368,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.12;
+				MARKETING_VERSION = 0.1.13;
 				PRODUCT_BUNDLE_IDENTIFIER = com.manath.magpie;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -292,7 +399,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.12;
+				MARKETING_VERSION = 0.1.13;
 				PRODUCT_BUNDLE_IDENTIFIER = com.manath.magpie;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -301,6 +408,56 @@
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		0A5AFE122FD2212200408B48 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MagpieSafariExtension/MagpieSafariExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MagpieSafariExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Magpie;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.13;
+				PRODUCT_BUNDLE_IDENTIFIER = com.manath.magpie.SafariExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		0A5AFE132FD2212200408B48 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MagpieSafariExtension/MagpieSafariExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MagpieSafariExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Magpie;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.13;
+				PRODUCT_BUNDLE_IDENTIFIER = com.manath.magpie.SafariExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -322,6 +479,15 @@
 			buildConfigurations = (
 				073754702FD2212300408B48 /* Debug */,
 				073754712FD2212300408B48 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0A5AFE142FD2212200408B48 /* Build configuration list for PBXNativeTarget "MagpieSafariExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A5AFE122FD2212200408B48 /* Debug */,
+				0A5AFE132FD2212200408B48 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

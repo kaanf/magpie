@@ -411,6 +411,33 @@ enum GridDensity {
     static let options: [(String, Double)] = [("Compact", 5), ("Comfortable", 4), ("Large", 3)]
 }
 
+/// Turns the Safari extension's local bridge on/off and opens Safari's
+/// extension settings so the user can enable "Magpie" there.
+private struct SafariExtensionRow: View {
+    @AppStorage(BrowserExtensionBridge.enabledKey) private var enabled = true
+    private var bridge: BrowserExtensionBridge { .shared }
+
+    private var subtitle: String {
+        if !enabled { return "Off — Safari can't save to Magpie" }
+        if let error = bridge.lastError { return error }
+        return "Right-click any image in Safari → Save Image to Magpie"
+    }
+
+    var body: some View {
+        SettingsRow(icon: "safari", title: "Save from Safari", subtitle: subtitle) {
+            HStack(spacing: 10) {
+                GhostPillButton(title: "Enable in Safari…", height: 32) {
+                    BrowserExtensionBridge.openSafariExtensionSettings()
+                }
+                GlassToggle(isOn: Binding(get: { enabled }, set: { on in
+                    enabled = on
+                    BrowserExtensionBridge.shared.apply(enabled: on)
+                }))
+            }
+        }
+    }
+}
+
 struct GeneralSettingsView: View {
     let onLoadDemo: () -> Void
     let onClearCache: () -> Void
@@ -475,6 +502,13 @@ struct GeneralSettingsView: View {
                             withAnimation(MagpieTheme.uiMotion) { cacheCleared = true }
                         }
                     }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 9) {
+                SettingsSectionLabel("Safari Extension")
+                SettingsGroup {
+                    SafariExtensionRow()
                 }
             }
         }

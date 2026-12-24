@@ -48,20 +48,37 @@ final class MCPHTTPServer: @unchecked Sendable {
     }
 
     typealias Handler = @Sendable (HTTPRequest) async -> HTTPResponse
+    /// Decides whether a request may reach the handler.
+    typealias Authorizer = @Sendable (HTTPRequest) -> Bool
+    /// Answers a CORS preflight (OPTIONS); nil means "refuse".
+    typealias Preflight = @Sendable (HTTPRequest) -> HTTPResponse?
 
     // MARK: - State (touched only on `queue`)
 
     let port: UInt16
-    private let token: String
+    private let routePath: String
+    private let authorize: Authorizer
+    private let preflight: Preflight?
     private let queue = DispatchQueue(label: "com.manath.magpie.mcp.http")
     private var listener: NWListener?
     private var handler: Handler = { _ in .text("Not configured", status: 503) }
     private var onStatus: (@Sendable (Bool, String?) -> Void)?
     private(set) var isRunning = false
 
-    init(port: UInt16, token: String) {
+    /// The MCP endpoint: `/mcp`, guarded by `Authorization: Bearer <token>`.
+    convenience init(port: UInt16, token: String) {
+        let expected = "bearer \(token)".lowercased()
+        self.init(port: port, path: "/mcp", authorize: { request in
+            request.headers["authorization"]?.lowercased() == expected
+        })
+    }
+
+    /// A single-route loopback endpoint with its own access rule.
+    init(port: UInt16, path: String, authorize: @escaping Authorizer, preflight: Preflight? = nil) {
         self.port = port
-        self.token = token
+        self.routePath = path
+        self.authorize = authorize
+        self.preflight = preflight
     }
 
     // MARK: - Lifecycle
@@ -214,17 +231,21 @@ final class MCPHTTPServer: @unchecked Sendable {
 
     /// Routes a parsed request: auth-checks /mcp, then runs the handler.
     private func dispatch(_ request: HTTPRequest, on conn: NWConnection) {
-        // Only the MCP route exists.
-        let routePath = request.path.split(separator: "?").first.map(String.init) ?? request.path
-        guard routePath == "/mcp" else {
+        // Only the one configured route exists.
+        let requested = request.path.split(separator: "?").first.map(String.init) ?? request.path
+        guard requested == routePath else {
             send(.text("Not Found", status: 404), on: conn)
+            return
+        }
+        if request.method.uppercased() == "OPTIONS" {
+            send(preflight?(request) ?? .text("Forbidden", status: 403), on: conn)
             return
         }
         guard request.method.uppercased() == "POST" else {
             send(.text("Method Not Allowed", status: 405), on: conn)
             return
         }
-        guard authorized(request) else {
+        guard authorize(request) else {
             send(.text("Unauthorized", status: 401), on: conn)
             return
         }
@@ -234,12 +255,6 @@ final class MCPHTTPServer: @unchecked Sendable {
             let response = await handler(request)
             self.send(response, on: conn)
         }
-    }
-
-    private func authorized(_ request: HTTPRequest) -> Bool {
-        guard let auth = request.headers["authorization"] else { return false }
-        let expected = "bearer \(token)".lowercased()
-        return auth.lowercased() == expected
     }
 
     // MARK: - Response writing
@@ -262,6 +277,8 @@ final class MCPHTTPServer: @unchecked Sendable {
     private static func reason(_ status: Int) -> String {
         switch status {
         case 200: return "OK"
+        case 204: return "No Content"
+        case 403: return "Forbidden"
         case 400: return "Bad Request"
         case 401: return "Unauthorized"
         case 404: return "Not Found"

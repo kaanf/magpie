@@ -432,6 +432,9 @@ struct ContentView: View {
             // Bring up the local MCP server if the user has enabled it (Settings → MCP Server).
             MCPServerManager.shared.configure(container: modelContext.container)
             MCPServerManager.shared.startIfEnabled()
+            // Local bridge for the Safari extension (right-click → Save to Magpie).
+            BrowserExtensionBridge.shared.configure(container: modelContext.container)
+            BrowserExtensionBridge.shared.startIfEnabled()
         }
         .onChange(of: screenshotHotKeyEnabled) { _, _ in configureScreenshotHotKey() }
         .onChange(of: screenshotHotKeyCode) { _, _ in configureScreenshotHotKey() }

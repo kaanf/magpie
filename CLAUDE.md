@@ -223,6 +223,32 @@ API умеет лишь операции с библиотекой (не про�
 `curl -X POST http://127.0.0.1:4319/mcp -H "Authorization: Bearer <token>" -d
 '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` (порт/токен — в Settings → MCP).
 
+### Safari-расширение (сохранение из браузера)
+
+Отдельный таргет **`MagpieSafariExtension`** (папка `MagpieSafariExtension/` в корне,
+встраивается в `Magpie.app/Contents/PlugIns/`). Дизайн — Cape, кадры 09a/09b.
+- **Правый клик** по картинке → «Save Image to Magpie» с подменю коллекций
+  (Recent — последние 2, Unsorted, все коллекции, «New Collection…»); по странице —
+  «Save Page to Magpie», по ссылке — «Save Link to Magpie» (в последнюю коллекцию).
+- **Тост** внизу страницы (content script, closed shadow DOM): «Saved to X»,
+  «Tagging…» → «Tagged: …», кнопки Undo (в корзину) и Open in Magpie.
+- **Кнопка в тулбаре** (popup): картинки страницы сеткой с мультивыбором,
+  выбор библиотеки/коллекции, тумблеры Keep the page link / Auto-tag, «Save N images».
+- JS (`background.js`) сам качает байты картинки (с куками браузера) и шлёт base64;
+  иначе — URL, и приложение скачивает его с Referer.
+- **Связь**: JS → `POST http://127.0.0.1:4320/ext` (`BrowserExtensionBridge.swift`,
+  переиспользует `MCPHTTPServer` и `MCPLibraryService`). Защита: только loopback,
+  обязательный заголовок `X-Magpie-Extension: 1`, Origin веб-страниц отклоняется,
+  CORS-preflight отвечает только `safari-web-extension://`. Работает независимо от
+  MCP-тумблера; свой тумблер — Settings → General → Safari Extension
+  (`safariExtensionEnabled`, по умолчанию вкл.) + кнопка «Enable in Safari…».
+- Нативный код расширения (`SafariWebExtensionHandler.swift`) только запускает
+  Magpie, если он не открыт (`launchApp` через `sendNativeMessage`).
+- ⚠️ Safari грузит только **песочные** расширения: в release.yml расширение
+  подписывается отдельно со своими entitlements (не `--deep`). Ad-hoc подпись =
+  «неподписанное» для Safari → нужно Safari → Develop → **Allow Unsigned
+  Extensions** (сбрасывается при перезапуске Safari). С Developer ID — не нужно.
+
 ---
 
 ## 3. Roadmap (приоритеты MVP → дальше)
@@ -271,7 +297,8 @@ API умеет лишь операции с библиотекой (не про�
 - Версионирование промптов; история изменений
 - Шаринг паков между пользователями (экспорт/импорт .magpiepack)
 - Горячая клавиша глобального «быстрого сохранения» из любого приложения
-- Браузерное расширение для сохранения референсов в один клик
+- Браузерное расширение: Safari — **сделано**; Chrome/Firefox — тот же JS почти без
+  изменений (мост уже принимает `chrome-extension://` / `moz-extension://`)
 
 ---
 
@@ -354,14 +381,23 @@ Magpie/
 ├── MCPLibraryService.swift      — ядро: все операции над библиотекой (на ModelContext)
 ├── MCPHTTPServer.swift          — мини HTTP/1.1 на 127.0.0.1 (NWListener) + токен
 ├── MCPServer.swift              — JSON-RPC 2.0 / MCP: initialize, tools/list, tools/call
-└── MCPServerManager.swift       — синглтон жизненного цикла (токен/порт/старт/стоп)
+├── MCPServerManager.swift       — синглтон жизненного цикла (токен/порт/старт/стоп)
+└── BrowserExtensionBridge.swift — мост для Safari-расширения (127.0.0.1:4320/ext)
+
+MagpieSafariExtension/           — таргет Safari Web Extension (встраивается в app)
+├── manifest.json, background.js — меню правого клика, сохранение, связь с app
+├── content.js                   — тост на странице, список картинок, alt-текст
+├── popup.html/.css/.js          — окно кнопки в тулбаре (выбор картинок)
+└── SafariWebExtensionHandler.swift — нативная часть: запуск Magpie
 ```
 
 CI: `.github/workflows/build.yml` — сборка на каждый push (раннер `macos-26`).
 
 ## 6. Релизы (DMG)
 
-`.github/workflows/release.yml` собирает Release-сборку, пакует `.dmg` и публикует
+`.github/workflows/release.yml` собирает Release-сборку, пакует `.dmg` (оформленное
+окно установщика с облаками — `dmg/make-dmg.sh` + `dmg/background.tiff` 1x/2x,
+раскладка через Finder/AppleScript) и публикует
 GitHub Release **при пуше тега `v*`** (имя DMG и заголовок берутся из тега; текст
 релиза — из секции `## [X.Y.Z]` в `CHANGELOG.md`). Процесс выпуска новой версии:
 
@@ -370,10 +406,10 @@ GitHub Release **при пуше тега `v*`** (имя DMG и заголово
    они часто устаревшие (новые теги/релизы могли создать без тебя), и можно
    ошибочно выбрать уже занятый номер. (Реальный случай: локально максимум был
    `v0.1.3`, а на удалёнке уже жил выпущенный `v0.1.4` — следующая версия 0.1.5.)
-2. Подними `MARKETING_VERSION` в `Magpie.xcodeproj/project.pbxproj` (две строки,
-   Debug+Release) до новой версии.
+2. Подними `MARKETING_VERSION` в `Magpie.xcodeproj/project.pbxproj` (четыре строки:
+   Debug+Release у приложения и у `MagpieSafariExtension`) до новой версии.
 3. Добавь секцию `## [X.Y.Z] — YYYY-MM-DD` в начало `CHANGELOG.md` (под `[Unreleased]`).
 4. Закоммить, запушь `main`, затем `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. Проверь сборку: `curl -s https://api.github.com/repos/Manath-iq/Magpie/actions/runs?per_page=3`
+5. Проверь сборку: `curl -s https://api.github.com/repos/kaanf/Magpie/actions/runs?per_page=3`
    (поле `conclusion`) и релиз: `.../releases/latest` (ассет `.dmg`). `gh` НЕ установлен —
    используй GitHub API через curl (репозиторий публичный, токен не нужен для чтения).

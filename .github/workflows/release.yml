@@ -61,15 +61,15 @@ jobs:
           APP="build/Build/Products/Release/Magpie.app"
           test -d "$APP" || { echo "App not found at $APP"; exit 1; }
           # Ad-hoc sign so the app launches (after the Gatekeeper override).
-          codesign --force --deep --sign - "$APP"
-          STAGING="$(mktemp -d)"
-          cp -R "$APP" "$STAGING/"
-          ln -s /Applications "$STAGING/Applications"
+          # Inside-out, each with its own entitlements: Safari only loads the
+          # embedded extension if it is sandboxed, which --deep would drop.
+          EXT="$APP/Contents/PlugIns/MagpieSafariExtension.appex"
+          test -d "$EXT" || { echo "Safari extension not embedded at $EXT"; exit 1; }
+          codesign --force --sign - --entitlements MagpieSafariExtension/MagpieSafariExtension.entitlements "$EXT"
+          codesign --force --sign - --entitlements Magpie/Magpie.entitlements "$APP"
+          # Styled installer window (cloud background, drag Magpie → Applications).
           mkdir -p dist
-          hdiutil create -volname "Magpie" \
-            -srcfolder "$STAGING" \
-            -ov -format UDZO \
-            "dist/Magpie-${{ steps.ver.outputs.tag }}.dmg"
+          dmg/make-dmg.sh "$APP" "dist/Magpie-${{ steps.ver.outputs.tag }}.dmg"
           ls -lh dist
 
       - name: Publish GitHub Release
@@ -110,8 +110,12 @@ jobs:
           3. First launch: the app isn't notarized by Apple, so macOS shows a
              warning. Right-click **Magpie → Open → Open**, or go to
              **System Settings → Privacy & Security → Open Anyway**.
+          4. Safari extension: open **Safari → Settings → Extensions** and tick
+             **Magpie**. Builds that aren't Apple-signed also need **Develop →
+             Allow Unsigned Extensions** (turn on the Develop menu under
+             Settings → Advanced).
 
-          _Apple Silicon (arm64) · macOS 14+ · see the full [CHANGELOG](https://github.com/Manath-iq/Magpie/blob/main/CHANGELOG.md)._
+          _Apple Silicon (arm64) · macOS 14+ · see the full [CHANGELOG](https://github.com/kaanf/Magpie/blob/main/CHANGELOG.md)._
           EOF
 
           gh release create "$TAG" dist/*.dmg \
@@ -120,7 +124,7 @@ jobs:
             --target "${{ github.sha }}"
 
       - name: Bump Homebrew cask
-        # Pushes the new version + sha256 to the Manath-iq/homebrew-magpie tap
+        # Pushes the new version + sha256 to the kaanf/homebrew-magpie tap
         # so `brew install/upgrade --cask magpie` always gets the latest release.
         # Auth is a deploy key scoped to ONLY the homebrew-magpie repo (write),
         # stored as the repo secret HOMEBREW_TAP_DEPLOY_KEY — not a broad PAT, so a
@@ -145,7 +149,7 @@ jobs:
           chmod 600 "$KEY_FILE"
           export GIT_SSH_COMMAND="ssh -i $KEY_FILE -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 
-          git clone --depth 1 git@github.com:Manath-iq/homebrew-magpie.git tap
+          git clone --depth 1 git@github.com:kaanf/homebrew-magpie.git tap
           CASK="tap/Casks/magpie.rb"
 
           # macOS runner uses BSD sed (the `-i ''` form).

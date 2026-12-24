@@ -226,7 +226,8 @@ final class MCPLibraryService {
     // MARK: - Add assets
 
     func addImage(_ source: MCPImageSource, title: String?, collection: String?,
-                  prompt: String, tags: [String], libraryID requested: UUID?) async throws -> MCPAssetDTO {
+                  prompt: String, tags: [String], libraryID requested: UUID?,
+                  sourceURL: String = "", referer: String? = nil) async throws -> MCPAssetDTO {
         let libraryID = resolveLibraryID(requested)
 
         let relativePath: String
@@ -234,7 +235,7 @@ final class MCPLibraryService {
 
         switch source {
         case .remoteURL(let url):
-            let (data, ext) = try await download(url)
+            let (data, ext) = try await download(url, referer: referer)
             let base = title ?? url.deletingPathExtension().lastPathComponent
             resolvedTitle = base.isEmpty ? "Image" : base
             guard let saved = await FileManagerHelper.saveImageDataAsync(data, baseName: resolvedTitle, ext: ext) else {
@@ -269,6 +270,7 @@ final class MCPLibraryService {
         let asset = AssetItem(
             title: resolvedTitle,
             relativeFilePath: relativePath,
+            sourceURL: sourceURL,
             prompt: prompt,
             imageWidth: dims?.width ?? 0,
             imageHeight: dims?.height ?? 0,
@@ -547,13 +549,14 @@ final class MCPLibraryService {
 
     // MARK: - Networking helpers
 
-    private func download(_ url: URL) async throws -> (Data, String) {
+    private func download(_ url: URL, referer: String? = nil) async throws -> (Data, String) {
         guard url.scheme == "http" || url.scheme == "https" else {
             throw MCPServiceError.badInput("Image URL must be http(s): \(url.absoluteString)")
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        if let referer { request.setValue(referer, forHTTPHeaderField: "Referer") }
         guard let (data, response) = try? await URLSession.shared.data(for: request), !data.isEmpty else {
             throw MCPServiceError.downloadFailed(url.absoluteString)
         }

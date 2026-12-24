@@ -30,7 +30,7 @@ Yeni sohbette ilk iş bu dosyayı oku.
 5. ✅ **Board canvas**: üst satır kütüphane araç çubuğu hizasında (ortada başlık + "Edited … · N items", sağda Library + mavi "Export PNG"), ok aracı rayda frame'in altında, frame etiketi çerçevenin üstünde gri. Ray vurgu rengi mavi kaldı (tasarımdaki teal değil). DEBUG: `-debugOpenMenu board`.
 6. ✅ **Settings** (Cape 07, 07a–d, 23 Ara güncellemesi): her zaman koyu cam modal 900×600 r28, hap şeklinde sekmeler, altta ikon + sürüm. MCP Server ayrı sekme değil, CLI Agents'ın üstünde kart. Yeni gerçek ayarlar: tema System/Light/Dark (`themeMode`), grid yoğunluğu (`gridColumns`, artık kalıcı), açılışta başlat (SMAppService), kütüphane depolama dökümü + Show in Finder, AI özellik anahtarları (`ai.feature.*`; Inspector/ExportGoalSheet okur). Tasarımda olup eklenmeyenler (kullanıcı kararı): menü çubuğu ikonu, "Open saves in", otomatik güncelleme/beta, "Add existing folder", ajanlara tek tıkla Connect. DEBUG: `-debugOpenMenu settings -debugSettingsTab general|libraries|providers|cli|about`.
 
-Açık küçük işler: Cape ikon sayfasının başlığı hâlâ "Manather · app icon". `.github` iş akışları ve `CLAUDE.md` henüz var olmayan `Manath-iq/Magpie` reposunu gösteriyor.
+Açık küçük işler: Cape ikon sayfasının başlığı hâlâ "Manather · app icon". `.github` iş akışları ve `CLAUDE.md` henüz var olmayan `kaanf/Magpie` reposunu gösteriyor.
 
 ## Derleme ve doğrulama
 Performansı **Release** derlemesiyle değerlendir (`-configuration Release`); kurulu `/Applications/manather.app` da Release. Debug derlemesi SwiftUI kaydırma/hover'da belirgin kasar.
