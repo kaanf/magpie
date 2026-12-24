@@ -10,6 +10,9 @@ import SwiftData
 
 @main
 struct MagpieApp: App {
+    /// Window size on first launch — matches Manather.
+    static let defaultWindowSize = CGSize(width: 1100, height: 700)
+
     // Shared with ContentView via the same AppStorage key.
     @AppStorage("uiZoom") private var uiZoom: Double = 1.0
 
@@ -82,7 +85,7 @@ struct MagpieApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .modelContainer(sharedModelContainer)
-        .defaultSize(width: 1100, height: 700)
+        .defaultSize(Self.defaultWindowSize)
         .commands {
             SidebarCommands()
             ToolbarCommands()
