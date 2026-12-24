@@ -33,17 +33,17 @@ struct BoardLibraryPanel: View {
             header
             searchField
             countRow
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(MagpieTheme.fg(0.08))
             grid
             footer
         }
         .frame(width: 280)
         .background(
             MagpieTheme.viewerPanel
-                .overlay(Color.black.opacity(0.10))
+                .overlay(MagpieTheme.adaptive(light: Color.clear, dark: Color.black.opacity(0.10)))
         )
         .overlay(alignment: .leading) {
-            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
+            Rectangle().fill(MagpieTheme.fg(0.08)).frame(width: 1)
         }
     }
 
@@ -53,14 +53,14 @@ struct BoardLibraryPanel: View {
         HStack {
             Text("Library")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(MagpieTheme.fg(1))
             Spacer()
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(MagpieTheme.fg(0.6))
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .background(Circle().fill(MagpieTheme.fg(0.08)))
             }
             .buttonStyle(.microAnimated)
         }
@@ -73,11 +73,11 @@ struct BoardLibraryPanel: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(MagpieTheme.fg(0.4))
             TextField("Search images…", text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
-                .foregroundStyle(.white)
+                .foregroundStyle(MagpieTheme.fg(1))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -97,7 +97,7 @@ struct BoardLibraryPanel: View {
         HStack {
             Text("\(filtered.count) image\(filtered.count == 1 ? "" : "s")")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(MagpieTheme.fg(0.45))
             Spacer()
             if !selectedIDs.isEmpty {
                 Text("\(selectedIDs.count) selected")
@@ -114,7 +114,7 @@ struct BoardLibraryPanel: View {
             if filtered.isEmpty {
                 Text("No images in the library yet")
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(MagpieTheme.fg(0.35))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 40)
             } else {
@@ -135,12 +135,12 @@ struct BoardLibraryPanel: View {
             .aspectRatio(1, contentMode: .fit)   // square cell sized to the column
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
+                    .fill(MagpieTheme.fg(0.05))
             )
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? MagpieTheme.accent : Color.white.opacity(0.08),
+                    .stroke(isSelected ? MagpieTheme.accent : MagpieTheme.fg(0.08),
                             lineWidth: isSelected ? 2 : 1)
             )
             .overlay(alignment: .topTrailing) {

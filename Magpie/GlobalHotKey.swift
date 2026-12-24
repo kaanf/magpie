@@ -167,7 +167,8 @@ struct HotKeyRecorderView: View {
     @AppStorage("screenshotHotKeyCode") private var keyCode = 26
     @AppStorage("screenshotHotKeyModifiers") private var modifiers = 768
     @AppStorage("screenshotHotKeyDisplay") private var display = "⌘⇧7"
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
 
     @State private var isRecording = false
     @State private var monitor: Any?

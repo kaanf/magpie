@@ -16,7 +16,8 @@ import SwiftUI
 /// add sheet. Width hugs to `width`; height hugs its content. Use `.sheetCard()`.
 private struct SheetCard: ViewModifier {
     let width: CGFloat
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
 
     func body(content: Content) -> some View {
         content
@@ -30,7 +31,7 @@ private struct SheetCard: ViewModifier {
                             .stroke(MagpieTheme.hairline, lineWidth: 1)
                     )
             )
-            .preferredColorScheme(isDarkMode ? .dark : .light)
+            .magpieColorScheme()
     }
 }
 
@@ -83,7 +84,8 @@ struct SheetFieldLabel: View {
 
 /// Adaptive rounded fill + hairline used behind text fields and editors.
 struct SheetFieldBackground: View {
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
     var cornerRadius: CGFloat = 7
 
     var body: some View {
@@ -119,7 +121,8 @@ struct SheetFooter: View {
     let onCancel: () -> Void
     let onPrimary: () -> Void
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
 
     private var neutralFill: Color {
         isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.06)

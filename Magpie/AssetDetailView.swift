@@ -13,8 +13,8 @@ import AVKit
 
 private enum ViewerColors {
     static let background = MagpieTheme.viewerBackground
-    static let navArrow = Color.white.opacity(0.7)
-    static let tertiaryText = Color.white.opacity(0.4)
+    static let navArrow = MagpieTheme.fg(0.7)
+    static let tertiaryText = MagpieTheme.fg(0.4)
 }
 
 struct AssetDetailView: View {
@@ -22,7 +22,11 @@ struct AssetDetailView: View {
     let assets: [AssetItem]
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    private var isDarkMode: Bool { colorScheme == .dark }
+
+    /// The ←/→ key shown as pressed right now (keyboard or click).
+    @State private var pressedKey: String?
+    @State private var pressToken = UUID()
 
     @State private var zoomScale: Double = 1.0
     @State private var keyMonitor: Any?
@@ -80,7 +84,7 @@ struct AssetDetailView: View {
         .ignoresSafeArea()
         .background(
             ZStack {
-                Color.black
+                MagpieTheme.adaptive(light: MagpieTheme.viewerBackground, dark: Color.black)
                 
                 if let nsImage = blurImage ?? loadedImage {
                     Image(nsImage: nsImage)
@@ -96,8 +100,8 @@ struct AssetDetailView: View {
                     // Fallback ambient gradient if no image is available (e.g. code snippets)
                     LinearGradient(
                         colors: [
-                            Color(red: 0.05, green: 0.08, blue: 0.12),
-                            Color(red: 0.02, green: 0.03, blue: 0.05)
+                            MagpieTheme.adaptive(light: Color(white: 0.97), dark: Color(red: 0.05, green: 0.08, blue: 0.12)),
+                            MagpieTheme.adaptive(light: Color(red: 0.95, green: 0.95, blue: 0.94), dark: Color(red: 0.02, green: 0.03, blue: 0.05))
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -107,9 +111,9 @@ struct AssetDetailView: View {
                 // Vignette gradient for readability
                 LinearGradient(
                     colors: [
-                        Color.black.opacity(0.65),
-                        Color.black.opacity(0.15),
-                        Color.black.opacity(0.70)
+                        MagpieTheme.adaptive(light: Color.white.opacity(0.65), dark: Color.black.opacity(0.65)),
+                        MagpieTheme.adaptive(light: Color.white.opacity(0.15), dark: Color.black.opacity(0.15)),
+                        MagpieTheme.adaptive(light: Color.white.opacity(0.70), dark: Color.black.opacity(0.70))
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -148,8 +152,12 @@ struct AssetDetailView: View {
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             guard mods.isEmpty else { return event }
             switch event.keyCode {
-            case 123: navigatePrevious(); return nil   // ←
-            case 124: navigateNext(); return nil       // →
+            case 123:                                   // ←
+                if canGoBack { flashKey("←") }
+                navigatePrevious(); return nil
+            case 124:                                   // →
+                if canGoForward { flashKey("→") }
+                navigateNext(); return nil
             case 53: selectedAsset = nil; return nil   // Esc
             default: return event
             }
@@ -170,7 +178,7 @@ struct AssetDetailView: View {
                 if isLoading && selectedAsset?.assetType != .webLink && selectedAsset?.assetType != .codeSnippet {
                     ProgressView()
                         .controlSize(.large)
-                        .tint(.white)
+                        .tint(MagpieTheme.fg(1.0))
                 } else if let asset = selectedAsset {
                     let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
 
@@ -215,9 +223,9 @@ struct AssetDetailView: View {
                                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                                                    .strokeBorder(MagpieTheme.fg(0.08), lineWidth: 0.5)
                                             )
-                                            .shadow(color: .black.opacity(0.6), radius: 45, y: 30)
+                                            .elevation(.high)
                                             .id(asset.id)
                                             .scaleEffect(zoomScale)
                                             .offset(offset)
@@ -301,7 +309,7 @@ struct AssetDetailView: View {
                             if let videoPlayer {
                                 VideoPlayer(player: videoPlayer)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .shadow(color: .black.opacity(0.6), radius: 45, y: 30)
+                                    .elevation(.high)
                                     .id(asset.id)
                             }
 
@@ -313,9 +321,9 @@ struct AssetDetailView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                                            .strokeBorder(MagpieTheme.fg(0.08), lineWidth: 0.5)
                                     )
-                                    .shadow(color: .black.opacity(0.6), radius: 45, y: 30)
+                                    .elevation(.high)
                             }
 
                         case .codeSnippet, .mcpServer, .skill:
@@ -377,7 +385,7 @@ struct AssetDetailView: View {
 
                 Text(headerLabel)
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(MagpieTheme.fg(0.5))
                     .lineLimit(1)
 
                 Spacer()
@@ -389,37 +397,37 @@ struct AssetDetailView: View {
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(MagpieTheme.fg(1.0))
                 }
                 .buttonStyle(.microAnimated)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.white.opacity(0.1))
+                        .fill(MagpieTheme.fg(0.1))
                 )
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Color.white.opacity(0.04))
+            .background(MagpieTheme.fg(0.04))
 
             Divider()
-                .background(Color.white.opacity(0.08))
+                .background(MagpieTheme.fg(0.08))
 
             ScrollView {
                 Text(body)
                     .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(MagpieTheme.fg(0.9))
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
         }
-        .background(Color(red: 0.09, green: 0.10, blue: 0.11))
+        .background(MagpieTheme.adaptive(light: Color(white: 0.985), dark: Color(red: 0.09, green: 0.10, blue: 0.11)))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                .stroke(MagpieTheme.fg(0.08), lineWidth: 1)
         )
     }
 
@@ -435,18 +443,18 @@ struct AssetDetailView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(white: 0.87))
+                        .foregroundStyle(MagpieTheme.gray(0.87))
                         .frame(width: 30, height: 30)
                         .background(
                             Circle()
-                                .fill(Color.white.opacity(0.10))
+                                .fill(MagpieTheme.fg(0.10))
                         )
                 }
                 .buttonStyle(.microAnimated)
 
                 Text("\(currentIndex + 1) / \(assets.count)")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(white: 0.6))
+                    .foregroundStyle(MagpieTheme.gray(0.6))
                     .monospacedDigit()
             }
 
@@ -457,7 +465,7 @@ struct AssetDetailView: View {
                 HStack(spacing: 8) {
                     Text("\(Int(zoomScale * 100))%")
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(Color(white: 0.6))
+                        .foregroundStyle(MagpieTheme.gray(0.6))
                         .monospacedDigit()
                         .frame(width: 40, alignment: .trailing)
 
@@ -474,7 +482,7 @@ struct AssetDetailView: View {
                     ), in: 0.25...4.0)
                     .frame(width: 96)
                     .controlSize(.mini)
-                    .tint(.white.opacity(0.4))
+                    .tint(MagpieTheme.fg(0.4))
                 }
             } else {
                 Spacer()
@@ -492,7 +500,7 @@ struct AssetDetailView: View {
                     ShareLink(item: fileURL) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 14))
-                            .foregroundStyle(Color(white: 0.73))
+                            .foregroundStyle(MagpieTheme.gray(0.73))
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
@@ -537,7 +545,7 @@ struct AssetDetailView: View {
             } label: {
                 Image(systemName: "sidebar.right")
                     .font(.system(size: 15))
-                    .foregroundStyle(showInspector ? Color(red: 122/255, green: 167/255, blue: 255/255) : Color(white: 0.73))
+                    .foregroundStyle(showInspector ? Color(red: 122/255, green: 167/255, blue: 255/255) : MagpieTheme.gray(0.73))
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
@@ -553,11 +561,11 @@ struct AssetDetailView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color(white: 0.87))
+                    .foregroundStyle(MagpieTheme.gray(0.87))
                     .frame(width: 30, height: 30)
                     .background(
                         Circle()
-                            .fill(Color.white.opacity(0.10))
+                            .fill(MagpieTheme.fg(0.10))
                     )
             }
             .buttonStyle(.microAnimated)
@@ -567,9 +575,9 @@ struct AssetDetailView: View {
         .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
         .padding(.bottom, 14)
         .background(
-            // Scrim keeps white toolbar icons readable over light images
+            // Scrim keeps toolbar icons readable over the ambient backdrop
             LinearGradient(
-                colors: [Color.black.opacity(0.45), Color.black.opacity(0.0)],
+                colors: [MagpieTheme.adaptive(light: Color.white.opacity(0.45), dark: Color.black.opacity(0.45)), MagpieTheme.adaptive(light: Color.white.opacity(0.0), dark: Color.black.opacity(0.0))],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -597,34 +605,67 @@ struct AssetDetailView: View {
 
     private func sideNavButton(icon: String, key: String, enabled: Bool, help: String,
                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let pressed = pressedKey == key
+        return Button {
+            flashKey(key)
+            action()
+        } label: {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(enabled ? Color(white: 0.91) : Color(white: 0.42))
+                .foregroundStyle(enabled ? MagpieTheme.gray(0.91) : MagpieTheme.gray(0.42))
                 .frame(width: 48, height: 48)
                 .background(
                     Circle()
                         .fill(.ultraThinMaterial)
-                        .overlay(Circle().fill(Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.62)))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(enabled ? 0.14 : 0.08), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
+                        .overlay(Circle().fill(MagpieTheme.adaptive(light: Color.white.opacity(0.62), dark: Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.62))))
+                        .overlay(Circle().strokeBorder(MagpieTheme.fg(enabled ? 0.14 : 0.08), lineWidth: 0.5))
+                        .elevation(pressed ? .low : .mid)
                 )
                 .contentShape(Circle())
+                // Keyboard presses get the same "pushed in" feel as a click.
+                .scaleEffect(pressed ? 0.9 : 1)
         }
         .buttonStyle(.microAnimated)
         .disabled(!enabled)
         .help(help)
         // Key hint under the button; overlaid so the button stays centred.
         .overlay(alignment: .bottom) {
-            Text(key)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Color(white: 0.43))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.06)))
+            keycap(key, enabled: enabled, pressed: pressed)
                 .fixedSize()
-                .offset(y: 30)
+                .offset(y: 32)
                 .allowsHitTesting(false)
+        }
+    }
+
+    /// A small keyboard key showing the shortcut. Lights up in the accent
+    /// color and sinks a point while the key is pressed.
+    private func keycap(_ key: String, enabled: Bool, pressed: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return Text(key)
+            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .foregroundStyle(pressed ? MagpieTheme.onAccent : MagpieTheme.fg(0.75))
+            .frame(minWidth: 26, minHeight: 22)
+            .background(
+                shape.fill(pressed
+                    ? MagpieTheme.accent
+                    : MagpieTheme.adaptive(light: .white, dark: Color(white: 0.22)))
+            )
+            .overlay(shape.strokeBorder(pressed ? Color.clear : MagpieTheme.fg(0.14), lineWidth: 0.5))
+            .elevation(pressed ? nil : .low)
+            .scaleEffect(pressed ? 0.92 : 1)
+            .offset(y: pressed ? 1 : 0)
+            .opacity(enabled ? 1 : 0.45)
+    }
+
+    /// Briefly shows `key` as pressed (keyboard or click).
+    private func flashKey(_ key: String) {
+        withAnimation(MagpieTheme.microMotion) { pressedKey = key }
+        let token = UUID()
+        pressToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            // A newer press keeps the key down; only the last one releases it.
+            guard pressToken == token else { return }
+            withAnimation(MagpieTheme.microMotion) { pressedKey = nil }
         }
     }
 
@@ -632,7 +673,7 @@ struct AssetDetailView: View {
 
     private var dividerLine: some View {
         RoundedRectangle(cornerRadius: 0.5)
-            .fill(Color.white.opacity(0.12))
+            .fill(MagpieTheme.fg(0.12))
             .frame(width: 1, height: 16)
     }
 
@@ -644,7 +685,7 @@ struct AssetDetailView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 14))
-                .foregroundStyle(Color(white: 0.73))
+                .foregroundStyle(MagpieTheme.gray(0.73))
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }

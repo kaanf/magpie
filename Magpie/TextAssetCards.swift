@@ -13,10 +13,17 @@ import SwiftUI
 // MARK: - Shared pieces
 
 enum TextCardStyle {
-    /// Dark code / command well (#16171A).
-    static let codeWell = Color(red: 22/255, green: 23/255, blue: 26/255)
-    static let codeText = Color(red: 214/255, green: 214/255, blue: 214/255)
-    static let commandText = Color(white: 170/255)
+    /// Code / command well: dark (#16171A) in the dark theme, a light gray
+    /// well in the light theme.
+    static let codeWell = MagpieTheme.adaptive(
+        light: Color(red: 0.96, green: 0.96, blue: 0.965),
+        dark: Color(red: 22/255, green: 23/255, blue: 26/255)
+    )
+    static let codeText = MagpieTheme.adaptive(
+        light: Color(white: 0.2),
+        dark: Color(red: 214/255, green: 214/255, blue: 214/255)
+    )
+    static let commandText = MagpieTheme.gray(170/255)
     static let codeFont = Font.system(size: 12.5, design: .monospaced)
     /// Extra leading on top of the font's own (~15 pt) → ≈1.6 line height.
     static let codeLineSpacing: CGFloat = 5
@@ -324,10 +331,23 @@ struct SnippetCardContent: View {
 /// numbers, common keywords and `name(` calls. Not meant to be exact.
 enum SnippetHighlighter {
     static let plain = TextCardStyle.codeText
-    static let comment = Color(white: 0.4)                               // #666
-    static let keyword = Color(red: 199/255, green: 146/255, blue: 234/255) // #c792ea
-    static let string = Color(red: 195/255, green: 232/255, blue: 141/255)  // #c3e88d
-    static let function = Color(red: 130/255, green: 170/255, blue: 255/255) // #82aaff
+    // Dark values: Material palette; light values: GitHub-light-like, readable on the light well.
+    static let comment = MagpieTheme.adaptive(
+        light: Color(white: 0.5),
+        dark: Color(white: 0.4)                                // #666
+    )
+    static let keyword = MagpieTheme.adaptive(
+        light: Color(red: 130/255, green: 80/255, blue: 223/255),  // #8250df
+        dark: Color(red: 199/255, green: 146/255, blue: 234/255)   // #c792ea
+    )
+    static let string = MagpieTheme.adaptive(
+        light: Color(red: 17/255, green: 99/255, blue: 41/255),    // #116329
+        dark: Color(red: 195/255, green: 232/255, blue: 141/255)   // #c3e88d
+    )
+    static let function = MagpieTheme.adaptive(
+        light: Color(red: 5/255, green: 80/255, blue: 174/255),    // #0550ae
+        dark: Color(red: 130/255, green: 170/255, blue: 255/255)   // #82aaff
+    )
 
     static let keywords: Set<String> = [
         "const", "let", "var", "function", "return", "if", "else", "for", "while", "in", "of",

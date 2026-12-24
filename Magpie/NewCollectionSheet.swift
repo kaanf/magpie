@@ -17,7 +17,8 @@ struct NewCollectionSheet: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
 
     @State private var name = ""
     @FocusState private var isFocused: Bool
@@ -100,7 +101,7 @@ struct NewCollectionSheet: View {
                         .stroke(MagpieTheme.hairline, lineWidth: 1)
                 )
         )
-        .preferredColorScheme(isDarkMode ? .dark : .light)
+        .magpieColorScheme()
         .onAppear { isFocused = true }
     }
 

@@ -39,9 +39,19 @@ enum BoardPalette {
 
     static let defaultNoteFill = "#FCEFA8"
     static let defaultNoteText = "#1A1A1A"
-    static let defaultText = "#FFFFFF"
     static let defaultShapeFill = "#C9C7F5"
-    static let defaultStroke = "#FFFFFF"
+
+    /// Color of text items and lines/arrows. Their default is not stored: an
+    /// item with no color (`nil`) follows the theme — white on the dark canvas,
+    /// near-black on the light one — so it stays visible after a theme switch.
+    /// "#FFFFFF" was the stored default before the canvas followed the theme,
+    /// so it is read as "follow the theme" too.
+    static func ink(_ stored: String?) -> Color {
+        guard let stored, stored.uppercased() != "#FFFFFF" else { return autoInk }
+        return Color(boardHex: stored)
+    }
+
+    private static let autoInk = MagpieTheme.adaptive(light: Color(boardHex: "#1A1A1A"), dark: .white)
 }
 
 extension Color {

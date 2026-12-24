@@ -26,7 +26,7 @@ struct BoardColorSwatches: View {
                         .frame(width: 26, height: 26)
                         .overlay(
                             Circle().stroke(
-                                selected == hex ? MagpieTheme.accent : Color.white.opacity(0.25),
+                                selected == hex ? MagpieTheme.accent : MagpieTheme.fg(0.25),
                                 lineWidth: selected == hex ? 2.5 : 1
                             )
                         )
@@ -43,7 +43,7 @@ struct BoardColorSwatches: View {
         }
         .padding(14)
         .frame(width: 180)
-        .background(Color(red: 0.14, green: 0.14, blue: 0.155))
+        .background(MagpieTheme.boardControl)
     }
 
     /// Pick a readable check-mark colour for a given swatch.

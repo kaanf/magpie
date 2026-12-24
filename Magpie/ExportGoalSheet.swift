@@ -23,7 +23,8 @@ struct ExportGoalSheet: View {
     let onExport: (String, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
     @AppStorage(AIFeatures.briefKey) private var briefAIEnabled = true
 
     @State private var goal = ""
@@ -176,7 +177,7 @@ struct ExportGoalSheet: View {
                         .stroke(MagpieTheme.hairline, lineWidth: 1)
                 )
         )
-        .preferredColorScheme(isDarkMode ? .dark : .light)
+        .magpieColorScheme()
         .onAppear { isFocused = true }
     }
 

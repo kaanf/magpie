@@ -111,13 +111,13 @@ struct BoardToolbar: View {
             .padding(6)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(red: 31/255, green: 31/255, blue: 34/255))
+                    .fill(MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(red: 31/255, green: 31/255, blue: 34/255)))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                            .strokeBorder(MagpieTheme.fg(0.06), lineWidth: 1)
                     )
             )
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+            .elevation(.mid)
 
             if vm.showShapeFlyout {
                 shapeFlyout
@@ -134,7 +134,7 @@ struct BoardToolbar: View {
             flyoutRow("Rectangle", "rectangle", "R", .rectangle)
             flyoutRow("Ellipse", "circle", "E", .ellipse)
             flyoutRow("Triangle", "triangle", "Y", .triangle)
-            Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.horizontal, 4).padding(.vertical, 2)
+            Rectangle().fill(MagpieTheme.fg(0.07)).frame(height: 1).padding(.horizontal, 4).padding(.vertical, 2)
             flyoutRow("Line", "line.diagonal", "L", .line)
             flyoutRow("Arrow", "line.diagonal.arrow", "A", .arrow)
             flyoutRow("Elbow arrow", "arrow.turn.right.down", "B", .elbowArrow)
@@ -143,13 +143,13 @@ struct BoardToolbar: View {
         .frame(width: 188)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(red: 0.14, green: 0.14, blue: 0.155))
+                .fill(MagpieTheme.boardControl)
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                        .stroke(MagpieTheme.fg(0.10), lineWidth: 1)
                 )
         )
-        .shadow(color: .black.opacity(0.40), radius: 22, x: 0, y: 12)
+        .elevation(.mid)
         .fixedSize()
     }
 
@@ -162,7 +162,7 @@ struct BoardToolbar: View {
 
     private var divider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.10))
+            .fill(MagpieTheme.fg(0.10))
             .frame(width: 24, height: 1)
             .padding(.vertical, 2)
     }
@@ -177,7 +177,7 @@ struct BoardToolbar: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isActive ? .white : .white.opacity(isEnabled ? 0.65 : 0.25))
+                .foregroundStyle(isActive ? MagpieTheme.onAccent : MagpieTheme.fg(isEnabled ? 0.65 : 0.25))
                 .frame(width: 36, height: 36)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -205,25 +205,34 @@ private struct ShapeFlyoutRow: View {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(MagpieTheme.fg(0.85))
                     .frame(width: 18, alignment: .center)
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MagpieTheme.fg(1))
                 Spacer(minLength: 8)
                 Text(key)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(MagpieTheme.fg(0.35))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isHovered ? Color.white.opacity(0.10) : Color.clear)
+                    .fill(isHovered ? MagpieTheme.fg(0.10) : Color.clear)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
     }
+}
+
+extension MagpieTheme {
+    /// Floating board control surface: zoom pill, shape flyout, selection and
+    /// text toolbars, colour popovers. Dark value is the original design.
+    static let boardControl = adaptive(
+        light: Color(white: 0.995),
+        dark: Color(red: 0.14, green: 0.14, blue: 0.155)
+    )
 }

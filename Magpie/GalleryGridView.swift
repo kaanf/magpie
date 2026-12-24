@@ -72,14 +72,19 @@ struct GalleryGridView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.displayScale) private var displayScale
     let assets: [AssetItem]
-    @Binding var selectedCategory: SidebarCategory
     @Binding var selectedAsset: AssetItem?
-    @Binding var searchText: String
-    @Binding var columnCount: Double
-    @Binding var isImporting: Bool
     let animationNamespace: Namespace.ID
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    // State only this screen uses lives here, not in ContentView: a change to it
+    // then re-renders the gallery alone instead of the whole window (which also
+    // re-filters every asset of every library).
+    @State private var selectedCategory: SidebarCategory = .all
+    @AppStorage(GridDensity.key) private var columnCount: Double = 4
+    @State private var isImporting = false
+
+    /// The rendered theme (source of truth: ThemeStore, applied at the root).
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
     @State private var selectedTab: MainTab = .library
     @State private var activeCollectionFilter: String? = nil
     @State private var activeColorFilter: BaseColor? = nil
@@ -128,8 +133,10 @@ struct GalleryGridView: View {
     /// Memoized filter/sort, masonry split and collection groups (see
     /// GalleryDerivedCache). Not observable: it never triggers an update.
     @State private var derived = GalleryDerivedCache()
-    /// `searchText`, applied ~150 ms after the user stops typing so the library
-    /// isn't re-filtered on every keystroke. Clearing applies immediately.
+    /// The search query the library is filtered by — the single source of truth
+    /// for "is a search active". The text being typed lives inside
+    /// `GallerySearchField`, which commits it here ~150 ms after typing pauses,
+    /// so a keystroke re-renders only the field, not the whole gallery.
     @State private var debouncedSearch = ""
 
     private var isTrashView: Bool {
@@ -151,12 +158,10 @@ struct GalleryGridView: View {
         libraries.first { $0.id == activeLibraryID }?.name ?? libraries.first?.name ?? "Library"
     }
 
-    /// Fingerprint of the asset fields the gallery depends on; memo key.
-    private var assetsSignature: Int { GalleryDerivedCache.signature(of: assets) }
-
-    /// Live assets grouped by collection, computed once per change of `assets`.
+    /// Live assets grouped by collection, plus the category counters; recomputed
+    /// only when membership / trash state / order / collections change.
     private var groups: GalleryDerivedCache.Groups {
-        derived.groups(assets, signature: assetsSignature)
+        derived.groups(assets)
     }
 
     // Names of collections that have live assets — passed into cards to avoid per-card @Query
@@ -192,8 +197,16 @@ struct GalleryGridView: View {
     }
 
     private var filteredAssets: [AssetItem] {
+        // Fingerprint only what this filter + sort actually reads (see
+        // GalleryDerivedCache.Fields for why that matters).
+        let isSearching = !debouncedSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var fields: GalleryDerivedCache.Fields = .base
+        if isSearching || sortOrder == .nameAZ || sortOrder == .nameZA { fields.insert(.title) }
+        if activeColorFilter != nil { fields.insert(.colors) }
+        if isSearching { fields.insert(.text) }
+
         let key = GalleryDerivedCache.FilterKey(
-            signature: assetsSignature,
+            signature: GalleryDerivedCache.signature(of: assets, fields: fields),
             category: selectedCategory,
             collectionFilter: activeCollectionFilter,
             colorFilter: activeColorFilter,
@@ -460,15 +473,9 @@ struct GalleryGridView: View {
         .onChange(of: activeLibraryIDString) { _, _ in
             resetLibraryViewState()
         }
-        // Debounce search: re-filter once typing pauses, clear instantly.
-        .task(id: searchText) {
-            if searchText.isEmpty {
-                debouncedSearch = ""
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            debouncedSearch = searchText
+        // Leaving a category closes the viewer (the asset may not be in the new list).
+        .onChange(of: selectedCategory) { _, _ in
+            selectedAsset = nil
         }
         .alert(renameTitle, isPresented: Binding(
             get: { renameTarget != nil },
@@ -593,44 +600,7 @@ struct GalleryGridView: View {
     // MARK: - Search (Manather's field, always open)
 
     private var searchControl: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-
-            TextField("Search...", text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .frame(width: 150)
-                .focused($isSearchFocused)
-                .onKeyPress(.escape) {
-                    searchText = ""
-                    isSearchFocused = false
-                    return .handled
-                }
-
-            // Keeps its width when hidden so the field doesn't jump.
-            Button {
-                searchText = ""
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .opacity(searchText.isEmpty ? 0 : 1)
-            .disabled(searchText.isEmpty)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(MagpieTheme.hairline, lineWidth: 1)
-                )
-        )
+        GallerySearchField(query: $debouncedSearch, isFocused: $isSearchFocused)
     }
 
     private func expandSearch() {
@@ -638,9 +608,6 @@ struct GalleryGridView: View {
     }
 
     // MARK: - Library switcher
-
-    /// Number of live (non-trash) saves in the active library.
-    private var liveCount: Int { assets.reduce(0) { $1.isTrash ? $0 : $0 + 1 } }
 
     /// The "My Library 48 ⇅" capsule. Opens a custom styled menu (see
     /// libraryMenuOverlay) instead of a native Menu, so it matches the app's
@@ -782,7 +749,7 @@ struct GalleryGridView: View {
                                 if isSelected {
                                     Capsule()
                                         .fill(isDarkMode ? Color.white.opacity(0.94) : Color(white: 0.07))
-                                        .shadow(color: .black.opacity(isDarkMode ? 0.25 : 0.18), radius: 4, y: 2)
+                                        .elevation(.low)
                                         .matchedGeometryEffect(id: "activeTabCapsule", in: animationNamespace)
                                 }
                             }
@@ -830,8 +797,7 @@ struct GalleryGridView: View {
             }
             toolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", tooltip: "Toggle Dark Mode") {
                 withAnimation(MagpieTheme.uiMotion) {
-                    isDarkMode.toggle()
-                    UserDefaults.standard.set(isDarkMode ? "dark" : "light", forKey: ThemeMode.key)
+                    ThemeStore.shared.toggle()
                 }
             }
             toolbarIconButton(icon: "gearshape", tooltip: "Settings") {
@@ -855,7 +821,6 @@ struct GalleryGridView: View {
 
             SettingsView(
                 onLoadDemo: { loadDemoAssets() },
-                onClearCache: { ImageCache.shared.clearAll(); WebCache.clear() },
                 onImportClaude: { ClaudeImporter.importAll(into: modelContext).summary },
                 onDismiss: { closeSettings() }
             )
@@ -973,17 +938,20 @@ struct GalleryGridView: View {
         withAnimation(MagpieTheme.menuMotion) { showAddMenu = false }
     }
 
-    private func count(for category: SidebarCategory) -> Int {
+    /// Category counters come from the memoized groups instead of three extra
+    /// passes over every asset on each render.
+    private func count(for category: SidebarCategory, in groups: GalleryDerivedCache.Groups) -> Int {
         switch category {
-        case .all: return liveCount
-        case .unsorted: return assets.reduce(0) { !$1.isTrash && $1.isUnassigned ? $0 + 1 : $0 }
-        case .trash: return assets.count - liveCount
+        case .all: return groups.live.count
+        case .unsorted: return groups.unassigned.count
+        case .trash: return groups.trashCount
         }
     }
 
     /// "All 48 · Unsorted 3 · Trash 2" segmented capsule.
     private var categoryTabs: some View {
-        HStack(spacing: 2) {
+        let groups = self.groups // fingerprint once, not once per tab
+        return HStack(spacing: 2) {
             ForEach(SidebarCategory.allCases) { category in
                 let isSelected = selectedCategory == category
                 Button {
@@ -997,7 +965,7 @@ struct GalleryGridView: View {
                             .foregroundStyle(isSelected
                                 ? Color.primary
                                 : (isDarkMode ? Color.white.opacity(0.5) : Color(red: 125/255, green: 125/255, blue: 130/255)))
-                        Text("\(count(for: category))")
+                        Text("\(count(for: category, in: groups))")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(isDarkMode ? Color.white.opacity(0.4) : Color(red: 165/255, green: 165/255, blue: 170/255))
                             .monospacedDigit()
@@ -1555,7 +1523,7 @@ struct GalleryGridView: View {
                 VStack(alignment: .leading, spacing: 16) {
                 // Collection stack cards (only on "All", no filters/search)
                 if showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
-                    && searchText.isEmpty {
+                    && debouncedSearch.isEmpty {
                     collectionStackRow
                 }
 
@@ -1579,6 +1547,7 @@ struct GalleryGridView: View {
                                         }
                                     }
                                 )
+                                .equatable() // skip cards whose inputs didn't change
                                 .transition(.asymmetric(
                                     insertion: .opacity.combined(with: .scale(scale: 0.94)),
                                     removal: .opacity.combined(with: .scale(scale: 0.96))
@@ -1632,7 +1601,7 @@ struct GalleryGridView: View {
     }
 
     /// One preview tile of a collection card: the asset's thumbnail, or its
-    /// code / type icon on a dark tile when it has no picture.
+    /// code / type icon on a code-well tile when it has no picture.
     @ViewBuilder
     private func stackTile(_ item: AssetItem, width: CGFloat, height: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -1642,23 +1611,26 @@ struct GalleryGridView: View {
             } else if let code = item.codeContent, !code.isEmpty {
                 Text(code)
                     .font(.system(size: 8, design: .monospaced))
-                    .foregroundStyle(Color(white: 0.55))
+                    .foregroundStyle(MagpieTheme.gray(0.55))
                     .lineLimit(5)
                     .padding(8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(Color(red: 22/255, green: 23/255, blue: 26/255))
+                    .background(TextCardStyle.codeWell)
             } else {
-                Color(red: 42/255, green: 43/255, blue: 48/255)
+                MagpieTheme.adaptive(
+                    light: Color(white: 0.93),
+                    dark: Color(red: 42/255, green: 43/255, blue: 48/255)
+                )
                     .overlay(
                         Image(systemName: item.assetType.iconName)
                             .font(.system(size: 20))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(MagpieTheme.fg(0.6))
                     )
             }
         }
         .frame(width: width, height: height)
         .clipShape(shape)
-        .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
+        .elevation(.low)
     }
 
     private func collectionStackCard(name: String, items: [AssetItem]) -> some View {
@@ -1725,12 +1697,12 @@ struct GalleryGridView: View {
         VStack(spacing: 18) {
             Spacer()
 
-            if !searchText.isEmpty {
+            if !debouncedSearch.isEmpty {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 36, weight: .light))
                     .foregroundStyle(MagpieTheme.mutedInk.opacity(0.42))
 
-                Text("No results for \"\(searchText)\"")
+                Text("No results for \"\(debouncedSearch)\"")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(MagpieTheme.ink.opacity(0.72))
 
@@ -1792,7 +1764,7 @@ struct GalleryGridView: View {
                 .padding(30)
                 .frame(width: 330)
                 .magpieGlass(cornerRadius: 18, material: .ultraThinMaterial, tint: Color.white.opacity(0.32))
-                .shadow(color: Color.black.opacity(0.08), radius: 24, y: 12)
+                .elevation(.mid)
             }
 
             Spacer()
@@ -2141,6 +2113,75 @@ struct GalleryGridView: View {
 }
 
 // MARK: - Color Filter Swatch
+
+/// The toolbar search field. Owns the text being typed, so a keystroke
+/// re-renders only this field; the gallery sees the committed `query`, applied
+/// ~150 ms after typing pauses (clearing applies immediately).
+struct GallerySearchField: View {
+    @Binding var query: String
+    var isFocused: FocusState<Bool>.Binding
+
+    @State private var text: String
+
+    init(query: Binding<String>, isFocused: FocusState<Bool>.Binding) {
+        _query = query
+        self.isFocused = isFocused
+        // Start from the committed query: when a narrow window hides the field
+        // and it comes back, it shows the search that is still applied.
+        _text = State(initialValue: query.wrappedValue)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+
+            TextField("Search...", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .frame(width: 150)
+                .focused(isFocused)
+                .onKeyPress(.escape) {
+                    text = ""
+                    isFocused.wrappedValue = false
+                    return .handled
+                }
+
+            // Keeps its width when hidden so the field doesn't jump.
+            Button {
+                text = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .opacity(text.isEmpty ? 0 : 1)
+            .disabled(text.isEmpty)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(MagpieTheme.hairline, lineWidth: 1)
+                )
+        )
+        // Debounce: commit once typing pauses, clear instantly.
+        .task(id: text) {
+            if text.isEmpty {
+                if !query.isEmpty { query = "" }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, query != text else { return }
+            query = text
+        }
+    }
+}
 
 struct ColorFilterSwatch: View {
     let base: BaseColor

@@ -149,29 +149,28 @@ struct MenuEntry: Identifiable {
 
 // MARK: - Shared menu palette + chrome
 
-/// Menu colours. Menus are always the dark panel from the design, in both the
-/// light and the dark app theme; the highlighted row is Magpie blue.
+/// Menu colours. Menus follow the app theme (dark values are the original
+/// dark panel from the design); the highlighted row is Magpie blue.
 struct MenuPalette {
-    var panel: Color { Color(red: 30/255, green: 30/255, blue: 33/255).opacity(0.96) }
-    var stroke: Color { Color.white.opacity(0.08) }
-    var shadow: Color { Color.black.opacity(0.35) }
-    var label: Color { Color(white: 238/255) }
-    var detail: Color { Color.white.opacity(0.45) }
+    var panel: Color { MagpieTheme.adaptive(light: Color(white: 0.985).opacity(0.96), dark: Color(red: 30/255, green: 30/255, blue: 33/255).opacity(0.96)) }
+    var stroke: Color { MagpieTheme.fg(0.08) }
+    var label: Color { MagpieTheme.gray(238/255) }
+    var detail: Color { MagpieTheme.fg(0.45) }
     var detailHighlighted: Color { Color(red: 219/255, green: 232/255, blue: 255/255) }
-    var divider: Color { Color.white.opacity(0.10) }
+    var divider: Color { MagpieTheme.fg(0.10) }
     var highlight: Color { MagpieTheme.accent }
-    var destructive: Color { Color(red: 1.0, green: 123/255, blue: 123/255) }
+    var destructive: Color { MagpieTheme.adaptive(light: Color(red: 210/255, green: 48/255, blue: 54/255), dark: Color(red: 1.0, green: 123/255, blue: 123/255)) }
     var destructiveHighlight: Color { Color(red: 229/255, green: 72/255, blue: 77/255) }
 }
 
 extension View {
-    /// Rounded panel background, hairline border and deep shadow of every menu.
+    /// Rounded panel background and hairline border of every menu (no shadow:
+    /// the border and the dimmed backdrop already lift it off the page).
     func menuPanelChrome(_ palette: MenuPalette = MenuPalette()) -> some View {
         self
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .environment(\.colorScheme, .dark)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(palette.panel)
@@ -181,7 +180,6 @@ extension View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(palette.stroke, lineWidth: 0.5)
             )
-            .shadow(color: palette.shadow, radius: 14, x: 0, y: 8)
     }
 }
 
@@ -378,7 +376,7 @@ private struct NewCollectionMenuField: View {
                 .frame(height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
+                        .fill(MagpieTheme.fg(0.08))
                 )
                 .onAppear { DispatchQueue.main.async { focused = true } }
         } else {

@@ -179,11 +179,12 @@ final class ImageCache {
 
     // MARK: - Invalidation
 
-    /// Drops everything: memory and the on-disk thumbnail cache.
-    func clearAll() {
+    /// Drops everything: memory and the on-disk thumbnail cache. Returns once
+    /// the files are gone, so callers can re-measure storage afterwards.
+    func clearAll() async {
         thumbnailCache.removeAllObjects()
         fullImageCache.removeAllObjects()
-        Task.detached(priority: .utility) { ThumbnailPipeline.removeAllFromDisk() }
+        await Task.detached(priority: .utility) { ThumbnailPipeline.removeAllFromDisk() }.value
     }
 
     /// Forgets one asset's images (memory + disk), e.g. after delete or replace.

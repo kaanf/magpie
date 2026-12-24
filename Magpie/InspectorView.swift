@@ -16,18 +16,18 @@ enum InspectorColors {
     static let cardBackground = MagpieTheme.viewerPanel
     static let fieldBackground = MagpieTheme.viewerField
     static let fieldBorder = MagpieTheme.viewerBorder
-    static let primaryText = Color.white
-    static let secondaryText = Color.white.opacity(0.82)
-    static let tertiaryText = Color.white.opacity(0.38)
+    static let primaryText = MagpieTheme.fg(1.0)
+    static let secondaryText = MagpieTheme.fg(0.82)
+    static let tertiaryText = MagpieTheme.fg(0.38)
     static let accentTeal = MagpieTheme.accent
-    static let divider = Color.white.opacity(0.06)
+    static let divider = MagpieTheme.fg(0.06)
     /// Section labels (#7D7D82).
     static let labelText = Color(red: 125/255, green: 125/255, blue: 130/255)
     /// Placeholder text in every inspector field (same grey as the labels).
     static let placeholder = labelText
     /// Pill / box fill and hairline.
-    static let pillFill = Color.white.opacity(0.07)
-    static let pillStroke = Color.white.opacity(0.08)
+    static let pillFill = MagpieTheme.fg(0.07)
+    static let pillStroke = MagpieTheme.fg(0.08)
 }
 
 /// Pale-blue glass capsule used for the inspector's primary action.
@@ -51,7 +51,7 @@ struct AccentGlassCapsule: View {
                         .padding(.bottom, 2)
                 }
             )
-            .shadow(color: .black.opacity(0.35), radius: 5, y: 4)
+            .elevation(.low)
     }
 }
 
@@ -85,21 +85,22 @@ struct InspectorView: View {
         .frame(minWidth: 300, idealWidth: 368, maxWidth: 368)
         .background(
             ZStack {
-                // The viewer is always dark, so force the dark material even in
-                // light mode (otherwise the blur comes out pale grey).
+                // Glass panel: the material follows the theme, tinted by a
+                // translucent wash (graphite in dark, white in light).
                 Rectangle()
                     .fill(.ultraThinMaterial)
-                    .environment(\.colorScheme, .dark)
-                Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.72)
+                MagpieTheme.adaptive(
+                    light: Color.white.opacity(0.72),
+                    dark: Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.72)
+                )
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                .strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5)
         )
-        .shadow(color: Color.black.opacity(0.45), radius: 20, x: 0, y: 12)
-    }
+            }
 
     // MARK: - Empty State
 
@@ -132,9 +133,9 @@ struct InspectorView: View {
 
                     Image(systemName: "info.circle")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Color(white: 0.73))
+                        .foregroundStyle(MagpieTheme.gray(0.73))
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(Color.white.opacity(0.08)))
+                        .background(Circle().fill(MagpieTheme.fg(0.08)))
                 }
 
                 // Preview with format badge
@@ -201,10 +202,10 @@ struct InspectorView: View {
                                 Text("Copy")
                                     .font(.system(size: 12, weight: .semibold))
                             }
-                            .foregroundStyle(Color(white: 0.8))
+                            .foregroundStyle(MagpieTheme.gray(0.8))
                             .padding(.horizontal, 10)
                             .frame(height: 26)
-                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                            .background(Capsule().fill(MagpieTheme.fg(0.08)))
                         }
                         .buttonStyle(.microAnimated)
                         .disabled(asset.prompt.isEmpty)
@@ -216,15 +217,15 @@ struct InspectorView: View {
                         } label: {
                             Group {
                                 if isDescribing {
-                                    ProgressView().controlSize(.mini).tint(.white)
+                                    ProgressView().controlSize(.mini).tint(MagpieTheme.fg(1.0))
                                 } else {
                                     Image(systemName: "arrow.clockwise")
                                         .font(.system(size: 11, weight: .semibold))
                                 }
                             }
-                            .foregroundStyle(Color(white: 0.8))
+                            .foregroundStyle(MagpieTheme.gray(0.8))
                             .frame(width: 26, height: 26)
-                            .background(Circle().fill(Color.white.opacity(0.08)))
+                            .background(Circle().fill(MagpieTheme.fg(0.08)))
                         }
                         .buttonStyle(.microAnimated)
                         .disabled(isDescribing || asset.relativeFilePath.isEmpty)
@@ -493,7 +494,7 @@ struct InspectorView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 196)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
+        .overlay(shape.strokeBorder(MagpieTheme.fg(0.1), lineWidth: 0.5))
     }
 
     // MARK: - Color Palette Section
@@ -734,7 +735,7 @@ struct InspectorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(red: 0.08, green: 0.10, blue: 0.12))
+                .fill(MagpieTheme.adaptive(light: Color(white: 0.97), dark: Color(red: 0.08, green: 0.10, blue: 0.12)))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(InspectorColors.fieldBorder)
@@ -774,7 +775,7 @@ struct ChipAssignSection: View {
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(Color.white.opacity(0.5))
+                                .foregroundStyle(MagpieTheme.fg(0.5))
                         }
                         .buttonStyle(.plain)
                     }
@@ -885,7 +886,7 @@ struct TagsSection: View {
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(Color.white.opacity(0.5))
+                                .foregroundStyle(MagpieTheme.fg(0.5))
                         }
                         .buttonStyle(.plain)
                     }
@@ -900,7 +901,7 @@ struct TagsSection: View {
                         TextField("", text: $newTagText)
                             .textFieldStyle(.plain)
                             .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(MagpieTheme.fg(1.0))
                             .inspectorPlaceholder("tag", when: newTagText.isEmpty, size: 12.5)
                             .frame(minWidth: 40, maxWidth: 90)
                             .focused($isAddingTag)
@@ -925,7 +926,7 @@ struct TagsSection: View {
                         if isTagging {
                             ProgressView()
                                 .controlSize(.mini)
-                                .tint(Color(red: 201/255, green: 182/255, blue: 255/255))
+                                .tint(MagpieTheme.adaptive(light: Color(red: 110/255, green: 80/255, blue: 210/255), dark: Color(red: 201/255, green: 182/255, blue: 255/255)))
                         } else {
                             Text("✦")
                                 .font(.system(size: 11))
@@ -1018,7 +1019,7 @@ enum InspectorChipStyle { case value, add, ai }
 
 extension View {
     /// Our own placeholder for plain text fields: the system one follows the
-    /// window's appearance and turns black in light mode on this dark panel.
+    /// window's appearance; ours uses the inspector's label grey in both themes.
     func inspectorPlaceholder(_ text: String, when isEmpty: Bool, size: CGFloat) -> some View {
         overlay(alignment: .leading) {
             if isEmpty {
@@ -1037,9 +1038,9 @@ extension View {
     func inspectorChip(style: InspectorChipStyle = .value) -> some View {
         let fg: Color, bg: Color, stroke: Color
         switch style {
-        case .value: fg = Color(white: 0.87); bg = Color.white.opacity(0.08); stroke = .clear
-        case .add:   fg = Color(white: 0.67); bg = .clear; stroke = Color.white.opacity(0.16)
-        case .ai:    fg = Color(red: 201/255, green: 182/255, blue: 255/255)
+        case .value: fg = MagpieTheme.gray(0.87); bg = MagpieTheme.fg(0.08); stroke = .clear
+        case .add:   fg = MagpieTheme.gray(0.67); bg = .clear; stroke = MagpieTheme.fg(0.16)
+        case .ai:    fg = MagpieTheme.adaptive(light: Color(red: 110/255, green: 80/255, blue: 210/255), dark: Color(red: 201/255, green: 182/255, blue: 255/255))
                      bg = Color(red: 160/255, green: 130/255, blue: 255/255).opacity(0.12); stroke = .clear
         }
         return self
@@ -1109,10 +1110,10 @@ struct ColorCircle: View {
             .frame(width: 24, height: 24)
             .overlay(
                 Circle()
-                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
+                    .stroke(MagpieTheme.fg(0.15), lineWidth: 1)
             )
             .scaleEffect(isHovered ? 1.2 : 1.0)
-            .shadow(color: .black.opacity(isHovered ? 0.3 : 0.1), radius: isHovered ? 4 : 1, y: isHovered ? 2 : 1)
+            .elevation(isHovered ? .low : nil)
             .animation(MagpieTheme.microMotion, value: isHovered)
             .onHover { hovering in
                 isHovered = hovering

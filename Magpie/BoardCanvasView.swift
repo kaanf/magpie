@@ -19,6 +19,7 @@ struct BoardCanvasView: View {
     let onBackgroundTap: (CGPoint) -> Void   // screen point of a tap on empty canvas
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
 
     // Gesture baselines (captured on gesture start).
     @State private var panStart: CGSize?
@@ -45,7 +46,8 @@ struct BoardCanvasView: View {
         let pan = vm.pan
 
         return ZStack {
-            // Dark canvas backdrop with a dot grid that tracks the camera.
+            // Canvas backdrop (paper in light, graphite in dark) with a dot
+            // grid that tracks the camera.
             Canvas { context, size in
                 drawDotGrid(context: context, size: size, zoom: zoom, pan: pan)
             }
@@ -118,7 +120,8 @@ struct BoardCanvasView: View {
         guard spacing >= 6 else { return } // too dense to be useful — skip
 
         let radius: CGFloat = max(0.8, 1.1 * min(zoom, 1.4))
-        let color = Color.white.opacity(0.10)
+        // Resolved explicitly: the Canvas closure draws with a plain color.
+        let color = colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.12)
 
         // First dot positions: pan offset wrapped into [-spacing, 0).
         var startX = pan.width.truncatingRemainder(dividingBy: spacing)
@@ -215,7 +218,8 @@ struct BoardCanvasView: View {
                 zIndex: baseZ + 1,
                 shapeKind: kind
             )
-            item.fillColorHex = isStroke ? BoardPalette.defaultStroke : BoardPalette.defaultShapeFill
+            // Lines/arrows store no color: they follow the theme (BoardPalette.ink).
+            item.fillColorHex = isStroke ? nil : BoardPalette.defaultShapeFill
             return item
         case .addFrame:
             // Frames sit behind everything else so they act as containers.
@@ -339,7 +343,7 @@ struct BoardCanvasView: View {
 
             Text("\(Int((vm.zoom * 100).rounded()))%")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(MagpieTheme.fg(0.85))
                 .frame(width: 52)
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -358,17 +362,17 @@ struct BoardCanvasView: View {
         .padding(.vertical, 5)
         .background(
             Capsule()
-                .fill(Color(red: 0.14, green: 0.14, blue: 0.155))
-                .overlay(Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .fill(MagpieTheme.boardControl)
+                .overlay(Capsule().stroke(MagpieTheme.fg(0.10), lineWidth: 1))
         )
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+        .elevation(.mid)
     }
 
     private func zoomButton(symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(MagpieTheme.fg(0.85))
                 .frame(width: 26, height: 22)
                 .contentShape(Rectangle())
         }

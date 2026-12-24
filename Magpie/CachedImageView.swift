@@ -35,7 +35,7 @@ struct CachedImageView: View {
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(0.04))
+                        .fill(MagpieTheme.fg(0.04))
                     ProgressView()
                         .controlSize(.small)
                 }
@@ -150,8 +150,8 @@ struct CachedImageView: View {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(red: 0.16, green: 0.17, blue: 0.19),
-                            Color(red: 0.11, green: 0.12, blue: 0.13)
+                            MagpieTheme.adaptive(light: Color(white: 0.94), dark: Color(red: 0.16, green: 0.17, blue: 0.19)),
+                            MagpieTheme.adaptive(light: Color(white: 0.90), dark: Color(red: 0.11, green: 0.12, blue: 0.13))
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing

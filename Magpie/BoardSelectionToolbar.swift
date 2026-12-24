@@ -43,10 +43,10 @@ struct BoardSelectionToolbar: View {
         .padding(.vertical, 4)
         .background(
             Capsule()
-                .fill(Color(red: 0.14, green: 0.14, blue: 0.155))
-                .overlay(Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .fill(MagpieTheme.boardControl)
+                .overlay(Capsule().stroke(MagpieTheme.fg(0.10), lineWidth: 1))
         )
-        .shadow(color: .black.opacity(0.40), radius: 14, y: 6)
+        .elevation(.mid)
     }
 
     private var colorButton: some View {
@@ -56,7 +56,7 @@ struct BoardSelectionToolbar: View {
             Circle()
                 .fill(Color(boardHex: item.fillColorHex ?? BoardPalette.defaultShapeFill))
                 .frame(width: 18, height: 18)
-                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+                .overlay(Circle().stroke(MagpieTheme.fg(0.35), lineWidth: 1))
                 .frame(width: 30, height: 28)
                 .contentShape(Rectangle())
         }
@@ -80,7 +80,7 @@ struct BoardSelectionToolbar: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(destructive ? Color(red: 0.95, green: 0.42, blue: 0.40) : .white.opacity(0.85))
+                .foregroundStyle(destructive ? Color(red: 0.95, green: 0.42, blue: 0.40) : MagpieTheme.fg(0.85))
                 .frame(width: 30, height: 28)
                 .contentShape(Rectangle())
         }

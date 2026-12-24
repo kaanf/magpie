@@ -18,27 +18,46 @@ final class GalleryDerivedCache {
 
     // MARK: - Content signature
 
-    /// Cheap O(n) fingerprint of every asset field the gallery filters, sorts
-    /// or lays out by. Long text fields (prompt / notes / code) contribute their
-    /// UTF-8 length — O(1) for native strings — instead of their full contents.
-    static func signature(of assets: [AssetItem]) -> Int {
+    /// Asset fields a derived result can depend on. The signature reads only the
+    /// fields asked for, and that matters twice over: less work per pass, and —
+    /// because reading a SwiftData property inside `body` subscribes the view to
+    /// it — no gallery re-render when an unrelated field changes (typing a note,
+    /// a tag landing from auto-tag, colors from the backfill…).
+    struct Fields: OptionSet {
+        let rawValue: Int
+        /// What every list depends on: membership, trash state, order, grouping.
+        static let base   = Fields(rawValue: 1 << 0)
+        static let title  = Fields(rawValue: 1 << 1)
+        static let colors = Fields(rawValue: 1 << 2)
+        /// Prompt / notes / tags / code — only read while a search is active.
+        static let text   = Fields(rawValue: 1 << 3)
+    }
+
+    /// Cheap O(n) fingerprint of the requested asset fields. Long text fields
+    /// contribute their UTF-8 length — O(1) for native strings — instead of
+    /// their full contents.
+    static func signature(of assets: [AssetItem], fields: Fields) -> Int {
         var hasher = Hasher()
         hasher.combine(assets.count)
+        hasher.combine(fields.rawValue)
         for asset in assets {
             hasher.combine(asset.id)
             hasher.combine(asset.isTrash)
             hasher.combine(asset.isDeleted)
             hasher.combine(asset.dateAdded)
-            hasher.combine(asset.title)
             hasher.combine(asset.collectionNames)
-            hasher.combine(asset.tags)
-            hasher.combine(asset.dominantColorsHex)
-            hasher.combine(asset.imageWidth)
-            hasher.combine(asset.imageHeight)
-            hasher.combine(asset.relativeFilePath)
-            hasher.combine(asset.prompt.utf8.count)
-            hasher.combine(asset.notes.utf8.count)
-            hasher.combine(asset.codeContent?.utf8.count ?? -1)
+            if fields.contains(.title) {
+                hasher.combine(asset.title)
+            }
+            if fields.contains(.colors) {
+                hasher.combine(asset.dominantColorsHex)
+            }
+            if fields.contains(.text) {
+                hasher.combine(asset.tags)
+                hasher.combine(asset.prompt.utf8.count)
+                hasher.combine(asset.notes.utf8.count)
+                hasher.combine(asset.codeContent?.utf8.count ?? -1)
+            }
         }
         return hasher.finalize()
     }
@@ -46,6 +65,7 @@ final class GalleryDerivedCache {
     // MARK: - Filtered + sorted list
 
     struct FilterKey: Equatable {
+        /// Fingerprint of only the fields the current filter/sort reads.
         var signature: Int
         var category: SidebarCategory
         var collectionFilter: String?
@@ -109,6 +129,8 @@ final class GalleryDerivedCache {
         var unassigned: [AssetItem] = []
         /// Sorted names of collections that have at least one live asset.
         var names: [String] = []
+        /// Saves in the trash (the "Trash N" counter).
+        var trashCount = 0
 
         func items(in name: String) -> [AssetItem] { byCollection[name] ?? [] }
     }
@@ -116,8 +138,10 @@ final class GalleryDerivedCache {
     private var groupsSignature: Int?
     private var groups = Groups()
 
-    /// One pass over the assets instead of one `filter` per collection.
-    func groups(_ assets: [AssetItem], signature: Int) -> Groups {
+    /// One pass over the assets instead of one `filter` per collection. Depends
+    /// only on the `.base` fields, so it fingerprints them itself.
+    func groups(_ assets: [AssetItem]) -> Groups {
+        let signature = Self.signature(of: assets, fields: .base)
         if signature == groupsSignature { return groups }
 
         var result = Groups()
@@ -134,6 +158,7 @@ final class GalleryDerivedCache {
             }
         }
         result.names = result.byCollection.keys.sorted()
+        result.trashCount = assets.reduce(0) { !$1.isDeleted && $1.isTrash ? $0 + 1 : $0 }
         groups = result
         groupsSignature = signature
         return result

@@ -19,7 +19,8 @@ struct AssetCardView: View {
     /// custom context menu can position itself.
     let onContextMenu: (CGPoint) -> Void
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
     @State private var isHovered = false
 
     private var isPending: Bool {
@@ -44,11 +45,7 @@ struct AssetCardView: View {
             .overlay(cardBorder)
             .overlay(hoverOverlay)
             .scaleEffect(isHovered ? 1.02 : 1.0)
-            .shadow(
-                color: Color.black.opacity(isHovered ? 0.16 : 0.04),
-                radius: isHovered ? 12 : 4,
-                y: isHovered ? 6 : 2
-            )
+            .elevation(isHovered ? .mid : .low)
             .animation(MagpieTheme.microMotion, value: isHovered)
             .animation(MagpieTheme.uiMotion, value: isSelected)
             .onHover { hovering in
@@ -190,8 +187,8 @@ struct AssetCardView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.10, green: 0.18, blue: 0.20),
-                    Color(red: 0.06, green: 0.09, blue: 0.10)
+                    MagpieTheme.adaptive(light: Color(white: 0.95), dark: Color(red: 0.10, green: 0.18, blue: 0.20)),
+                    MagpieTheme.adaptive(light: Color(white: 0.90), dark: Color(red: 0.06, green: 0.09, blue: 0.10))
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -201,10 +198,10 @@ struct AssetCardView: View {
                 VStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.regular)
-                        .tint(.white.opacity(0.55))
+                        .tint(MagpieTheme.fg(0.55))
                     Text("Generating preview…")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(MagpieTheme.fg(0.45))
                 }
             } else {
                 Image(systemName: "globe")
@@ -220,5 +217,20 @@ struct AssetCardView: View {
     private var codeSnippetCard: some View {
         SnippetCardContent(asset: asset, isDarkMode: isDarkMode)
     }
+}
 
+// The closures make the card look "always changed" to SwiftUI (closures can't
+// be compared), so every gallery re-render — a menu opening, a drop hover, a
+// selection — re-ran the body of every card on screen. Comparing the real
+// inputs lets SwiftUI skip unchanged cards. The closures are safe to ignore:
+// they only write to state that is the same for the card's whole life.
+// The card still re-renders on its own when its asset changes (it reads the
+// asset's properties in `body`), and on its own hover state.
+extension AssetCardView: Equatable {
+    static func == (lhs: AssetCardView, rhs: AssetCardView) -> Bool {
+        lhs.asset === rhs.asset
+            && lhs.isSelected == rhs.isSelected
+            && lhs.isTrashView == rhs.isTrashView
+            && lhs.maxImageSize == rhs.maxImageSize
+    }
 }

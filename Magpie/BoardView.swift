@@ -17,6 +17,7 @@ struct BoardView: View {
     let onClose: () -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @Query private var allAssets: [AssetItem]
     @FocusState private var isTitleFocused: Bool
     @State private var vm: BoardViewModel
@@ -236,7 +237,8 @@ struct BoardView: View {
             fillColorHex: kind == .note ? BoardPalette.defaultNoteFill : nil
         )
         item.fontSize = kind == .note ? 16 : 20
-        item.textColorHex = kind == .note ? BoardPalette.defaultNoteText : BoardPalette.defaultText
+        // Plain text stores no color: it follows the theme (BoardPalette.ink).
+        item.textColorHex = kind == .note ? BoardPalette.defaultNoteText : nil
         item.textAlignRaw = TextAlign.leading.rawValue
         modelContext.insert(item)
         item.board = board
@@ -288,7 +290,10 @@ struct BoardView: View {
         guard size.width > 1, size.height > 1 else { return }
 
         let renderer = ImageRenderer(
+            // ImageRenderer draws outside the window, so hand it the current
+            // theme explicitly (canvas colour, default ink).
             content: BoardExportView(items: items, assetByID: assetByID, origin: origin, size: size)
+                .environment(\.colorScheme, colorScheme)
         )
         renderer.scale = 2 // crisp on retina
 
@@ -471,30 +476,30 @@ struct BoardView: View {
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.center)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MagpieTheme.fg(1))
                     .focused($isTitleFocused)
                     .frame(maxWidth: 320)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 1)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isTitleFocused ? Color.white.opacity(0.10) : Color.clear)
+                            .fill(isTitleFocused ? MagpieTheme.fg(0.10) : Color.clear)
                     )
                     .onChange(of: board.title) { _, _ in
                         board.dateModified = Date()
                     }
                 Text("\(BoardCard.editedLabel(board.dateModified)) · \(board.items.count) \(board.items.count == 1 ? "item" : "items")")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color(white: 0.47))
+                    .foregroundStyle(MagpieTheme.gray(0.47))
             }
 
             HStack(spacing: 8) {
                 Button(action: close) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color(white: 0.87))
+                        .foregroundStyle(MagpieTheme.gray(0.87))
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color(red: 35/255, green: 35/255, blue: 38/255)))
+                        .background(Circle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.06), dark: Color(red: 35/255, green: 35/255, blue: 38/255))))
                 }
                 .buttonStyle(.microAnimated)
                 .help("Back to boards")
@@ -512,13 +517,13 @@ struct BoardView: View {
                         Text("Library")
                             .font(.system(size: 13, weight: .medium))
                     }
-                    .foregroundStyle(Color(white: vm.showLibraryPanel ? 1 : 0.87))
+                    .foregroundStyle(MagpieTheme.gray(vm.showLibraryPanel ? 1 : 0.87))
                     .padding(.horizontal, 14)
                     .frame(height: 36)
                     .background(
                         Capsule()
-                            .fill(Color(red: 36/255, green: 36/255, blue: 40/255).opacity(vm.showLibraryPanel ? 1 : 0.66))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+                            .fill(MagpieTheme.adaptive(light: Color.white, dark: Color(red: 36/255, green: 36/255, blue: 40/255)).opacity(vm.showLibraryPanel ? 1 : 0.66))
+                            .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.13), lineWidth: 0.5))
                     )
                     .contentShape(Capsule())
                 }

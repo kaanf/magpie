@@ -52,18 +52,24 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 // MARK: - Palette & shared pieces
 
-/// Fixed dark palette for the settings card (design 07).
+/// Palette for the settings card (design 07). Dark values are the original
+/// design; light values mirror them for the light theme.
 enum SP {
-    static let ink = Color(white: 0.93)
-    static let text2 = Color(red: 189/255, green: 189/255, blue: 194/255)
-    static let muted = Color(red: 125/255, green: 125/255, blue: 130/255)
-    static let faint = Color(red: 95/255, green: 95/255, blue: 101/255)
-    static let fill = Color.white.opacity(0.07)
-    static let stroke = Color.white.opacity(0.08)
-    static let card = Color.white.opacity(0.04)
+    static let ink = MagpieTheme.gray(0.93)
+    static let text2 = MagpieTheme.adaptive(light: Color(red: 66/255, green: 66/255, blue: 71/255),
+                                            dark: Color(red: 189/255, green: 189/255, blue: 194/255))
+    static let muted = MagpieTheme.adaptive(light: Color(red: 120/255, green: 120/255, blue: 126/255),
+                                            dark: Color(red: 125/255, green: 125/255, blue: 130/255))
+    static let faint = MagpieTheme.adaptive(light: Color(red: 160/255, green: 160/255, blue: 166/255),
+                                            dark: Color(red: 95/255, green: 95/255, blue: 101/255))
+    static let fill = MagpieTheme.fg(0.07)
+    static let stroke = MagpieTheme.fg(0.08)
+    static let card = MagpieTheme.adaptive(light: Color.white.opacity(0.7), dark: Color.white.opacity(0.04))
     static let green = Color(red: 52/255, green: 199/255, blue: 89/255)
-    static let greenText = Color(red: 126/255, green: 226/255, blue: 160/255)
-    static let blue = Color(red: 162/255, green: 199/255, blue: 255/255)
+    static let greenText = MagpieTheme.adaptive(light: Color(red: 28/255, green: 130/255, blue: 64/255),
+                                                dark: Color(red: 126/255, green: 226/255, blue: 160/255))
+    static let blue = MagpieTheme.adaptive(light: Color(red: 40/255, green: 110/255, blue: 220/255),
+                                           dark: Color(red: 162/255, green: 199/255, blue: 255/255))
 }
 
 struct SettingsSectionLabel: View {
@@ -90,7 +96,7 @@ struct SettingsGroup<Content: View>: View {
 }
 
 struct SettingsDivider: View {
-    var body: some View { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 0.5) }
+    var body: some View { Rectangle().fill(MagpieTheme.fg(0.07)).frame(height: 0.5) }
 }
 
 /// Icon circle + title/subtitle + trailing control.
@@ -104,7 +110,7 @@ struct SettingsRow<Trailing: View>: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(red: 207/255, green: 207/255, blue: 212/255))
+                .foregroundStyle(MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(SP.fill))
             VStack(alignment: .leading, spacing: 2) {
@@ -132,8 +138,8 @@ struct GlassToggle: View {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
                     .fill(isOn
-                          ? AnyShapeStyle(LinearGradient(colors: [SP.blue, Color(red: 127/255, green: 176/255, blue: 245/255)], startPoint: .top, endPoint: .bottom))
-                          : AnyShapeStyle(Color.white.opacity(0.14)))
+                          ? AnyShapeStyle(LinearGradient(colors: [Color(red: 162/255, green: 199/255, blue: 255/255), Color(red: 127/255, green: 176/255, blue: 245/255)], startPoint: .top, endPoint: .bottom))
+                          : AnyShapeStyle(MagpieTheme.fg(0.14)))
                 Circle()
                     .fill(.white)
                     .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
@@ -161,17 +167,17 @@ struct GlassSegmented<Value: Hashable>: View {
                 Button { withAnimation(MagpieTheme.uiMotion) { selection = value } } label: {
                     Text(label)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(on ? Color.white : Color(white: 0.6))
+                        .foregroundStyle(on ? MagpieTheme.fg(1) : MagpieTheme.gray(0.6))
                         .padding(.horizontal, 13)
                         .frame(height: 28)
-                        .background(Capsule().fill(on ? Color.white.opacity(0.12) : .clear))
+                        .background(Capsule().fill(on ? MagpieTheme.fg(0.12) : .clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
-        .background(Capsule().fill(Color.white.opacity(0.06)))
+        .background(Capsule().fill(MagpieTheme.fg(0.06)))
         .overlay(Capsule().strokeBorder(SP.stroke, lineWidth: 0.5))
     }
 }
@@ -187,11 +193,11 @@ struct GhostPillButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
                 Text(title).font(.system(size: height < 34 ? 12.5 : 13, weight: .semibold))
             }
-            .foregroundStyle(Color(white: 0.87))
+            .foregroundStyle(MagpieTheme.gray(0.87))
             .padding(.horizontal, height < 34 ? 13 : 15)
             .frame(height: height)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+            .background(Capsule().fill(MagpieTheme.fg(0.08)))
+            .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.10), lineWidth: 0.5))
             .contentShape(Capsule())
         }
         .buttonStyle(.microAnimated)
@@ -240,7 +246,6 @@ struct StatusPill: View {
 
 struct SettingsView: View {
     let onLoadDemo: () -> Void
-    let onClearCache: () -> Void
     let onImportClaude: () -> String
     let onDismiss: () -> Void
 
@@ -263,16 +268,16 @@ struct SettingsView: View {
         .background(
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color(red: 28/255, green: 28/255, blue: 32/255).opacity(0.88)
+                MagpieTheme.adaptive(light: Color(white: 0.985).opacity(0.9),
+                                     dark: Color(red: 28/255, green: 28/255, blue: 32/255).opacity(0.88))
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                .strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5)
         )
-        .shadow(color: .black.opacity(0.6), radius: 60, y: 40)
-        .environment(\.colorScheme, .dark)
+        .elevation(.high)
         .onExitCommand { onDismiss() }
         // Esc closes the window regardless of which control has focus.
         .onAppear {
@@ -317,7 +322,7 @@ struct SettingsView: View {
         .padding(.vertical, 20)
         .frame(width: 224)
         .frame(maxHeight: .infinity)
-        .background(Color.white.opacity(0.025))
+        .background(MagpieTheme.fg(0.025))
     }
 
     private func tabButton(_ item: SettingsTab) -> some View {
@@ -328,16 +333,16 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Image(systemName: item.icon)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(on ? Color.white : Color(red: 138/255, green: 138/255, blue: 144/255))
+                    .foregroundStyle(on ? MagpieTheme.fg(1) : MagpieTheme.adaptive(light: Color(red: 110/255, green: 110/255, blue: 116/255), dark: Color(red: 138/255, green: 138/255, blue: 144/255)))
                     .frame(width: 18)
                 Text(item.title)
                     .font(.system(size: 13.5, weight: on ? .semibold : .medium))
-                    .foregroundStyle(on ? Color.white : SP.text2)
+                    .foregroundStyle(on ? MagpieTheme.fg(1) : SP.text2)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(Capsule().fill(on ? Color.white.opacity(0.10) : .clear))
+            .background(Capsule().fill(on ? MagpieTheme.fg(0.10) : .clear))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -362,7 +367,7 @@ struct SettingsView: View {
 
                     switch tab {
                     case .general:
-                        GeneralSettingsView(onLoadDemo: onLoadDemo, onClearCache: onClearCache)
+                        GeneralSettingsView(onLoadDemo: onLoadDemo)
                     case .libraries:
                         LibrariesSettingsView()
                     case .providers:
@@ -382,9 +387,9 @@ struct SettingsView: View {
             Button { onDismiss() } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color(white: 0.73))
+                    .foregroundStyle(MagpieTheme.gray(0.73))
                     .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .background(Circle().fill(MagpieTheme.fg(0.08)))
                     .contentShape(Circle())
             }
             .buttonStyle(.microAnimated)
@@ -396,14 +401,6 @@ struct SettingsView: View {
 }
 
 // MARK: - General
-
-/// Theme preference: "system", "light" or "dark". Empty = legacy (isDarkMode only).
-enum ThemeMode {
-    static let key = "themeMode"
-    static var systemIsDark: Bool {
-        UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
-    }
-}
 
 /// Grid density presets map onto the library's column count.
 enum GridDensity {
@@ -440,23 +437,19 @@ private struct SafariExtensionRow: View {
 
 struct GeneralSettingsView: View {
     let onLoadDemo: () -> Void
-    let onClearCache: () -> Void
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
-    @AppStorage(ThemeMode.key) private var themeMode = ""
     @AppStorage(GridDensity.key) private var gridColumns: Double = 4
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
-    @State private var cacheCleared = false
 
+    /// Reads and writes the theme's single source of truth (ThemeStore).
     private var themeSelection: Binding<String?> {
         Binding(
-            get: { themeMode.isEmpty ? (isDarkMode ? "dark" : "light") : themeMode },
+            get: { ThemeStore.shared.mode.rawValue },
             set: { value in
-                guard let value else { return }
-                themeMode = value
+                guard let value, let mode = ThemeMode(rawValue: value) else { return }
                 withAnimation(MagpieTheme.overlayMotion) {
-                    isDarkMode = value == "system" ? ThemeMode.systemIsDark : value == "dark"
+                    ThemeStore.shared.mode = mode
                 }
             }
         )
@@ -494,14 +487,8 @@ struct GeneralSettingsView: View {
                     SettingsRow(icon: "sparkles", title: "Demo content", subtitle: "Fill the library with sample saves") {
                         GhostPillButton(title: "Load", height: 32, action: onLoadDemo)
                     }
-                    SettingsDivider()
-                    SettingsRow(icon: "trash", title: "Cache",
-                                subtitle: cacheCleared ? "Cleared. Rebuilds as you browse." : "Thumbnails and web page cache; your files stay") {
-                        GhostPillButton(title: "Clear", height: 32) {
-                            onClearCache()
-                            withAnimation(MagpieTheme.uiMotion) { cacheCleared = true }
-                        }
-                    }
+                    // Clearing the cache lives in Libraries → storage card, next
+                    // to the sizes it frees.
                 }
             }
 
@@ -566,13 +553,13 @@ private struct QuickCaptureRow: View {
     private func keycap(_ label: String) -> some View {
         Text(label.uppercased())
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(isRecording ? SP.blue : Color(white: 0.87))
+            .foregroundStyle(isRecording ? SP.blue : MagpieTheme.gray(0.87))
             .frame(minWidth: 26, minHeight: 26)
             .padding(.horizontal, label.count > 1 ? 7 : 0)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MagpieTheme.fg(0.08)))
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(isRecording ? SP.blue.opacity(0.7) : Color.white.opacity(0.10), lineWidth: isRecording ? 1 : 0.5)
+                    .strokeBorder(isRecording ? SP.blue.opacity(0.7) : MagpieTheme.fg(0.10), lineWidth: isRecording ? 1 : 0.5)
             )
     }
 
@@ -612,6 +599,8 @@ struct LibrariesSettingsView: View {
     @FocusState private var renameFocused: Bool
     @State private var pendingDelete: Library?
     @State private var storage: LibraryStorage?
+    @State private var isClearingCache = false
+    @State private var cacheCleared = false
 
     private var activeID: UUID? { UUID(uuidString: activeLibraryIDString) }
     private var activeLibrary: Library? { libraries.first { $0.id == activeID } ?? libraries.first }
@@ -693,7 +682,7 @@ struct LibrariesSettingsView: View {
 
             Text("\(count) \(count == 1 ? "save" : "saves")")
                 .font(.system(size: 12.5))
-                .foregroundStyle(Color(white: 0.6))
+                .foregroundStyle(MagpieTheme.gray(0.6))
 
             Menu {
                 if !isActive { Button("Open") { switchTo(library) } }
@@ -705,7 +694,7 @@ struct LibrariesSettingsView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(white: 0.6))
+                    .foregroundStyle(MagpieTheme.gray(0.6))
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
@@ -756,7 +745,7 @@ struct LibrariesSettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color(white: 0.6))
+                .foregroundStyle(MagpieTheme.gray(0.6))
             }
             .padding(.bottom, 12)
 
@@ -772,7 +761,7 @@ struct LibrariesSettingsView: View {
                 }
             }
             .frame(height: 6)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .background(Capsule().fill(MagpieTheme.fg(0.08)))
             .clipShape(Capsule())
 
             HStack(spacing: 16) {
@@ -782,10 +771,52 @@ struct LibrariesSettingsView: View {
                 legend("Web cache", storage?.webCache, Color(white: 0.45))
             }
             .padding(.top, 12)
+
+            SettingsDivider()
+                .padding(.vertical, 14)
+
+            // Cache: the two rebuildable segments above, cleared in one go.
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(cacheTitle)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(SP.ink)
+                    Text(cacheCleared ? "Cleared. Rebuilds as you browse."
+                                      : "Thumbnails and web pages. Your files stay.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(SP.muted)
+                }
+                Spacer()
+                GhostPillButton(title: isClearingCache ? "Clearing…" : "Clear cache", height: 32) {
+                    clearCache()
+                }
+                .disabled(isClearingCache || cacheBytes == 0)
+            }
         }
         .padding(18)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
+    }
+
+    /// Thumbnails + web cache: everything "Clear cache" frees.
+    private var cacheBytes: Int64? {
+        storage.map { $0.thumbnails + $0.webCache }
+    }
+
+    private var cacheTitle: String {
+        guard let bytes = cacheBytes else { return "Cache" }
+        return "Cache · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func clearCache() {
+        guard !isClearingCache else { return }
+        isClearingCache = true
+        Task {
+            await AppCache.clear()
+            await loadStorage() // show the freed space
+            isClearingCache = false
+            withAnimation(MagpieTheme.uiMotion) { cacheCleared = true }
+        }
     }
 
     private func segment(_ bytes: Int64, _ total: Double, _ width: CGFloat, _ color: Color) -> some View {
@@ -798,7 +829,7 @@ struct LibrariesSettingsView: View {
             Circle().fill(color).frame(width: 6, height: 6)
             Text("\(label) \(bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")")
                 .font(.system(size: 12))
-                .foregroundStyle(Color(white: 0.6))
+                .foregroundStyle(MagpieTheme.gray(0.6))
         }
         }
     }
@@ -1070,9 +1101,9 @@ private struct ProviderPill: View {
                     .background(Circle().fill(bg))
                 Text(ProviderBrand.shortName(provider))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color(white: 0.07) : Color(red: 207/255, green: 207/255, blue: 212/255))
+                    .foregroundStyle(isSelected ? MagpieTheme.gray(0.07) : MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
                 if provider.id == "ollama" {
-                    Text("local").font(.system(size: 11, weight: .medium)).foregroundStyle(Color(white: 0.43))
+                    Text("local").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
                 }
                 if isConnected {
                     Circle().fill(SP.green).frame(width: 6, height: 6).padding(.leading, 2)
@@ -1081,9 +1112,9 @@ private struct ProviderPill: View {
             .padding(.leading, 6)
             .padding(.trailing, 13)
             .frame(height: 36)
-            .background(Capsule().fill(isSelected ? Color.white.opacity(0.94) : Color.white.opacity(0.06)))
+            .background(Capsule().fill(isSelected ? MagpieTheme.fg(0.94) : MagpieTheme.fg(0.06)))
             .overlay(Capsule().strokeBorder(isSelected ? .clear : SP.stroke, lineWidth: 0.5))
-            .shadow(color: .black.opacity(isSelected ? 0.25 : 0), radius: 4, y: 2)
+            .elevation(isSelected ? .low : nil)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1159,7 +1190,7 @@ private struct ProviderDetailCard: View {
             Group {
                 if store.hasKey(provider) && !editingKey {
                     Button("Remove") { store.setAPIKey("", for: provider); editingKey = true }
-                        .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.42))
+                        .foregroundStyle(MagpieTheme.adaptive(light: Color(red: 0.80, green: 0.18, blue: 0.16), dark: Color(red: 1, green: 0.45, blue: 0.42)))
                 } else if store.hasKey(provider) {
                     Button("Cancel") { editingKey = false; keyDraft = "" }
                         .foregroundStyle(SP.muted)
@@ -1177,7 +1208,7 @@ private struct ProviderDetailCard: View {
                 Text(showKey ? store.apiKey(for: provider) : maskedKey)
                     .font(.system(size: 12.5, design: .monospaced))
                     .tracking(0.5)
-                    .foregroundStyle(Color(white: 0.87))
+                    .foregroundStyle(MagpieTheme.gray(0.87))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1190,7 +1221,7 @@ private struct ProviderDetailCard: View {
                 }
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5, design: .monospaced))
-                .foregroundStyle(Color(white: 0.87))
+                .foregroundStyle(MagpieTheme.gray(0.87))
                 .focused($keyFocused)
                 .overlay(alignment: .leading) {
                     if keyDraft.isEmpty {
@@ -1243,7 +1274,7 @@ private struct ProviderDetailCard: View {
         ))
         .textFieldStyle(.plain)
         .font(.system(size: 12.5, design: .monospaced))
-        .foregroundStyle(Color(white: 0.87))
+        .foregroundStyle(MagpieTheme.gray(0.87))
         .padding(.horizontal, 15)
         .frame(height: 40)
         .background(pillField())
@@ -1272,7 +1303,7 @@ private struct ProviderDetailCard: View {
                 } else if models.isEmpty {
                     Text(store.isConfigured(provider) ? "Test to load models" : "Add a key first").foregroundStyle(SP.muted)
                 } else {
-                    Text(current).foregroundStyle(Color(white: 0.87))
+                    Text(current).foregroundStyle(MagpieTheme.gray(0.87))
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
@@ -1295,16 +1326,16 @@ private struct ProviderDetailCard: View {
     @ViewBuilder private var statusPill: some View {
         switch store.result(for: provider) {
         case .testing:
-            StatusPill(text: "Testing…", tint: SP.text2, dot: SP.muted, fill: Color.white.opacity(0.06))
+            StatusPill(text: "Testing…", tint: SP.text2, dot: SP.muted, fill: MagpieTheme.fg(0.06))
         case .success:
             StatusPill(text: store.latency(for: provider).map { "Connected · \($0) ms" } ?? "Connected")
         case .failure(let message):
-            StatusPill(text: message, tint: Color(red: 1, green: 0.7, blue: 0.4), dot: .orange, fill: Color.orange.opacity(0.14))
+            StatusPill(text: message, tint: MagpieTheme.adaptive(light: Color(red: 0.75, green: 0.4, blue: 0.05), dark: Color(red: 1, green: 0.7, blue: 0.4)), dot: .orange, fill: Color.orange.opacity(0.14))
                 .help(message)
                 .frame(maxWidth: 260, alignment: .leading)
         case .idle:
             if store.isConfigured(provider), !store.discoveredModels(for: provider).isEmpty {
-                StatusPill(text: provider.kind.needsKey ? "Key saved" : "Ready", tint: SP.text2, dot: SP.muted, fill: Color.white.opacity(0.06))
+                StatusPill(text: provider.kind.needsKey ? "Key saved" : "Ready", tint: SP.text2, dot: SP.muted, fill: MagpieTheme.fg(0.06))
             }
         }
     }
@@ -1377,14 +1408,14 @@ private struct CLIAgentRow: View {
                 .foregroundStyle(avatarColors.1)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(avatarColors.0))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: agent.id == "claude" || agent.id == "codex" ? 0 : 0.5))
+                .overlay(Circle().strokeBorder(agent.id == "codex" ? MagpieTheme.fg(0.10) : Color.white.opacity(0.2), lineWidth: agent.id == "claude" ? 0 : 0.5))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(agent.displayName).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
                     if agent.isLegacy {
                         Text("Legacy").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(SP.muted)
                             .padding(.horizontal, 6).frame(height: 18)
-                            .background(Capsule().fill(Color.white.opacity(0.06)))
+                            .background(Capsule().fill(MagpieTheme.fg(0.06)))
                     }
                 }
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted).lineLimit(1)
@@ -1476,7 +1507,7 @@ private struct MCPServerCard: View {
             HStack(spacing: 12) {
                 Image(systemName: "server.rack")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(red: 207/255, green: 207/255, blue: 212/255))
+                    .foregroundStyle(MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(SP.fill))
                 VStack(alignment: .leading, spacing: 2) {
@@ -1492,7 +1523,7 @@ private struct MCPServerCard: View {
                 if let err = manager.lastError {
                     Text(err)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.42))
+                        .foregroundStyle(MagpieTheme.adaptive(light: Color(red: 0.80, green: 0.18, blue: 0.16), dark: Color(red: 1, green: 0.45, blue: 0.42)))
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -1505,7 +1536,7 @@ private struct MCPServerCard: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .padding(.trailing, 60)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.28)))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MagpieTheme.adaptive(light: Color.black.opacity(0.05), dark: Color.black.opacity(0.28))))
                     GhostPillButton(title: copied == "json" ? "Copied" : "Copy", height: 26, icon: copied == "json" ? "checkmark" : "doc.on.doc") {
                         copy(jsonConfig, id: "json")
                     }
@@ -1537,7 +1568,7 @@ private struct MCPServerCard: View {
                             TextField("4319", value: $port, format: .number.grouping(.never))
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 12.5, design: .monospaced))
-                                .foregroundStyle(Color(white: 0.87))
+                                .foregroundStyle(MagpieTheme.gray(0.87))
                                 .multilineTextAlignment(.center)
                                 .frame(width: 64, height: 30)
                                 .background(Capsule().fill(SP.fill))
@@ -1549,7 +1580,7 @@ private struct MCPServerCard: View {
                         permission(.edit, $capEdit)
                         permission(.export, $capExport)
                     }
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.18)))
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(MagpieTheme.adaptive(light: Color.black.opacity(0.035), dark: Color.black.opacity(0.18))))
                     .transition(.opacity)
                 }
             }
@@ -1589,11 +1620,13 @@ private struct MCPServerCard: View {
                     current.append(ch)
                     // Alternate: a key is followed by ":", a value isn't — approximate by
                     // counting strings: odd ones on a line are keys.
-                    flush(stringIndex % 2 == 0 ? Color(red: 138/255, green: 180/255, blue: 248/255) : Color(red: 126/255, green: 226/255, blue: 160/255))
+                    flush(stringIndex % 2 == 0
+                          ? MagpieTheme.adaptive(light: Color(red: 30/255, green: 95/255, blue: 200/255), dark: Color(red: 138/255, green: 180/255, blue: 248/255))
+                          : MagpieTheme.adaptive(light: Color(red: 28/255, green: 130/255, blue: 64/255), dark: Color(red: 126/255, green: 226/255, blue: 160/255)))
                     stringIndex += 1
                     inString = false
                 } else {
-                    flush(Color(white: 0.7))
+                    flush(MagpieTheme.gray(0.7))
                     current.append(ch)
                     inString = true
                 }
@@ -1602,7 +1635,7 @@ private struct MCPServerCard: View {
                 current.append(ch)
             }
         }
-        flush(Color(white: 0.7))
+        flush(MagpieTheme.gray(0.7))
         return out
     }
 
@@ -1633,7 +1666,7 @@ struct AboutSettingsView: View {
                 .interpolation(.high)
                 .frame(width: 96, height: 96)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
+                .elevation(.mid)
                 .padding(.top, 18)
             Text("Magpie")
                 .font(.system(size: 24, weight: .bold))
@@ -1645,7 +1678,7 @@ struct AboutSettingsView: View {
                 .padding(.top, 4)
             Text("Collect references. Hand them to your agents.")
                 .font(.system(size: 14))
-                .foregroundStyle(Color(white: 0.85))
+                .foregroundStyle(MagpieTheme.gray(0.85))
                 .padding(.top, 18)
             Spacer(minLength: 150)
             Text("© 2026 Magpie")

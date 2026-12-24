@@ -86,11 +86,24 @@ enum MagpieTheme {
     static let pulse = Animation.easeInOut(duration: 0.95).repeatForever(autoreverses: true)
     static let fade = Animation.easeOut(duration: 0.18)
 
-    // Neutral charcoal — matches GatherOS inspector (no teal/blue tint)
-    static let viewerBackground = Color(red: 0.075, green: 0.08, blue: 0.09)
-    static let viewerPanel = Color(red: 0.11, green: 0.115, blue: 0.125)
-    static let viewerField = Color(red: 0.16, green: 0.165, blue: 0.175).opacity(0.72)
-    static let viewerBorder = Color.white.opacity(0.10)
+    // Viewer / inspector surfaces. Dark: neutral charcoal (no teal/blue tint);
+    // light: paper. See Theme.swift for the rest of the adaptive palette.
+    static let viewerBackground = Color.dynamic(
+        light: Color(red: 0.95, green: 0.95, blue: 0.94),
+        dark: Color(red: 0.075, green: 0.08, blue: 0.09)
+    )
+    static let viewerPanel = Color.dynamic(
+        light: Color(red: 0.985, green: 0.985, blue: 0.98),
+        dark: Color(red: 0.11, green: 0.115, blue: 0.125)
+    )
+    static let viewerField = Color.dynamic(
+        light: Color.black.opacity(0.045),
+        dark: Color(red: 0.16, green: 0.165, blue: 0.175).opacity(0.72)
+    )
+    static let viewerBorder = Color.dynamic(
+        light: Color.black.opacity(0.08),
+        dark: Color.white.opacity(0.10)
+    )
 
     static func glassStroke(_ tint: Color = .black, opacity: Double = 0.08) -> Color {
         tint.opacity(opacity)
@@ -155,8 +168,7 @@ struct ToolbarPill: ViewModifier {
                         ? Color(red: 36/255, green: 36/255, blue: 40/255).opacity(0.66)
                         : Color.white.opacity(0.82)))
                     .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(dark ? 0.0 : 0.04), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(dark ? 0.35 : 0.05), radius: dark ? 14 : 9, y: dark ? 8 : 6)
+                    .elevation(.low) // bordered pill: a hint is enough
             )
     }
 }
@@ -182,29 +194,24 @@ extension View {
     }
 }
 
-/// Subtle "lift" on hover — a small scale-up plus a deeper shadow.
+/// Subtle "lift" on hover — a small scale-up plus the next elevation step.
 /// Used to give every card in the app the same tactile response.
 struct HoverLift: ViewModifier {
     var scale: CGFloat = 1.02
-    var liftedRadius: CGFloat = 12
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
         content
             .scaleEffect(isHovered ? scale : 1.0)
-            .shadow(
-                color: Color.black.opacity(isHovered ? 0.15 : 0.05),
-                radius: isHovered ? liftedRadius : 5,
-                y: isHovered ? 6 : 2
-            )
+            .elevation(isHovered ? .mid : .low)
             .animation(MagpieTheme.microMotion, value: isHovered)
             .onHover { isHovered = $0 }
     }
 }
 
 extension View {
-    func hoverLift(scale: CGFloat = 1.02, liftedRadius: CGFloat = 12) -> some View {
-        modifier(HoverLift(scale: scale, liftedRadius: liftedRadius))
+    func hoverLift(scale: CGFloat = 1.02) -> some View {
+        modifier(HoverLift(scale: scale))
     }
 }
 
@@ -370,7 +377,6 @@ struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \AssetItem.dateAdded, order: .reverse) private var allAssets: [AssetItem]
 
-    @AppStorage("isDarkMode") private var isDarkMode = false
     // Global UI zoom (⌘+ / ⌘- / ⌘0), like Notes or Messages.
     @AppStorage("uiZoom") private var uiZoom: Double = 1.0
     // The library the user is currently looking at. Everything below is filtered
@@ -385,11 +391,11 @@ struct ContentView: View {
 
     @Namespace private var galleryNamespace
 
-    @State private var selectedCategory: SidebarCategory = .all
+    // Lives here (not in GalleryGridView) only because the viewer open/close
+    // animation below is keyed on it. Category, search, column count and the
+    // import dialog are gallery-only state and live in GalleryGridView, so
+    // changing them doesn't re-render (and re-filter) from the root.
     @State private var selectedAsset: AssetItem?
-    @State private var searchText: String = ""
-    @AppStorage(GridDensity.key) private var columnCount: Double = 4
-    @State private var isImporting: Bool = false
 
     /// Assets that belong to the active library. Before the first library is
     /// seeded (activeID == nil) nothing is hidden, so the app never looks empty.
@@ -399,17 +405,20 @@ struct ContentView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        // Filter once per render, outside the GeometryReader: its closure re-runs
+        // on every frame of a window resize or zoom animation, and computing the
+        // list in there re-filtered the whole library (twice) each frame. Built
+        // here, the closure reuses the same array and the gallery sees unchanged
+        // input.
+        let assets = libraryAssets
+        let featuredAsset = assets.first { !$0.isTrash }
+        return GeometryReader { geo in
             ZStack {
-                LibraryAmbientBackground(featuredAsset: libraryAssets.first { !$0.isTrash })
+                LibraryAmbientBackground(featuredAsset: featuredAsset)
 
                 GalleryGridView(
-                    assets: libraryAssets,
-                    selectedCategory: $selectedCategory,
+                    assets: assets,
                     selectedAsset: $selectedAsset,
-                    searchText: $searchText,
-                    columnCount: $columnCount,
-                    isImporting: $isImporting,
                     animationNamespace: galleryNamespace
                 )
             }
@@ -427,18 +436,10 @@ struct ContentView: View {
         // Single source of truth for the viewer open/close animation —
         // every place that sets selectedAsset gets the same smooth motion.
         .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
-        .preferredColorScheme(isDarkMode ? .dark : .light)
-        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))) { _ in
-            if UserDefaults.standard.string(forKey: ThemeMode.key) == "system" {
-                // The global default can lag the notification slightly.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { isDarkMode = ThemeMode.systemIsDark }
-            }
-        }
-        .onChange(of: selectedCategory) { _, _ in
-            selectedAsset = nil
-        }
+        // The theme's single source of truth (ThemeStore, see Theme.swift) —
+        // it also follows macOS when the user picked "System".
+        .magpieColorScheme()
         .onAppear {
-            if UserDefaults.standard.string(forKey: ThemeMode.key) == "system" { isDarkMode = ThemeMode.systemIsDark }
             LibraryManager.ensureActive(context: modelContext)
             HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()

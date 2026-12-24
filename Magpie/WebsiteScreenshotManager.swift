@@ -20,14 +20,27 @@ enum WebCache {
             .appendingPathComponent("WebKit", isDirectory: true)
     }
 
-    static func clear() {
+    static func clear() async {
         let types: Set<String> = [
             WKWebsiteDataTypeDiskCache,
             WKWebsiteDataTypeMemoryCache,
             WKWebsiteDataTypeFetchCache,
             WKWebsiteDataTypeOfflineWebApplicationCache
         ]
-        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) {}
+        await withCheckedContinuation { continuation in
+            WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) {
+                continuation.resume()
+            }
+        }
+    }
+}
+
+/// Everything Magpie can rebuild on its own: thumbnails and the web page
+/// cache. The user's files, cookies and logins are never touched.
+enum AppCache {
+    static func clear() async {
+        await ImageCache.shared.clearAll()
+        await WebCache.clear()
     }
 }
 

@@ -34,6 +34,7 @@ struct BoardItemView: View {
     @State private var resizeTranslation: CGSize = .zero
     @State private var isRotating = false
     @FocusState private var isTextFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     private var textBinding: Binding<String> {
         Binding(get: { item.text ?? "" }, set: { item.text = $0 })
@@ -127,7 +128,7 @@ struct BoardItemView: View {
             content
                 .frame(width: screenSize.width, height: screenSize.height)
                 .modifier(ConditionalRoundedClip(radius: 8, enabled: item.kind == .image || item.kind == .note))
-                .shadow(color: .black.opacity(item.kind == .image || item.kind == .note ? 0.30 : 0), radius: 8, y: 4)
+                .elevation(item.kind == .image || item.kind == .note ? .low : nil)
                 .contentShape(Rectangle())
                 .gesture(moveGesture, including: (isInteractive && !isEditing) ? .all : .subviews)
                 .modifier(DoubleTapToEdit(enabled: isEditable && isInteractive, action: onBeginEditing))
@@ -194,10 +195,10 @@ struct BoardItemView: View {
 
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.white.opacity(0.02))
+                .fill(MagpieTheme.fg(0.02))
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .stroke(
-                    Color.white.opacity(0.22),
+                    MagpieTheme.fg(0.22),
                     style: StrokeStyle(lineWidth: lineWidth, dash: [6 * zoom, 4 * zoom])
                 )
         }
@@ -209,12 +210,12 @@ struct BoardItemView: View {
                         .textFieldStyle(.plain)
                         .focused($isTextFocused)
                         .font(.system(size: titleSize))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(MagpieTheme.fg(1))
                         .frame(minWidth: 80 * zoom)
                 } else {
                     Text(item.frameTitle?.isEmpty == false ? item.frameTitle! : "Frame")
                         .font(.system(size: titleSize))
-                        .foregroundStyle(Color(white: 0.53))
+                        .foregroundStyle(MagpieTheme.gray(0.53))
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -228,8 +229,9 @@ struct BoardItemView: View {
     @ViewBuilder
     private var shapeBody: some View {
         let isStroke = item.shapeKind == .line || item.shapeKind == .arrow || item.shapeKind == .elbowArrow
-        let hex = item.fillColorHex ?? (isStroke ? BoardPalette.defaultStroke : BoardPalette.defaultShapeFill)
-        let color = Color(boardHex: hex)
+        let color = isStroke
+            ? BoardPalette.ink(item.fillColorHex)
+            : Color(boardHex: item.fillColorHex ?? BoardPalette.defaultShapeFill)
         let lineWidth = max(1.5, 3 * zoom)
         let strokeStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
 
@@ -285,7 +287,9 @@ struct BoardItemView: View {
 
     @ViewBuilder
     private func textBody(isNote: Bool) -> some View {
-        let textColor = Color(boardHex: item.textColorHex ?? (isNote ? BoardPalette.defaultNoteText : BoardPalette.defaultText))
+        let textColor = isNote
+            ? Color(boardHex: item.textColorHex ?? BoardPalette.defaultNoteText)
+            : BoardPalette.ink(item.textColorHex)
         let pad = max(4, 10 * zoom)
 
         ZStack {
@@ -338,10 +342,10 @@ struct BoardItemView: View {
     private var placeholder: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.06))
+                .fill(MagpieTheme.fg(0.06))
             Image(systemName: "photo")
                 .font(.system(size: 24, weight: .light))
-                .foregroundStyle(.white.opacity(0.3))
+                .foregroundStyle(MagpieTheme.fg(0.3))
         }
     }
 
@@ -508,7 +512,7 @@ private struct SyncImageView: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Color.white.opacity(0.06)
+            MagpieTheme.fg(0.06)
         }
     }
 

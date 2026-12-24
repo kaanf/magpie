@@ -28,7 +28,7 @@ extension View {
             .background(shape.fill(PageCardStyle.surface(isDarkMode)))
             .clipShape(shape)
             .overlay(shape.strokeBorder(PageCardStyle.hairline(isDarkMode), lineWidth: 1))
-            .shadow(color: .black.opacity(isDarkMode ? 0 : 0.04), radius: 1, y: 1)
+            .elevation(.low)
             .overlay(
                 shape.inset(by: -3)
                     .strokeBorder(MagpieTheme.accent, lineWidth: 3)
@@ -192,7 +192,7 @@ struct CollectionFolderCard: View {
         CachedImageView(relativePath: item.relativeFilePath, maxSize: 400, contentMode: .fill)
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 5, y: 3)
+            .elevation(.low)
     }
 
     /// Short type labels for what the collection holds, in a fixed order.
@@ -276,13 +276,16 @@ struct BoardCard: View {
     }
 }
 
-/// A scaled-down, read-only view of the board's own layout on the dark dotted
+/// A scaled-down, read-only view of the board's own layout on the dotted
 /// canvas. Draws at most 16 items (top of the stack) to keep the grid light.
 struct BoardMiniCanvas: View {
     let board: Board
     let imagePaths: [UUID: String]
 
-    private static let background = Color(red: 21/255, green: 21/255, blue: 23/255)
+    private static let background = MagpieTheme.adaptive(
+        light: Color(red: 0.95, green: 0.95, blue: 0.94),
+        dark: Color(red: 21/255, green: 21/255, blue: 23/255)
+    )
     private static let maxItems = 16
 
     var body: some View {
@@ -299,7 +302,7 @@ struct BoardMiniCanvas: View {
                         Text("Empty board")
                             .font(.system(size: 11, weight: .medium))
                     }
-                    .foregroundStyle(.white.opacity(0.3))
+                    .foregroundStyle(MagpieTheme.fg(0.3))
                     .frame(width: geo.size.width, height: geo.size.height)
                 } else {
                     let fit = Self.fit(items, in: geo.size)
@@ -331,7 +334,7 @@ struct BoardMiniCanvas: View {
                 }
                 y += step
             }
-            context.fill(path, with: .color(.white.opacity(0.08)))
+            context.fill(path, with: .color(MagpieTheme.fg(0.08)))
         }
         .frame(width: size.width, height: size.height)
     }
@@ -343,9 +346,9 @@ struct BoardMiniCanvas: View {
             if let id = item.assetID, let path = imagePaths[id], !path.isEmpty {
                 CachedImageView(relativePath: path, maxSize: 300, contentMode: .fill)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    .shadow(color: .black.opacity(0.5), radius: 8, y: 6)
+                    .elevation(.low)
             } else {
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.08))
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(MagpieTheme.fg(0.08))
             }
         case .note:
             Text(item.text ?? "")
@@ -355,24 +358,24 @@ struct BoardMiniCanvas: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color(boardHex: item.fillColorHex ?? BoardPalette.defaultNoteFill))
                 .clipShape(RoundedRectangle(cornerRadius: 2))
-                .shadow(color: .black.opacity(0.4), radius: 6, y: 4)
+                .elevation(.low)
         case .text:
             Text(item.text ?? "")
                 .font(.system(size: max(5, (item.fontSize ?? 24) * scale), weight: item.isBold ? .bold : .regular))
-                .foregroundStyle(Color(boardHex: item.textColorHex ?? BoardPalette.defaultText))
+                .foregroundStyle(BoardPalette.ink(item.textColorHex))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .shape:
             shapeView(item)
         case .frame:
             RoundedRectangle(cornerRadius: 6 * scale + 2, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                .background(RoundedRectangle(cornerRadius: 6 * scale + 2, style: .continuous).fill(Color.white.opacity(0.03)))
+                .strokeBorder(MagpieTheme.fg(0.18), lineWidth: 1)
+                .background(RoundedRectangle(cornerRadius: 6 * scale + 2, style: .continuous).fill(MagpieTheme.fg(0.03)))
         }
     }
 
     @ViewBuilder
     private func shapeView(_ item: BoardItem) -> some View {
-        let stroke = Color(boardHex: BoardPalette.defaultStroke).opacity(0.7)
+        let stroke = BoardPalette.ink(nil).opacity(0.7)
         let fill = item.fillColorHex.map { Color(boardHex: $0) }
         switch ShapeKind(rawValue: item.shapeKindRaw ?? "") ?? .rectangle {
         case .ellipse:
