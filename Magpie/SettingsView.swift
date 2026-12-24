@@ -495,8 +495,8 @@ struct GeneralSettingsView: View {
                         GhostPillButton(title: "Load", height: 32, action: onLoadDemo)
                     }
                     SettingsDivider()
-                    SettingsRow(icon: "trash", title: "Image cache",
-                                subtitle: cacheCleared ? "Cleared. Thumbnails will regenerate." : "Free disk space; thumbnails regenerate") {
+                    SettingsRow(icon: "trash", title: "Cache",
+                                subtitle: cacheCleared ? "Cleared. Rebuilds as you browse." : "Thumbnails and web page cache; your files stay") {
                         GhostPillButton(title: "Clear", height: 32) {
                             onClearCache()
                             withAnimation(MagpieTheme.uiMotion) { cacheCleared = true }
@@ -761,12 +761,13 @@ struct LibrariesSettingsView: View {
             .padding(.bottom, 12)
 
             GeometryReader { geo in
-                let s = storage ?? LibraryStorage(images: 0, videos: 0, thumbnails: 0)
+                let s = storage ?? LibraryStorage(images: 0, videos: 0, thumbnails: 0, webCache: 0)
                 let total = max(Double(s.total), 1)
                 HStack(spacing: 2) {
                     segment(s.images, total, geo.size.width, SP.blue)
                     segment(s.videos, total, geo.size.width, Color(red: 143/255, green: 107/255, blue: 1))
                     segment(s.thumbnails, total, geo.size.width, Color(red: 246/255, green: 163/255, blue: 91/255))
+                    segment(s.webCache, total, geo.size.width, Color(white: 0.45))
                     Spacer(minLength: 0)
                 }
             }
@@ -778,6 +779,7 @@ struct LibrariesSettingsView: View {
                 legend("Images", storage?.images, SP.blue)
                 legend("Videos", storage?.videos, Color(red: 143/255, green: 107/255, blue: 1))
                 legend("Thumbnails", storage?.thumbnails, Color(red: 246/255, green: 163/255, blue: 91/255))
+                legend("Web cache", storage?.webCache, Color(white: 0.45))
             }
             .padding(.top, 12)
         }
@@ -807,7 +809,8 @@ struct LibrariesSettingsView: View {
         var images: Int64
         var videos: Int64
         var thumbnails: Int64
-        var total: Int64 { images + videos + thumbnails }
+        var webCache: Int64
+        var total: Int64 { images + videos + thumbnails + webCache }
     }
 
     private func loadStorage() async {
@@ -817,6 +820,7 @@ struct LibrariesSettingsView: View {
         let files: [(String, Bool)] = all
             .filter { $0.libraryID == libID && !$0.isDeleted && !$0.relativeFilePath.isEmpty }
             .map { ($0.relativeFilePath, $0.assetType == .video) }
+        let webCacheDir = WebCache.directory
         let result = await Task.detached(priority: .utility) { () -> LibraryStorage in
             let fm = FileManager.default
             func size(_ url: URL) -> Int64 {
@@ -827,11 +831,16 @@ struct LibrariesSettingsView: View {
                 let bytes = size(FileManagerHelper.absolutePath(for: path))
                 if isVideo { videos += bytes } else { images += bytes }
             }
-            var thumbs: Int64 = 0
-            if let e = fm.enumerator(at: ThumbnailPipeline.directory, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) {
-                for case let url as URL in e { thumbs += size(url) }
+            func folderSize(_ dir: URL) -> Int64 {
+                var total: Int64 = 0
+                if let e = fm.enumerator(at: dir, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) {
+                    for case let url as URL in e { total += size(url) }
+                }
+                return total
             }
-            return LibraryStorage(images: images, videos: videos, thumbnails: thumbs)
+            return LibraryStorage(images: images, videos: videos,
+                                  thumbnails: folderSize(ThumbnailPipeline.directory),
+                                  webCache: folderSize(webCacheDir))
         }.value
         withAnimation(MagpieTheme.uiMotion) { storage = result }
     }

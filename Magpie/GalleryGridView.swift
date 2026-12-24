@@ -855,7 +855,7 @@ struct GalleryGridView: View {
 
             SettingsView(
                 onLoadDemo: { loadDemoAssets() },
-                onClearCache: { ImageCache.shared.clearAll() },
+                onClearCache: { ImageCache.shared.clearAll(); WebCache.clear() },
                 onImportClaude: { ClaudeImporter.importAll(into: modelContext).summary },
                 onDismiss: { closeSettings() }
             )
