@@ -419,7 +419,12 @@ CI: `.github/workflows/build.yml` — сборка на каждый push (ра�
 
 `.github/workflows/release.yml` собирает Release-сборку, пакует `.dmg` (оформленное
 окно установщика с облаками — `dmg/make-dmg.sh` + `dmg/background.tiff` 1x/2x,
-раскладка через Finder/AppleScript) и публикует
+раскладка через Finder/AppleScript), **подписывает Developer ID** (Team
+`SGWP227GBQ`, hardened runtime, изнутри наружу — расширение отдельно со своими
+entitlements), **нотаризует DMG** через `notarytool` (App Store Connect API key) и
+степлит тикет. Секреты репозитория: `MACOS_CERT_P12` (base64 .p12),
+`MACOS_CERT_PASSWORD`, `APPLE_API_KEY_P8` (текст .p8), `APPLE_API_KEY_ID`,
+`APPLE_API_ISSUER_ID`. Нет секрета сертификата → фолбэк на ad-hoc подпись. Публикует
 GitHub Release **при пуше тега `v*`** (имя DMG и заголовок берутся из тега; текст
 релиза — из секции `## [X.Y.Z]` в `CHANGELOG.md`). Процесс выпуска новой версии:
 

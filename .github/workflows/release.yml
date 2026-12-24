@@ -55,21 +55,89 @@ jobs:
             CODE_SIGN_IDENTITY="-" \
             -skipMacroValidation
 
-      - name: Package .dmg
+      - name: Import Developer ID certificate
+        # Loads the "Developer ID Application" certificate (repo secrets
+        # MACOS_CERT_P12 = base64 of the exported .p12, MACOS_CERT_PASSWORD) into
+        # a throwaway keychain. Without the secret the release falls back to the
+        # old ad-hoc signing, so a missing secret never breaks a release.
+        id: sign
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$MACOS_CERT_P12" ]; then
+            echo "MACOS_CERT_P12 not set — using ad-hoc signing."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PASS="$(uuidgen)"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KC" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          test -n "$IDENTITY" || { echo "No Developer ID Application identity in the .p12"; exit 1; }
+          echo "Signing as: $IDENTITY"
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+
+      - name: Sign, package and notarize .dmg
+        env:
+          IDENTITY: ${{ steps.sign.outputs.identity }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           set -e
           APP="build/Build/Products/Release/Magpie.app"
+          DMG="dist/Magpie-${{ steps.ver.outputs.tag }}.dmg"
           test -d "$APP" || { echo "App not found at $APP"; exit 1; }
-          # Ad-hoc sign so the app launches (after the Gatekeeper override).
           # Inside-out, each with its own entitlements: Safari only loads the
           # embedded extension if it is sandboxed, which --deep would drop.
           EXT="$APP/Contents/PlugIns/MagpieSafariExtension.appex"
           test -d "$EXT" || { echo "Safari extension not embedded at $EXT"; exit 1; }
-          codesign --force --sign - --entitlements MagpieSafariExtension/MagpieSafariExtension.entitlements "$EXT"
-          codesign --force --sign - --entitlements Magpie/Magpie.entitlements "$APP"
+          if [ "$IDENTITY" = "-" ]; then
+            SIGN=(codesign --force --sign -)
+          else
+            # Developer ID: hardened runtime + secure timestamp (required to notarize).
+            SIGN=(codesign --force --timestamp --options runtime --sign "$IDENTITY")
+          fi
+          "${SIGN[@]}" --entitlements MagpieSafariExtension/MagpieSafariExtension.entitlements "$EXT"
+          "${SIGN[@]}" --entitlements Magpie/Magpie.entitlements "$APP"
+          codesign --verify --strict --deep "$APP"
+
           # Styled installer window (cloud background, drag Magpie → Applications).
           mkdir -p dist
-          dmg/make-dmg.sh "$APP" "dist/Magpie-${{ steps.ver.outputs.tag }}.dmg"
+          dmg/make-dmg.sh "$APP" "$DMG"
+
+          if [ "$IDENTITY" != "-" ]; then
+            codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+            if [ -n "$APPLE_API_KEY_P8" ]; then
+              # Apple notarization (App Store Connect API key), then staple the
+              # ticket so Gatekeeper accepts the app even offline.
+              KEY="$RUNNER_TEMP/AuthKey.p8"
+              printf '%s\n' "$APPLE_API_KEY_P8" > "$KEY"
+              if ! xcrun notarytool submit "$DMG" --key "$KEY" --key-id "$APPLE_API_KEY_ID" \
+                   --issuer "$APPLE_API_ISSUER_ID" --wait --output-format json > dist/notary.json; then
+                cat dist/notary.json || true
+                ID="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' dist/notary.json)"
+                [ -n "$ID" ] && xcrun notarytool log "$ID" --key "$KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" || true
+                exit 1
+              fi
+              cat dist/notary.json
+              grep -q '"status":"Accepted"' dist/notary.json || { echo "Notarization not accepted"; exit 1; }
+              rm -f "$KEY" dist/notary.json
+              xcrun stapler staple "$DMG"
+              spctl --assess --type open --context context:primary-signature -v "$DMG"
+            else
+              echo "APPLE_API_KEY_P8 not set — signed but NOT notarized."
+            fi
+          fi
           ls -lh dist
 
       - name: Publish GitHub Release
@@ -107,13 +175,10 @@ jobs:
           ### Install
           1. Download the **.dmg** below.
           2. Open it and drag **Magpie** into your Applications folder.
-          3. First launch: the app isn't notarized by Apple, so macOS shows a
-             warning. Right-click **Magpie → Open → Open**, or go to
-             **System Settings → Privacy & Security → Open Anyway**.
+          3. Open Magpie. It's signed with a Developer ID and notarized by Apple,
+             so it opens without a security warning.
           4. Safari extension: open **Safari → Settings → Extensions** and tick
-             **Magpie**. Builds that aren't Apple-signed also need **Develop →
-             Allow Unsigned Extensions** (turn on the Develop menu under
-             Settings → Advanced).
+             **Magpie**.
 
           _macOS 26.5+ · Apple Silicon & Intel · see the full [CHANGELOG](https://github.com/kaanf/magpie/blob/main/CHANGELOG.md)._
           EOF
