@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [0.1.14] — 2026-12-24
+
+Light mode everywhere, a calmer look and a faster library.
+
+#### 🌗 Light and dark, everywhere
+- **Every screen now follows your theme** — Settings, the asset viewer and its
+  details panel, right-click menus, boards and code previews were always dark
+  before; in light mode they're now light too. Dark mode looks exactly as before.
+- **System** theme follows your Mac instantly; your choice is remembered in one place.
+- Board text and lines without a chosen color follow the theme, so they stay
+  visible when you switch.
+
+#### ✨ Polish
+- **Softer, consistent shadows** across the app — much lighter in light mode;
+  menus and the details panel no longer cast one.
+- The **← / → key hints** in the viewer are easy to read now and light up with a
+  small press animation when you use them.
+- **Clear cache** moved to **Settings → Libraries**, right under the storage it
+  frees, and the freed space shows immediately.
+
+#### ⚡️ Faster
+- Typing in search, resizing the window, opening menus and editing notes no
+  longer re-render the whole library.
+- Full-size images are released when the viewer closes; thumbnails close to the
+  original size aren't stored twice; WebKit's cache can be cleared and shows in
+  storage usage.
+
+#### 🛠 Fixes
+- The window opens at its default size on first launch.
+
 ## [0.1.13] — 2026-12-24
 
 The first release under the Magpie name — and Magpie now lives in Safari too.
