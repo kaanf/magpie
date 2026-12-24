@@ -10,6 +10,27 @@ import WebKit
 import SwiftData
 import AppKit
 
+/// WebKit's on-disk cache (pages, scripts, fonts) for the in-app browser.
+/// Cookies and logins are kept when it is cleared.
+enum WebCache {
+    static var directory: URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let bundle = Bundle.main.bundleIdentifier ?? "magpie"
+        return caches.appendingPathComponent(bundle, isDirectory: true)
+            .appendingPathComponent("WebKit", isDirectory: true)
+    }
+
+    static func clear() {
+        let types: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeFetchCache,
+            WKWebsiteDataTypeOfflineWebApplicationCache
+        ]
+        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) {}
+    }
+}
+
 @MainActor
 final class WebsiteScreenshotManager {
     static let shared = WebsiteScreenshotManager()
@@ -121,6 +142,8 @@ private final class ScreenshotTask: NSObject, WKNavigationDelegate {
     
     func start() {
         let config = WKWebViewConfiguration()
+        // One-shot capture: keep nothing on disk, the page is never reopened here.
+        config.websiteDataStore = .nonPersistent()
         // Default size of 1280x800 for the snapshot rendering
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
         webView.navigationDelegate = self
