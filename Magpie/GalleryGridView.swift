@@ -649,17 +649,8 @@ struct GalleryGridView: View {
     /// The "My Library 48 ⇅" capsule. Opens a custom styled menu (see
     /// libraryMenuOverlay) instead of a native Menu, so it matches the app's
     /// other menus and shows no focus ring.
-    /// App icon + "My Library ⇅", as in Manather.
     private var brandMark: some View {
-        HStack(spacing: 12) {
-            Image("BrandIcon")
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 28, height: 28)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-
-            libraryMenu
-        }
+        libraryMenu
     }
 
     private var libraryMenu: some View {
@@ -947,19 +938,20 @@ struct GalleryGridView: View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
         } label: {
-            HStack(spacing: 4) {
+            // Same size as the board's "Export PNG" button.
+            HStack(spacing: 7) {
                 Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .heavy))
+                    .font(.system(size: 12, weight: .bold))
                     // Spin into an "×" while the menu is open.
                     .rotationEffect(.degrees(showAddMenu ? 45 : 0))
                 Text("Add")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(MagpieTheme.accentGlassInk)
             .aquaInk()
-            .padding(.leading, 10)
-            .padding(.trailing, 12)
-            .frame(height: 26)
+            .padding(.leading, 13)
+            .padding(.trailing, 16)
+            .frame(height: 36)
             .background(AccentGlassCapsule())
             .contentShape(Capsule())
             .animation(MagpieTheme.menuMotion, value: showAddMenu)
