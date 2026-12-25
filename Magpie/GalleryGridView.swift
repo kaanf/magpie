@@ -32,10 +32,31 @@ enum SortOrder: String, CaseIterable, Identifiable {
     case nameZA = "Name Z-A"
 
     var id: String { rawValue }
+
+    /// Label in the View panel's sort segments.
+    var shortLabel: String {
+        switch self {
+        case .mostRecent: return "Newest"
+        case .oldestFirst: return "Oldest"
+        case .nameAZ: return "A–Z"
+        case .nameZA: return "Z–A"
+        }
+    }
+}
+
+/// Posted by the app menu ("Settings…", "About Magpie"); `object` is the
+/// `SettingsTab` to open on.
+extension Notification.Name {
+    static let magpieOpenSettings = Notification.Name("magpieOpenSettings")
 }
 
 /// The asset whose custom context menu is open, plus where the pointer was
 /// (in the gallery coordinate space) — the menu opens there.
+/// Holds the card under the pointer for the shared right-click catcher.
+final class HoveredCard {
+    var asset: AssetItem?
+}
+
 struct ContextTarget {
     let asset: AssetItem
     let point: CGPoint
@@ -89,12 +110,23 @@ struct GalleryGridView: View {
     @State private var activeCollectionFilter: String? = nil
     @State private var activeColorFilter: BaseColor? = nil
     @State private var showSettings = false
+    /// Tab the settings window opens on (the app menu's "About" opens on .about).
+    @State private var settingsTab: SettingsTab = .general
+    /// Whether the toolbar "View" panel (category · color · columns · sort) is open.
+    @State private var showViewPanel = false
+    /// Column count when the current trackpad pinch began.
+    @State private var pinchStartColumns: Double?
+    /// Lets a card glide between columns when the column count changes.
+    @Namespace private var gridNamespace
     @State private var sortOrder: SortOrder = .mostRecent
     @FocusState private var isSearchFocused: Bool
     @State private var assetToDelete: AssetItem? = nil
     @State private var showDeleteConfirmation = false
 
     @State private var contextTarget: ContextTarget?
+    /// Card under the pointer, read only on right-click. A plain reference
+    /// (not observed), so hovering never re-renders the gallery.
+    @State private var hoveredCard = HoveredCard()
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -455,6 +487,13 @@ struct GalleryGridView: View {
             case "boards": selectedTab = .spaces
             case "board": openBoard = allBoards.first
             case "settings": showSettings = true
+            case "about": settingsTab = .about; showSettings = true
+            case "columns":
+                // Relayout test: 4 → 2 → 5 columns, one step every 1.5 s.
+                for (i, n) in [2, 5, 3].enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i) * 1.5) { setColumns(n) }
+                }
+            case "view": DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showViewPanel = true }
             case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
             default: break
             }
@@ -483,6 +522,9 @@ struct GalleryGridView: View {
         // Leaving a category closes the viewer (the asset may not be in the new list).
         .onChange(of: selectedCategory) { _, _ in
             selectedAsset = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .magpieOpenSettings)) { note in
+            openSettings(on: note.object as? SettingsTab ?? .general)
         }
         .alert(renameTitle, isPresented: Binding(
             get: { renameTarget != nil },
@@ -586,21 +628,6 @@ struct GalleryGridView: View {
             .padding(.horizontal, 20)
             .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
             .padding(.bottom, 14)
-
-            // Row 2: Tabs and Filters — library-only. Categories (All / Unsorted /
-            // Trash) and the color/column/sort controls don't apply to Collections
-            // or Boards, so the whole row is hidden there.
-            if selectedTab == .library {
-                HStack(alignment: .center) {
-                    categoryTabs
-
-                    Spacer()
-
-                    controlCluster
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 12)
-            }
         }
     }
 
@@ -766,8 +793,9 @@ struct GalleryGridView: View {
                 .buttonStyle(.plain)
             }
         }
+        // No track behind the tabs: only the active capsule shows, like the
+        // flat toolbar icons beside it.
         .padding(3)
-        .toolbarPill()
     }
 
     @ViewBuilder
@@ -792,29 +820,27 @@ struct GalleryGridView: View {
         .help(tab.rawValue)
     }
 
-    /// Right-hand capsule: Aqua "+ Add" (add menu) · dark-mode toggle · settings.
+    /// Right-hand group: Aqua "+ Add" │ View │ theme · settings. Plain icons
+    /// with hairline dividers and no capsule behind them — the same style as
+    /// the asset viewer's toolbar, so both screens read alike.
     private var appActions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             if !isTrashView {
                 addButton
-                Rectangle()
-                    .fill(Color.primary.opacity(0.10))
-                    .frame(width: 1, height: 16)
-                    .padding(.horizontal, 5)
+                pillDivider
+            }
+            if selectedTab == .library {
+                viewControls
+                pillDivider
             }
             toolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", tooltip: "Toggle Dark Mode") {
-                withAnimation(MagpieTheme.uiMotion) {
-                    ThemeStore.shared.toggle()
-                }
+                ThemeStore.shared.toggle()
             }
             toolbarIconButton(icon: "gearshape", tooltip: "Settings") {
-                withAnimation(MagpieTheme.overlayMotion) { showSettings.toggle() }
+                openSettings(on: .general)
             }
         }
-        .padding(.leading, 3)
-        .padding(.trailing, 3)
         .frame(height: 32)
-        .toolbarPill()
     }
 
     /// Dimmed backdrop + the centered settings window. Clicking the backdrop or
@@ -827,6 +853,7 @@ struct GalleryGridView: View {
                 .onTapGesture { closeSettings() }
 
             SettingsView(
+                initialTab: settingsTab,
                 onLoadDemo: { loadDemoAssets() },
                 onImportClaude: { ClaudeImporter.importAll(into: modelContext).summary },
                 onDismiss: { closeSettings() }
@@ -839,15 +866,32 @@ struct GalleryGridView: View {
         withAnimation(MagpieTheme.overlayMotion) { showSettings = false }
     }
 
+    /// Opens the settings window on `tab` (toolbar gear, app menu, ⌘,).
+    private func openSettings(on tab: SettingsTab) {
+        showViewPanel = false
+        if showSettings {
+            // Already open: rebuild it on the requested tab.
+            settingsTab = tab
+            showSettings = false
+            DispatchQueue.main.async {
+                withAnimation(MagpieTheme.overlayMotion) { showSettings = true }
+            }
+            return
+        }
+        settingsTab = tab
+        withAnimation(MagpieTheme.overlayMotion) { showSettings = true }
+    }
+
+    /// Plain toolbar icon — matches the asset viewer's `actionButton`.
     private func toolbarIconButton(icon: String, tooltip: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255))
+                .font(.system(size: 14))
+                .foregroundStyle(MagpieTheme.gray(0.73))
                 .frame(width: 28, height: 28)
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.microAnimated)
         .help(tooltip)
     }
 
@@ -959,48 +1003,6 @@ struct GalleryGridView: View {
         case .unsorted: return groups.unassigned.count
         case .trash: return groups.trashCount
         }
-    }
-
-    /// "All 48 · Unsorted 3 · Trash 2" segmented capsule.
-    private var categoryTabs: some View {
-        let groups = self.groups // fingerprint once, not once per tab
-        return HStack(spacing: 2) {
-            ForEach(SidebarCategory.allCases) { category in
-                let isSelected = selectedCategory == category
-                Button {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        selectedCategory = category
-                    }
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(category.rawValue)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(isSelected
-                                ? Color.primary
-                                : (isDarkMode ? Color.white.opacity(0.5) : Color(red: 125/255, green: 125/255, blue: 130/255)))
-                        Text("\(count(for: category, in: groups))")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(isDarkMode ? Color.white.opacity(0.4) : Color(red: 165/255, green: 165/255, blue: 170/255))
-                            .monospacedDigit()
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 26)
-                    .background(
-                        ZStack {
-                            if isSelected {
-                                Capsule()
-                                    .fill(isDarkMode ? Color.white.opacity(0.12) : Color.black.opacity(0.07))
-                                    .matchedGeometryEffect(id: "categoryCapsule", in: animationNamespace)
-                            }
-                        }
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .toolbarPill()
     }
 
     private var filterBadgeBar: some View {
@@ -1411,26 +1413,141 @@ struct GalleryGridView: View {
         }
     }
 
-    /// One capsule: colour swatches │ − ⊞ 4 + │ Most recent ▾
-    private var controlCluster: some View {
-        HStack(spacing: 2) {
-            colorFilterRow
-            clusterDivider
-            columnStepper
-            clusterDivider
-            sortMenu
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .frame(height: 32)
-        .toolbarPill()
+    // MARK: - View controls (toolbar icons)
+
+    /// Same hairline as the asset viewer's toolbar divider.
+    private var pillDivider: some View {
+        RoundedRectangle(cornerRadius: 0.5)
+            .fill(MagpieTheme.fg(0.12))
+            .frame(width: 1, height: 16)
+            .padding(.horizontal, 8)
     }
 
-    private var clusterDivider: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.10))
-            .frame(width: 1, height: 18)
-            .padding(.horizontal, 6)
+    /// Number of view settings that differ from the default (shown as a badge).
+    private var activeViewSettings: Int {
+        (selectedCategory != .all ? 1 : 0)
+            + (activeColorFilter != nil ? 1 : 0)
+            + (sortOrder != .mostRecent ? 1 : 0)
+    }
+
+    /// One "View" button: category · color · columns · sort live together in
+    /// a single panel instead of four toolbar icons.
+    private var viewControls: some View {
+        let count = activeViewSettings
+        return Button {
+            showViewPanel.toggle()
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 14))
+                .foregroundStyle(MagpieTheme.gray(showViewPanel ? 0.9 : 0.73))
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle().fill(Color.primary.opacity(showViewPanel ? 0.08 : 0))
+                )
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 13, minHeight: 13)
+                            .background(Circle().fill(MagpieTheme.accent))
+                            .offset(x: 2, y: -1)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(MagpieTheme.microMotion, value: count)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.microAnimated)
+        .focusable(false)
+        .help("View options")
+        .popover(isPresented: $showViewPanel, arrowEdge: .bottom) {
+            viewPanel
+                .magpieColorScheme()
+        }
+    }
+
+    private var viewPanel: some View {
+        let groups = self.groups // fingerprint once, not once per segment
+        return VStack(alignment: .leading, spacing: 16) {
+            viewPanelSection("Show") {
+                ViewPanelSegments(
+                    options: SidebarCategory.allCases,
+                    selection: selectedCategory,
+                    label: { "\($0.rawValue)  \(count(for: $0, in: groups))" }
+                ) { category in
+                    withAnimation(MagpieTheme.uiMotion) { selectedCategory = category }
+                }
+            }
+
+            viewPanelSection("Color", trailing: activeColorFilter == nil ? nil : AnyView(
+                Button("Clear") {
+                    withAnimation(MagpieTheme.uiMotion) { activeColorFilter = nil }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(MagpieTheme.accent)
+            )) {
+                HStack(spacing: 0) {
+                    ForEach(BaseColor.allCases) { base in
+                        ColorFilterSwatch(base: base, isActive: activeColorFilter == base) {
+                            withAnimation(MagpieTheme.uiMotion) {
+                                activeColorFilter = (activeColorFilter == base) ? nil : base
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+
+            viewPanelSection("Sort") {
+                ViewPanelSegments(
+                    options: SortOrder.allCases,
+                    selection: sortOrder,
+                    label: { $0.shortLabel }
+                ) { order in
+                    withAnimation(MagpieTheme.uiMotion) { sortOrder = order }
+                }
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    viewPanelCaption("Columns")
+                    Text("Or pinch on the trackpad")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer()
+                columnStepper
+                    .padding(.horizontal, 2)
+                    .background(Capsule().fill(Color.primary.opacity(0.05)))
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
+    }
+
+    private func viewPanelCaption(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 10, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(.secondary)
+    }
+
+    private func viewPanelSection<Content: View>(
+        _ title: String,
+        trailing: AnyView? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                viewPanelCaption(title)
+                Spacer()
+                if let trailing { trailing }
+            }
+            .frame(height: 14)
+            content()
+        }
     }
 
     private var columnStepper: some View {
@@ -1446,7 +1563,7 @@ struct GalleryGridView: View {
                     .monospacedDigit()
             }
             .foregroundStyle(ink)
-            .frame(minWidth: 31)
+            .frame(minWidth: 40)
             stepperButton("plus", enabled: columns < 6, help: "More columns") { setColumns(columns + 1) }
         }
         .foregroundStyle(ink)
@@ -1471,44 +1588,21 @@ struct GalleryGridView: View {
         .help(help)
     }
 
-    // MARK: - Color Filter Swatches
-
-    private var colorFilterRow: some View {
-        HStack(spacing: 8) {
-            ForEach(BaseColor.allCases) { base in
-                ColorFilterSwatch(
-                    base: base,
-                    isActive: activeColorFilter == base
-                ) {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        activeColorFilter = (activeColorFilter == base) ? nil : base
-                    }
-                }
+    /// Trackpad pinch on the grid changes the column count: spreading the
+    /// fingers makes cards bigger (fewer columns), pinching makes them smaller.
+    /// One column per ~30 % of pinch, with a light haptic tick on each step.
+    private var pinchToResize: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let start = pinchStartColumns ?? columnCount
+                if pinchStartColumns == nil { pinchStartColumns = start }
+                let steps = (log(max(value.magnification, 0.01)) / log(1.3)).rounded()
+                let target = min(6, max(2, start - steps))
+                guard target != columnCount else { return }
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                withAnimation(MagpieTheme.uiMotion) { columnCount = target }
             }
-        }
-    }
-
-    private var sortMenu: some View {
-        Menu {
-            ForEach(SortOrder.allCases) { order in
-                Button(order.rawValue) {
-                    sortOrder = order
-                }
-            }
-        } label: {
-            // One Text so the borderless Menu can't reorder icon and title.
-            (Text(sortOrder.rawValue).font(.system(size: 13, weight: .semibold))
-             + Text("  ")
-             + Text(Image(systemName: "chevron.down")).font(.system(size: 9, weight: .bold)))
-            .foregroundStyle(isDarkMode ? Color.white.opacity(0.9) : Color(white: 0.13))
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .contentShape(Rectangle())
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .focusable(false)
-        .fixedSize()
+            .onEnded { _ in pinchStartColumns = nil }
     }
 
     // MARK: - Masonry Grid
@@ -1559,13 +1653,20 @@ struct GalleryGridView: View {
                                         // .animation(value: selectedAsset != nil).
                                         selectedAsset = asset
                                     },
-                                    onContextMenu: { point in
-                                        withAnimation(MagpieTheme.menuMotion) {
-                                            contextTarget = ContextTarget(asset: asset, point: point)
+                                    onHoverChange: { hovering in
+                                        if hovering {
+                                            hoveredCard.asset = asset
+                                        } else if hoveredCard.asset === asset {
+                                            hoveredCard.asset = nil
                                         }
                                     }
                                 )
                                 .equatable() // skip cards whose inputs didn't change
+                                // When the column count changes, a card that lands
+                                // in another column is a new view there. Matching
+                                // it by id makes it glide from its old spot to the
+                                // new one instead of fading out and in (the blink).
+                                .matchedGeometryEffect(id: asset.id, in: gridNamespace)
                                 .transition(.asymmetric(
                                     insertion: .opacity.combined(with: .scale(scale: 0.94)),
                                     removal: .opacity.combined(with: .scale(scale: 0.96))
@@ -1580,11 +1681,24 @@ struct GalleryGridView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            // One right-click catcher for the whole grid instead of one per
+            // card. Each per-card catcher was an embedded AppKit view, and the
+            // window re-measured all of them (with their rounded shapes) on
+            // every scroll event and frame — measured at ~30% of main-thread
+            // time while scrolling. The hovered card tells us the target.
+            .onRightClick(in: .named("gallerySpace")) { point in
+                // Skip a stale hover (the card was removed while under the pointer).
+                guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
+                withAnimation(MagpieTheme.menuMotion) {
+                    contextTarget = ContextTarget(asset: asset, point: point)
+                }
+            }
             .scrollTopFade()
             #if DEBUG
             .debugInitialScroll()
             #endif
         }
+        .simultaneousGesture(pinchToResize)
     }
 
     // MARK: - Collection Stack Cards (library header row)
@@ -2148,6 +2262,11 @@ struct GallerySearchField: View {
     var isFocused: FocusState<Bool>.Binding
 
     @State private var text: String
+    @State private var isHovered = false
+    /// Watches clicks while the field is focused, to drop focus on a click
+    /// anywhere else (SwiftUI on macOS keeps a text field focused otherwise).
+    @State private var clickMonitor: Any?
+    @Environment(\.colorScheme) private var colorScheme
 
     init(query: Binding<String>, isFocused: FocusState<Bool>.Binding) {
         _query = query
@@ -2158,15 +2277,18 @@ struct GallerySearchField: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+        let focused = isFocused.wrappedValue
+        let dark = colorScheme == .dark
+        let ink = dark ? Color.white.opacity(0.55) : Color(red: 110/255, green: 110/255, blue: 116/255)
 
-            TextField("Search...", text: $text)
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(focused ? Color.primary.opacity(0.8) : ink)
+
+            TextField("", text: $text, prompt: Text("Search").foregroundStyle(ink))
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .frame(width: 150)
+                .font(.system(size: 13, weight: .medium))
                 .focused(isFocused)
                 .onKeyPress(.escape) {
                     text = ""
@@ -2174,28 +2296,62 @@ struct GallerySearchField: View {
                     return .handled
                 }
 
-            // Keeps its width when hidden so the field doesn't jump.
-            Button {
-                text = ""
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+            // Right edge: clear button while there's text, else the ⌘F hint.
+            ZStack {
+                if !text.isEmpty {
+                    Button {
+                        text = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(ink)
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity.combined(with: .scale(scale: 0.7)))
+                } else if !focused {
+                    Text("⌘F")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(ink.opacity(0.8))
+                        .padding(.horizontal, 5)
+                        .frame(height: 18)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.primary.opacity(dark ? 0.10 : 0.06))
+                        )
+                        .transition(.opacity)
+                }
             }
-            .buttonStyle(.plain)
-            .opacity(text.isEmpty ? 0 : 1)
-            .disabled(text.isEmpty)
+            .fixedSize()
+            .frame(minWidth: 18, alignment: .trailing)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.leading, 12)
+        .padding(.trailing, 7)
+        // Grows a little while typing, like Finder's search.
+        .frame(width: focused || !text.isEmpty ? 236 : 184, height: 32)
+        .contentShape(Capsule())
+        .onTapGesture { isFocused.wrappedValue = true }
+        // Flat, quiet field (no pill shadow) — matches the borderless toolbar.
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(MagpieTheme.hairline, lineWidth: 1)
-                )
+            Capsule().fill(MagpieTheme.fg(focused ? 0.09 : (isHovered ? 0.08 : 0.06)))
         )
+        .overlay(
+            // Focus ring: a soft accent rim instead of the system blue box.
+            Capsule()
+                .strokeBorder(MagpieTheme.accent.opacity(focused ? (dark ? 0.7 : 0.55) : 0), lineWidth: 1.5)
+                .padding(-1)
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.primary.opacity(isHovered && !focused ? 0.08 : 0), lineWidth: 1)
+        )
+        .onHover { isHovered = $0 }
+        .onChange(of: focused) { _, isNowFocused in
+            if isNowFocused { startClickMonitor() } else { stopClickMonitor() }
+        }
+        .onDisappear { stopClickMonitor() }
+        .animation(MagpieTheme.uiMotion, value: focused)
+        .animation(MagpieTheme.microMotion, value: text.isEmpty)
+        .animation(MagpieTheme.microMotion, value: isHovered)
         // Debounce: commit once typing pauses, clear instantly.
         .task(id: text) {
             if text.isEmpty {
@@ -2206,6 +2362,78 @@ struct GallerySearchField: View {
             guard !Task.isCancelled, query != text else { return }
             query = text
         }
+    }
+}
+
+extension GallerySearchField {
+    /// A click that doesn't land in a text field ends the search editing.
+    /// The click itself still goes through (cards, buttons… keep working).
+    fileprivate func startClickMonitor() {
+        guard clickMonitor == nil else { return }
+        let focus = isFocused
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            guard let window = event.window, let content = window.contentView else { return event }
+            let hit = content.hitTest(content.convert(event.locationInWindow, from: nil))
+            let inTextField = hit is NSTextView || hit is NSTextField
+                || hit?.superview is NSTextField || hit?.superview?.superview is NSTextField
+            if !inTextField {
+                focus.wrappedValue = false
+                window.makeFirstResponder(nil)
+            }
+            return event
+        }
+    }
+
+    fileprivate func stopClickMonitor() {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+    }
+}
+
+// MARK: - View panel
+
+/// Compact segmented control used in the "View" panel; the selected segment
+/// slides between options.
+struct ViewPanelSegments<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    let selection: Option
+    let label: (Option) -> String
+    let onSelect: (Option) -> Void
+
+    @Namespace private var namespace
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = option == selection
+                Button { onSelect(option) } label: {
+                    Text(label(option))
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
+                                    .elevation(.low)
+                                    .matchedGeometryEffect(id: "segment", in: namespace)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06))
+        )
+        .animation(MagpieTheme.uiMotion, value: selection)
     }
 }
 

@@ -309,7 +309,19 @@ struct SettingsView: View {
     let onImportClaude: () -> String
     let onDismiss: () -> Void
 
-    @State private var tab: SettingsTab = .general
+    @State private var tab: SettingsTab
+
+    init(
+        initialTab: SettingsTab = .general,
+        onLoadDemo: @escaping () -> Void,
+        onImportClaude: @escaping () -> String,
+        onDismiss: @escaping () -> Void
+    ) {
+        _tab = State(initialValue: initialTab)
+        self.onLoadDemo = onLoadDemo
+        self.onImportClaude = onImportClaude
+        self.onDismiss = onDismiss
+    }
     @State private var store = AIProviderStore()
     @State private var detector = CLIAgentDetector()
     @State private var keyMonitor: Any?
@@ -508,9 +520,7 @@ struct GeneralSettingsView: View {
             get: { ThemeStore.shared.mode.rawValue },
             set: { value in
                 guard let value, let mode = ThemeMode(rawValue: value) else { return }
-                withAnimation(MagpieTheme.overlayMotion) {
-                    ThemeStore.shared.mode = mode
-                }
+                ThemeStore.shared.setMode(mode)
             }
         )
     }

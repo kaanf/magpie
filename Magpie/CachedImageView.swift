@@ -56,6 +56,9 @@ struct CachedImageView: View {
     }
 
     /// Best synchronously-available cached image for the current path, or nil.
+    /// Prefers one at least as sharp as wanted; otherwise falls back to the
+    /// sharpest smaller one, so a card re-created by a relayout (column count
+    /// change) shows its picture at once instead of a blank placeholder.
     private func bestCachedImage() -> (image: NSImage, bucket: Int)? {
         if let cached = ImageCache.shared.cachedFullImage(for: relativePath) {
             return (cached, Int.max)
@@ -63,6 +66,11 @@ struct CachedImageView: View {
         guard let maxSize = maxSize else { return nil }
         let wanted = ImageCache.bucket(for: maxSize)
         for bucket in ImageCache.thumbnailBuckets.reversed() where bucket >= wanted {
+            if let cached = ImageCache.shared.cachedThumbnail(for: relativePath, maxSize: CGFloat(bucket)) {
+                return (cached, bucket)
+            }
+        }
+        for bucket in ImageCache.thumbnailBuckets.reversed() where bucket < wanted {
             if let cached = ImageCache.shared.cachedThumbnail(for: relativePath, maxSize: CGFloat(bucket)) {
                 return (cached, bucket)
             }
@@ -88,17 +96,21 @@ struct CachedImageView: View {
         hasFailed = false
         loadTask?.cancel()
 
-        // Synchronous cache hit — swap immediately, no spinner
+        // Synchronous cache hit — show it immediately, no spinner and no
+        // fade (a fade-in from empty is exactly the "blink" on relayout).
         if let cached = bestCachedImage() {
-            if isUpgrade {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) {
                 self.image = cached.image
-            } else {
-                withAnimation(MagpieTheme.fade) { self.image = cached.image }
+                self.loadedPath = path
+                self.loadedBucket = cached.bucket
+                self.isLoading = false
             }
-            self.loadedPath = path
-            self.loadedBucket = cached.bucket
-            self.isLoading = false
-            return
+            // Only a smaller cached size was there: keep it on screen and
+            // fetch the sharp one quietly (handled as an upgrade below).
+            guard cached.bucket < wanted else { return }
+            return loadUpgrade(path: path, wanted: wanted)
         }
 
         // Upgrading resolution: keep the current (softer) image on screen while
@@ -141,6 +153,17 @@ struct CachedImageView: View {
                     self.hasFailed = true
                 }
             }
+        }
+    }
+
+    /// Loads a sharper bitmap while the current one stays visible.
+    private func loadUpgrade(path: String, wanted: Int) {
+        guard let maxSize else { return }
+        loadTask = Task {
+            let sharper = await ImageCache.shared.thumbnail(for: path, maxSize: maxSize)
+            guard !Task.isCancelled, path == relativePath, let sharper else { return }
+            self.image = sharper
+            self.loadedBucket = wanted
         }
     }
 

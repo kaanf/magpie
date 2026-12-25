@@ -505,6 +505,9 @@ struct ContentView: View {
         // it also follows macOS when the user picked "System".
         .magpieColorScheme()
         .onAppear {
+            #if SCROLLBENCH
+            ScrollBench.start()
+            #endif
             LibraryManager.ensureActive(context: modelContext)
             HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()

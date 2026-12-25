@@ -87,6 +87,21 @@ struct MagpieApp: App {
         .modelContainer(sharedModelContainer)
         .defaultSize(Self.defaultWindowSize)
         .commands {
+            // The app draws its own settings/about window (an in-window
+            // overlay), so there is no `Settings` scene — and without one macOS
+            // leaves "Settings…" out of the Magpie menu. Add both items back
+            // and route them to the in-app window.
+            CommandGroup(replacing: .appInfo) {
+                Button("About Magpie") {
+                    NotificationCenter.default.post(name: .magpieOpenSettings, object: SettingsTab.about)
+                }
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    NotificationCenter.default.post(name: .magpieOpenSettings, object: SettingsTab.general)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
             SidebarCommands()
             ToolbarCommands()
             CommandGroup(after: .sidebar) {

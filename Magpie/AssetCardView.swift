@@ -15,9 +15,11 @@ struct AssetCardView: View {
     let isTrashView: Bool
     var maxImageSize: CGFloat = 500
     let onSelect: () -> Void
-    /// Right-click — reports the card's frame (in the gallery space) so the
-    /// custom context menu can position itself.
-    let onContextMenu: (CGPoint) -> Void
+    /// Reports pointer enter/exit. The gallery keeps the hovered card so one
+    /// shared right-click catcher knows which asset a right-click targets —
+    /// a per-card AppKit catcher made every scroll event slower (see
+    /// `GalleryGridView.masonryGrid`).
+    let onHoverChange: (Bool) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     private var isDarkMode: Bool { colorScheme == .dark }
@@ -50,12 +52,10 @@ struct AssetCardView: View {
             .animation(MagpieTheme.uiMotion, value: isSelected)
             .onHover { hovering in
                 isHovered = hovering
+                onHoverChange(hovering)
             }
             .onTapGesture {
                 onSelect()
-            }
-            .onRightClick(in: .named("gallerySpace")) { point in
-                onContextMenu(point)
             }
     }
 
@@ -122,6 +122,22 @@ struct AssetCardView: View {
             case .skill:
                 skillCard
             }
+        }
+        .modifier(MediaSlot(ratio: mediaAspectRatio))
+    }
+
+    /// Stored width ÷ height for media cards, nil when unknown or not media.
+    /// Reserving this shape up front gives the card its final height before
+    /// the thumbnail loads. Without it the loading placeholder is only a few
+    /// points tall, so cards recreated above the viewport (LazyVStack) grow
+    /// after appearing and the grid jumps while scrolling up.
+    private var mediaAspectRatio: CGFloat? {
+        switch asset.assetType {
+        case .image, .gif, .video:
+            guard asset.imageWidth > 0, asset.imageHeight > 0 else { return nil }
+            return asset.aspectRatio
+        default:
+            return nil
         }
     }
 
@@ -216,6 +232,22 @@ struct AssetCardView: View {
 
     private var codeSnippetCard: some View {
         SnippetCardContent(asset: asset, isDarkMode: isDarkMode)
+    }
+}
+
+/// Locks a media card to its known aspect ratio (no-op when unknown).
+private struct MediaSlot: ViewModifier {
+    let ratio: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let ratio {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .aspectRatio(ratio, contentMode: .fit)
+                .clipped()
+        } else {
+            content
+        }
     }
 }
 

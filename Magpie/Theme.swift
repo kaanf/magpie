@@ -45,7 +45,18 @@ final class ThemeStore {
     var colorScheme: ColorScheme { isDark ? .dark : .light }
 
     /// The toolbar sun/moon button: switch to the opposite of what's on screen.
-    func toggle() { mode = isDark ? .light : .dark }
+    func toggle() { setMode(isDark ? .light : .dark) }
+
+    /// Changes the theme with a short cross-fade (see `ThemeTransition`).
+    func setMode(_ newMode: ThemeMode) {
+        guard newMode != mode else { return }
+        let changesLook = (newMode == .system ? systemIsDark : newMode == .dark) != isDark
+        if changesLook {
+            ThemeTransition.run { self.mode = newMode }
+        } else {
+            mode = newMode
+        }
+    }
 
     private var observer: NSObjectProtocol?
 
@@ -65,6 +76,52 @@ final class ThemeStore {
             // The global default can lag the notification slightly.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 self?.systemIsDark = ThemeMode.systemIsDark
+            }
+        }
+    }
+}
+
+/// Cross-fades a theme switch instead of flipping it in one frame.
+///
+/// Cheap by design: one snapshot of the window's content is laid over it, the
+/// theme changes underneath in a single re-render, then the snapshot fades out
+/// on the GPU (Core Animation opacity). No SwiftUI view animates colours, so
+/// a full grid costs nothing extra. Skipped when Reduce Motion is on.
+enum ThemeTransition {
+    static let duration: TimeInterval = 0.18
+
+    static func run(_ change: () -> Void) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let window = NSApp.keyWindow ?? NSApp.mainWindow,
+              let content = window.contentView,
+              let container = content.superview,
+              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+        else {
+            change()
+            return
+        }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        let snapshot = NSImage(size: content.bounds.size)
+        snapshot.addRepresentation(rep)
+
+        let cover = NSImageView(frame: content.frame)
+        cover.image = snapshot
+        cover.imageScaling = .scaleAxesIndependently
+        cover.autoresizingMask = [.width, .height]
+        cover.wantsLayer = true
+        // Directly above the content, still below the traffic lights.
+        container.addSubview(cover, positioned: .above, relativeTo: content)
+
+        change()
+
+        // Let SwiftUI draw the new theme under the cover first, then fade it.
+        DispatchQueue.main.async {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = duration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                cover.animator().alphaValue = 0
+            } completionHandler: {
+                cover.removeFromSuperview()
             }
         }
     }
