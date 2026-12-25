@@ -14,6 +14,10 @@ struct AssetCardView: View {
     let isSelected: Bool
     let isTrashView: Bool
     var maxImageSize: CGFloat = 500
+    /// Fixed card height from the virtual grid (`VirtualMasonryGrid`), which
+    /// places cards before they're built. Content is top-aligned in it and the
+    /// card background fills it. nil = size to content (the column grid).
+    var slotHeight: CGFloat? = nil
     let onSelect: () -> Void
     /// Reports pointer enter/exit. The gallery keeps the hovered card so one
     /// shared right-click catcher knows which asset a right-click targets —
@@ -41,7 +45,12 @@ struct AssetCardView: View {
         let cardBackground = isDarkMode ? Color.white.opacity(0.04) : Color.white.opacity(0.4)
         
         return imageContent
+            // In a fixed slot, text cards keep their natural height (the slot
+            // is a measured estimate; a few points short must not squeeze a
+            // two-line title into one). Any overflow is clipped by the shape.
+            .fixedSize(horizontal: false, vertical: slotHeight != nil && asset.isTextAsset)
             .frame(maxWidth: .infinity)
+            .frame(height: slotHeight, alignment: .top)
             .background(cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(cardBorder)
@@ -264,5 +273,6 @@ extension AssetCardView: Equatable {
             && lhs.isSelected == rhs.isSelected
             && lhs.isTrashView == rhs.isTrashView
             && lhs.maxImageSize == rhs.maxImageSize
+            && lhs.slotHeight == rhs.slotHeight
     }
 }

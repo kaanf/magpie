@@ -1,7 +1,9 @@
 # Sanal masonry grid ("tek masa") — tasarım notu
 
-> Durum: **Planlandı, henüz yapılmadı.** Deneme olarak yazılacak; eski grid
-> silinmeden yanında tutulacak ve ikisi ölçülerek karşılaştırılacak.
+> Durum: **İlk sürüm yazıldı (2026-12-25), gizli bayrak arkasında.** Eski grid
+> varsayılan olarak duruyor. Yeni grid `Magpie/VirtualMasonryGrid.swift` içinde,
+> `--args -virtualGrid YES` ya da `defaults write <bundle id> virtualGrid -bool YES`
+> ile açılıyor. Sonuçlar ve kalan işler en altta.
 
 ## Neden?
 
@@ -51,6 +53,51 @@ Grid'i tek bir "masa" olarak kendimiz yazacağız:
   karede yeniden hesaplanır ve kaydırma yavaşlar.
 - Görünür kartları bulmak için kartlar y'ye göre sıralı tutulur ve ikili arama
   yapılır (her sütun kendi içinde zaten y'ye göre sıralı).
+
+### Sütun değişimi animasyonu (araştırmadan sonra eklendi)
+
+Sanallaştırmada yalnızca görünen kartlar çizildiği için iki tuzak var:
+
+1. **Animasyon sırasında eski ve yeni görünenlerin birleşimi çizilmeli.**
+   Sadece yeni görünenler çizilirse, ekrana yeni giren kartlar kaymak yerine
+   aniden belirir, çıkanlar da kaybolur. Akış iki adımlı:
+   - **Adım 1 (animasyonsuz, tek kare):** Eski yerleşim korunur. Yeni yerleşimde
+     görünecek ama şu an çizilmeyen kartlar, **eski yerlerinde** (ekran dışında)
+     çizime eklenir.
+   - **Adım 2 (animasyonlu):** Yeni yerleşime geçilir. Eski görünenler de
+     animasyon bitene kadar (~0,35 sn) çizimde tutulur, sonra bırakılır.
+   - Yalnızca ekranın kendisine giren ya da çıkan kartlar eklenir, yedek
+     ekranlar eklenmez. Yani bu kısa an için ek kart sayısı birkaç düzineyi geçmez.
+     Hem öncesinde hem sonrasında ekran dışında kalan kartlar hiç çizilmez.
+2. **Kaydırma konumu bir karta göre korunmalı.** Sütun sayısı değişince toplam
+   yükseklik de değişir. En üstte görünen kart kimliğiyle hatırlanır, yeni
+   yerleşimde aynı kart ekranda aynı yükseklikte kalacak şekilde kaydırma
+   konumu düzeltilir. Bu düzeltme kartların kaymasıyla aynı animasyonla yapılır.
+   (LazyLayoutKit de kimliğe dayalı sabitleme kullanıyor.)
+
+Pencere genişliği değişince (canlı yeniden boyutlandırma) animasyon yapılmaz,
+yeni yerleşim anında uygulanır.
+
+### Kart yükseklikleri önceden bilinmeli
+
+Sanal yerleşim her kartın yüksekliğini kart çizilmeden önce bilmek zorunda.
+- Resim, gif, video, link: yükseklik = genişlik ÷ en-boy oranı (zaten biliniyor).
+- Yazı kartları (skill, MCP, snippet) şu an içeriklerine göre boy alıyor. Yeni
+  grid'de yükseklikleri kart çizilmeden önce yazı ölçümüyle (`NSFont` satır
+  yüksekliği + satır kaydırma ölçümü) hesaplanır ve sonuç saklanır. Kart bu
+  yükseklikte, içerik üste hizalı çizilir.
+
+### Araştırma özeti (2026-12-25)
+
+- SwiftUI `Layout` protokolü eager çalışıyor: bütün alt view'ları baştan
+  yaratıyor. Apple WWDC26'da "sadece eager, Feedback açın" dedi. Bu yüzden
+  büyük kütüphane için uygun değil.
+- `LazyVStack` yükseklikleri tahmin ediyor ve kaydırdıkça düzeltiyor, gerçek
+  masonry için uygun değil.
+- Topluluğun çözümü (LazyLayoutKit, macOS 15+, `onScrollGeometryChange` üzerine)
+  bu spec'teki fikirle aynı. Ama değişiklikleri animasyonsuz uyguluyor, bu yüzden
+  kütüphane olarak değil fikir kaynağı olarak kullanılıyor.
+- Proje hedefi macOS 26.5, gerekli API'lerin hepsi mevcut.
 
 ## Korunması gerekenler (mevcut davranış)
 
@@ -129,3 +176,81 @@ SwiftUI sanallaştırması kaydırmada geride kalırsa alternatif: `NSCollection
 + özel masonry `NSCollectionViewLayout`, `NSViewRepresentable` ile sarılır. Hücre
 yeniden kullanımı ve kimlik korumayı AppKit yapar. Ama kart içeriği (`AssetCardView`)
 için `NSHostingView` hücreleri gerekir, bu yüzden daha büyük bir iş.
+
+## İlk sürüm sonuçları (2026-12-25)
+
+Yapılanlar:
+- `VirtualMasonryLayout`: saf yerleşim hesabı (en kısa sütun, gerçek yükseklikler,
+  sütun başına ikili arama). `GalleryDerivedCache.virtualLayout(...)` içinde
+  memoize. Yazı kartlarının yükseklikleri ölçülüp (id, genişlik, içerik) anahtarıyla saklanıyor.
+- `VirtualMasonryGrid`: ScrollView + 400 pt'lik parçalarla görünür pencere +
+  tek tuval üzerinde `offset` ile kartlar. Kart kimliği asset id'si.
+- Sütun değişimi iki adımlı. Animasyon süresince çizilen kart kümesi
+  **donduruluyor**: kaydırma penceresi geçici olarak devre dışı kalıyor ve
+  ekleme/silme efekti `.identity` oluyor. İlk denemede yedek kartlar animasyonun
+  içinde soluklaşarak eklenip yarı saydam "hayalet" görüntü oluşturuyordu; bu
+  dondurmayla düzeldi.
+- `AssetCardView.slotHeight`: kart verilen yüksekliği dolduruyor, içerik üste hizalı.
+
+Sütun değişimi (`-debugOpenMenu columns`, 30 fps kare kare): 4→2, 2→5, 5→3
+geçişlerinin üçünde de boş kart, yükleniyor simgesi ya da yarı saydam kart yok.
+Kartlar yeni yerlerine kayıyor.
+
+ScrollBench (Release, 60 Hz, aynı kütüphane, dönüşümlü):
+
+| Varyant | avgFPS | lateFrames | worst | hitchTime |
+|---|---|---|---|---|
+| Eski grid (sütunlar) | 59.9 / 59.9 | 5 / 7 | 33.3 / 33.3 ms | 1.2 / 1.6 ms/s |
+| Yeni grid (sanal) | 59.9 / 59.8 | 6 / 12 | 33.3 / 33.3 ms | 1.4 / 2.8 ms/s |
+
+İkisi dalgalanma aralığında. Yeni grid kötü değil, ama belirgin şekilde daha iyi de değil.
+
+Not: Uygulama doğrudan binary'den başlatılınca pencere açılmıyor. Bench için
+binary'yi başlattıktan sonra `open -a <Magpie.app>` ile pencereyi açtır.
+
+### Büyük kütüphane testi (2026-12-25)
+
+Test ortamı (`Magpie/DebugSeed.swift`, sadece DEBUG / SCROLLBENCH):
+- `MAGPIE_STORE_DIR=<klasör>` ayrı bir veritabanı kullanır, `MAGPIE_SEED_ASSETS=2000`
+  boşsa doldurur. Resimler MagpieAssets'teki mevcut dosyalara sadece referans
+  verir, dosyalar kopyalanmaz ya da silinmez. Her 12 karttan biri yazı kartıdır.
+- Uygulamanın **ayrı bundle id'li bir kopyası** ile çalıştır (`PlistBuddy` ile
+  `CFBundleIdentifier` değiştir, `codesign --force --sign -`, `PlugIns` sil).
+  Böylece UserDefaults (aktif kütüphane, sütunlar) gerçek uygulamadan ayrı kalır.
+- ⚠️ Test modunda Safari köprüsü, MCP sunucusu ve ekran görüntüsü kısayolu
+  **başlatılmaz**. İlk denemede başlıyorlardı ve kullanıcının Safari'den yaptığı
+  2 kayıt test veritabanına gitti.
+
+ScrollBench, 2.000 asset (36 farklı resim tekrar ediyor), Release, 60 Hz, dönüşümlü:
+
+| Varyant | avgFPS | missedFrames | worst | hitchTime |
+|---|---|---|---|---|
+| Eski grid (sütunlar) | 59.7 / 59.7 | 22 / 21 | 76.5 / 94.7 ms | 5.0 / 4.7 ms/s |
+| Yeni grid (sanal) | 59.8 / 59.8 | 17 / 17 | 33.9 / 33.3 ms | 4.0 / 4.0 ms/s |
+
+Yeni grid büyük kütüphanede daha iyi. En önemlisi, eski grid'deki 75–95 ms'lik
+uzun takılmalar yeni grid'de hiç yok.
+
+Diğer kontroller:
+- [x] Genişlik: içerik genişliği artık ScrollView'ın **içinden** ölçülüyor. Fare
+      bağlıyken klasik kaydırma çubuğu ~16 pt yer kaplıyor; ilk sürüm bunu
+      hesaba katmıyordu ve grid sağdan taşıyordu.
+- [x] Yazı kartları (`AppFeatures.textAssets` geçici olarak açılarak test edildi;
+      uygulamada şu an kapalı): ölçülen yükseklik gerçek yükseklikten en fazla
+      ~3 pt farklı. Kartta `fixedSize(vertical:)` kullanılıyor, böylece birkaç
+      pt'lik eksik iki satırlık başlığı tek satıra sıkıştırmıyor.
+      Sütun dağılımı eski grid'den biraz farklı. Bunun sebebi yeni grid'in tahmini
+      oran yerine gerçek yükseklikleri kullanması; bu beklenen bir fark.
+- [x] Canlı pencere boyutlandırma: ilk sürümde sütun sayısı aynı kalsa bile kartlar
+      sütunlar arasında zıplıyordu. Sütun seçimi piksel yüksekliklerle yapılıyordu;
+      sabit 16 pt boşluk yüzünden "en kısa sütun" genişliğe göre değişiyordu.
+      Artık sütun seçimi eski grid'deki gibi genişlikten bağımsız birimlerle
+      (1 / oran) yapılıyor, gerçek yükseklikler sadece y konumu için kullanılıyor.
+      Dağılım eski grid'le aynı.
+- [x] Kaydırılmış konumda sütun değişimi (4→2→5→3): üstteki kartlar ekranda kalıyor.
+
+Kalan işler (varsayılan yapmadan önce):
+- [ ] Kart ekleme/silme, çöp kutusu, koleksiyon detayı, sağ tık, pinch: elle kontrol
+- [ ] Açılış süresi ölçümü (2.000 asset)
+- [ ] Çok sayıda farklı resimli gerçek bir kütüphanede kaydırma (test kütüphanesinde
+      36 resim tekrar ettiği için küçük resim önbelleği işi kolaylaştırıyor)

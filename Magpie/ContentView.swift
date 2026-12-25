@@ -509,6 +509,12 @@ struct ContentView: View {
             ScrollBench.start()
             #endif
             LibraryManager.ensureActive(context: modelContext)
+            #if DEBUG || SCROLLBENCH
+            DebugSeed.seedIfRequested(context: modelContext)
+            // A test store must never receive Safari saves or MCP writes meant
+            // for the real library: don't open the local ports at all.
+            if DebugSeed.storeDirectory != nil { return }
+            #endif
             HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()
             // Bring up the local MCP server if the user has enabled it (Settings → MCP Server).

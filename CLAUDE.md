@@ -336,7 +336,8 @@ API умеет лишь операции с библиотекой (не про�
 - [ ] Шаблоны проектов («лендинг», «телеграм-бот» — преднаполненные паки)
 - [ ] Quick Look (Space), Spotlight-индексация
 - [ ] Виртуализированная masonry-сетка «единый стол» (карточки не пересоздаются при смене
-      колонок) — спецификация и план замеров в `VIRTUAL_MASONRY_SPEC.md`
+      колонок) — **первая версия сделана за флагом `virtualGrid`** (по умолчанию старая сетка);
+      результаты замеров и оставшиеся проверки — в `VIRTUAL_MASONRY_SPEC.md`
 - [ ] Умные предложения коллекций (группировка Unsorted, «подходит к коллекции») —
       спецификация в `SMART_COLLECTIONS_SPEC.md`, дизайн — Cape, кадр 11
 
@@ -407,6 +408,10 @@ Magpie/
 ├── AssetDetailView.swift        — полноэкранный просмотр + навигация
 ├── InspectorView.swift          — правая панель метаданных (промпт, теги, chips)
 ├── CachedImageView.swift        — async-загрузка изображений с кешем
+├── VirtualMasonryGrid.swift     — экспериментальная виртуальная masonry-сетка («единый стол»),
+│                                   включается скрытым флагом `virtualGrid` (см. VIRTUAL_MASONRY_SPEC.md)
+├── DebugSeed.swift              — только DEBUG/SCROLLBENCH: тестовая БД (`MAGPIE_STORE_DIR`) +
+│                                   наполнение (`MAGPIE_SEED_ASSETS`) для замеров на большой библиотеке
 ├── FileManagerHelper.swift      — файлы, ImageCache, DominantColorExtractor
 ├── ColorIndex.swift             — 7 цветовых корзин, классификация, последовательная индексация
 ├── CustomContextMenu.swift      — правый клик: ловец + тёмное меню (AssetContextMenuView)

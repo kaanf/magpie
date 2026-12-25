@@ -101,6 +101,9 @@ struct GalleryGridView: View {
     // re-filters every asset of every library).
     @State private var selectedCategory: SidebarCategory = .all
     @AppStorage(GridDensity.key) private var columnCount: Double = 4
+    /// Experimental virtual grid (VIRTUAL_MASONRY_SPEC.md). Hidden: set with
+    /// `defaults write` or `--args -virtualGrid YES`.
+    @AppStorage("virtualGrid") private var virtualGrid = false
     @State private var isImporting = false
 
     /// The rendered theme (source of truth: ThemeStore, applied at the root).
@@ -1623,7 +1626,59 @@ struct GalleryGridView: View {
         return CGFloat(ImageCache.bucket(for: longestPx))
     }
 
+    /// Library / collection grid. The hidden `virtualGrid` default switches to
+    /// the experimental one-canvas grid (VIRTUAL_MASONRY_SPEC.md) while the two
+    /// are measured side by side.
+    @ViewBuilder
     private func masonryGrid(_ items: [AssetItem], showsCollectionRow: Bool = true) -> some View {
+        if virtualGrid {
+            virtualMasonryGrid(items, showsCollectionRow: showsCollectionRow)
+        } else {
+            columnMasonryGrid(items, showsCollectionRow: showsCollectionRow)
+        }
+    }
+
+    private func virtualMasonryGrid(_ items: [AssetItem], showsCollectionRow: Bool) -> some View {
+        // `width` is the measured content width (without the 28 pt margins).
+        VirtualMasonryGrid(makeLayout: { width in
+            // Same column rule as distributeToColumns: about 160 pt minimum per column.
+            let columns = min(max(1, Int(columnCount)), max(1, Int((width + 56) / 160)))
+            return derived.virtualLayout(items, columns: columns, width: width, spacing: 16)
+        }) {
+            if showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
+                && debouncedSearch.isEmpty {
+                collectionStackRow
+            }
+        } card: { asset, size in
+            AssetCardView(
+                asset: asset,
+                isSelected: selectedAsset?.id == asset.id,
+                isTrashView: isTrashView,
+                maxImageSize: thumbnailMaxSize(colWidth: size.width, aspectRatio: asset.aspectRatio),
+                slotHeight: size.height,
+                onSelect: { selectedAsset = asset },
+                onHoverChange: { hovering in
+                    if hovering {
+                        hoveredCard.asset = asset
+                    } else if hoveredCard.asset === asset {
+                        hoveredCard.asset = nil
+                    }
+                }
+            )
+            .equatable()
+        }
+        // Same single right-click catcher as the column grid (see there).
+        .onRightClick(in: .named("gallerySpace")) { point in
+            guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
+            withAnimation(MagpieTheme.menuMotion) {
+                contextTarget = ContextTarget(asset: asset, point: point)
+            }
+        }
+        .scrollTopFade()
+        .simultaneousGesture(pinchToResize)
+    }
+
+    private func columnMasonryGrid(_ items: [AssetItem], showsCollectionRow: Bool) -> some View {
         GeometryReader { geometry in
             let spacing: CGFloat = 16
             let columns = distributeToColumns(items, availableWidth: geometry.size.width)

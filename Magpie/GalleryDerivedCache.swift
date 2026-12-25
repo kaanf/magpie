@@ -119,6 +119,72 @@ final class GalleryDerivedCache {
         return columns
     }
 
+    // MARK: - Virtual masonry layout (experimental, see VIRTUAL_MASONRY_SPEC.md)
+
+    private var virtualLayout: VirtualMasonryLayout?
+
+    private struct TextHeightKey: Hashable {
+        var id: UUID
+        var width: CGFloat
+        var content: Int
+    }
+    /// Measured text-card heights, so a relayout only measures cards it
+    /// hasn't seen at this width. Cleared when it grows past a few widths' worth.
+    private var textHeights: [TextHeightKey: CGFloat] = [:]
+
+    /// Frames for every card, memoized on (item order + everything that sizes
+    /// a card, column count, content width).
+    func virtualLayout(_ items: [AssetItem], columns count: Int, width: CGFloat, spacing: CGFloat) -> VirtualMasonryLayout {
+        var hasher = Hasher()
+        hasher.combine(items.count)
+        var contentHashes: [Int] = []
+        contentHashes.reserveCapacity(items.count)
+        for item in items {
+            hasher.combine(item.id)
+            let content = Self.sizingHash(of: item)
+            contentHashes.append(content)
+            hasher.combine(content)
+        }
+        let key = VirtualMasonryLayout.Key(items: hasher.finalize(), columns: count, width: width)
+        if let virtualLayout, virtualLayout.key == key { return virtualLayout }
+
+        if textHeights.count > 20_000 { textHeights.removeAll(keepingCapacity: true) }
+        var index = 0
+        let layout = VirtualMasonryLayout.make(key: key, items: items, spacing: spacing) { item, colWidth in
+            defer { index += 1 }
+            switch item.assetType {
+            case .image, .gif, .video, .webLink:
+                return CardHeightMetrics.height(of: item, width: colWidth)
+            case .codeSnippet, .mcpServer, .skill:
+                let textKey = TextHeightKey(id: item.id, width: colWidth, content: contentHashes[index])
+                if let h = textHeights[textKey] { return h }
+                let h = CardHeightMetrics.height(of: item, width: colWidth)
+                textHeights[textKey] = h
+                return h
+            }
+        }
+        virtualLayout = layout
+        return layout
+    }
+
+    /// Everything a card's height depends on. Text fields are read only for
+    /// text cards, so media cards don't subscribe the grid to them.
+    private static func sizingHash(of item: AssetItem) -> Int {
+        var hasher = Hasher()
+        hasher.combine(item.assetType)
+        switch item.assetType {
+        case .image, .gif, .video, .webLink:
+            hasher.combine(item.layoutAspectRatio)
+        case .codeSnippet, .mcpServer, .skill:
+            hasher.combine(item.title)
+            hasher.combine(item.notes)
+            hasher.combine(item.prompt)
+            hasher.combine(item.codeLanguage)
+            hasher.combine(item.codeContent?.prefix(4000))
+        }
+        return hasher.finalize()
+    }
+
     // MARK: - Collection groups
 
     /// Live (not deleted, not trashed) assets, grouped by every collection they

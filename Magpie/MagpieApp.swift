@@ -59,7 +59,11 @@ struct MagpieApp: App {
 
     /// ~/Library/Application Support/Magpie/Magpie.store
     static let storeURL: URL = {
-        let dir = URL.applicationSupportDirectory.appendingPathComponent("Magpie", isDirectory: true)
+        var dir = URL.applicationSupportDirectory.appendingPathComponent("Magpie", isDirectory: true)
+        #if DEBUG || SCROLLBENCH
+        // Test store for large-library measurements (DebugSeed.swift).
+        if let testDir = DebugSeed.storeDirectory { dir = testDir }
+        #endif
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("Magpie.store")
     }()

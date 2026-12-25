@@ -301,7 +301,7 @@ struct SnippetCardContent: View {
         }
     }
 
-    private static func previewLines(_ code: String) -> [String] {
+    static func previewLines(_ code: String) -> [String] {
         var lines = String(code.prefix(2000))
             .replacingOccurrences(of: "\t", with: "  ")
             .components(separatedBy: .newlines)
