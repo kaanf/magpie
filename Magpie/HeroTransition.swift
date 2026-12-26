@@ -217,7 +217,7 @@ final class HeroTransition {
             canvas.setHeroHidden(assetID, true)
             flight.onLand = { [weak self, weak canvas] in
                 canvas?.setHeroHidden(assetID, false)
-                self?.endFlight(fadeOut: false)
+                self?.endFlight(fadeOut: true)
             }
             flight.fly(to: card.windowRect, corner: HeroMotion.cardCorner, lifted: false)
             return true
@@ -233,7 +233,9 @@ final class HeroTransition {
         canvas.setHeroHidden(assetID, true)
         flight.onLand = { [weak self, weak canvas] in
             canvas?.setHeroHidden(assetID, false)
-            self?.endFlight(fadeOut: false)
+            // The card is identical, so the fade only shows where the copy
+            // covered the navigation dock: the dock no longer pops back.
+            self?.endFlight(fadeOut: true)
         }
         flight.fly(to: card.windowRect, corner: HeroMotion.cardCorner, lifted: false)
         return true
@@ -265,8 +267,10 @@ private extension CGRect {
 
 // MARK: - The flying image
 
-/// A transparent view above the whole window (in the window's frame view,
-/// above the SwiftUI content and the toolbar) holding one image layer.
+/// A transparent view over the window's content (in the window's frame view,
+/// above the SwiftUI content) holding one image layer. It ends at the toolbar
+/// and clips there: a card half scrolled under the toolbar used to be drawn on
+/// top of it until the copy landed.
 private final class HeroOverlayView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -286,9 +290,14 @@ final class HeroFlight {
     /// `rect` in window coordinates. `lifted`: starts with the viewer's shadow.
     init?(window: NSWindow, contents: CGImage, from rect: CGRect, corner: CGFloat, dark: Bool, lifted: Bool = false) {
         guard let frameView = window.contentView?.superview else { return nil }
-        overlay = HeroOverlayView(frame: frameView.bounds)
+        var area = frameView.bounds
+        let toolbar = WindowChrome.shared.toolbarHeight
+        area.size.height -= toolbar
+        if frameView.isFlipped { area.origin.y += toolbar }
+        overlay = HeroOverlayView(frame: area)
         overlay.autoresizingMask = [.width, .height]
         overlay.wantsLayer = true
+        overlay.clipsToBounds = true
         frameView.addSubview(overlay, positioned: .above, relativeTo: nil)
 
         CATransaction.begin()

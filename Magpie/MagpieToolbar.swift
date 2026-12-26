@@ -29,6 +29,9 @@ enum ToolbarMetrics {
     static let groupSpacing: CGFloat = 12
     /// Space between buttons inside one group.
     static let itemSpacing: CGFloat = 8
+    /// Window edge → last control in macOS's toolbar: the same distance as
+    /// the traffic lights have on the left.
+    static let edgeMargin: CGFloat = 19
     /// Side padding of the row.
     static let sidePadding: CGFloat = 20
     /// Glyph size inside icon buttons and segments.
@@ -126,23 +129,40 @@ private struct NativeToolbarSlotsKey: PreferenceKey {
 extension View {
     /// The window's one macOS toolbar (`-nativeToolbar YES`): shows the slots
     /// published by `owner`'s `MagpieToolbar`. Apply once, at the root.
-    @ViewBuilder
     func magpieWindowToolbar(owner: ToolbarOwner) -> some View {
+        modifier(MagpieWindowToolbar(owner: owner))
+    }
+}
+
+private struct MagpieWindowToolbar: ViewModifier {
+    let owner: ToolbarOwner
+    @State private var memory = SlotMemory()
+
+    /// The last slots shown. A closing screen stops publishing its slots a few
+    /// frames before the next owner takes over; without this the toolbar
+    /// flashed empty in between.
+    private final class SlotMemory {
+        var last: (owner: ToolbarOwner, slots: NativeToolbarSlots)?
+
+        func slots(for owner: ToolbarOwner, in all: [ToolbarOwner: NativeToolbarSlots]) -> NativeToolbarSlots? {
+            if let slots = all[owner] { last = (owner, slots) }
+            return last?.owner == owner ? last?.slots : nil
+        }
+    }
+
+    func body(content: Content) -> some View {
         if NativeToolbarExperiment.isOn {
-            backgroundPreferenceValue(NativeToolbarSlotsKey.self) { all in
-                NativeWindowToolbar(slots: all[owner])
+            content.backgroundPreferenceValue(NativeToolbarSlotsKey.self) { all in
+                NativeWindowToolbar(slots: memory.slots(for: owner, in: all))
             }
         } else {
-            self
+            content
         }
     }
 }
 
 private struct NativeWindowToolbar: View {
     let slots: NativeToolbarSlots?
-
-    /// macOS clips every toolbar item to its bounds: room for the gel's glow.
-    private static var glowRoom: EdgeInsets { EdgeInsets(top: 10, leading: 14, bottom: 12, trailing: 14) }
 
     var body: some View {
         Color.clear
@@ -151,7 +171,7 @@ private struct NativeWindowToolbar: View {
                     ToolbarItem(placement: .navigation) { slots.leading.padding(.vertical, 10) }
                         .withoutToolbarGlass()
                     if let center = slots.center {
-                        ToolbarItem(placement: .principal) { center.padding(Self.glowRoom) }
+                        ToolbarItem(placement: .principal) { center.padding(NativeToolbarExperiment.glowRoom) }
                             .withoutToolbarGlass()
                     } else if #available(macOS 26.0, *) {
                         // No centred item: push the trailing slot to the edge.
@@ -159,7 +179,7 @@ private struct NativeWindowToolbar: View {
                     }
                     // `.automatic` = trailing edge on macOS (`.primaryAction`
                     // would sit at the leading edge).
-                    ToolbarItem(placement: .automatic) { slots.trailing.padding(Self.glowRoom) }
+                    ToolbarItem(placement: .automatic) { slots.trailing.padding(NativeToolbarExperiment.glowRoom) }
                         .withoutToolbarGlass()
                 }
             }
@@ -206,7 +226,10 @@ extension View {
                     ToolbarSpacer(.flexible)
                 }
                 ToolbarItem(placement: .automatic) {
-                    toggle.padding(.vertical, 10)
+                    toggle
+                        .padding(.vertical, 10)
+                        // macOS's own margin is ~8.5 pt here (measured).
+                        .padding(.trailing, ToolbarMetrics.edgeMargin - 8.5)
                 }
                 .withoutToolbarGlass()
             }
@@ -389,6 +412,8 @@ struct ToolbarPrimaryButton: View {
     let help: String
     /// Rotation of the glyph (the "+" turns into "×" while its menu is open).
     var iconRotation: Double = 0
+    /// Fixed width, for a button whose title changes in place.
+    var width: CGFloat? = nil
     let action: () -> Void
 
     var body: some View {
@@ -404,7 +429,7 @@ struct ToolbarPrimaryButton: View {
             .aquaInk()
             .padding(.leading, 13)
             .padding(.trailing, 15)
-            .frame(height: ToolbarMetrics.control)
+            .frame(width: width, height: ToolbarMetrics.control)
             .background(AccentGlassCapsule())
             .contentShape(Capsule())
             .animation(MagpieTheme.menuMotion, value: iconRotation)
@@ -424,6 +449,10 @@ struct ToolbarPrimaryButton: View {
 enum NativeToolbarExperiment {
     static let isOn = UserDefaults.standard.object(forKey: "nativeToolbar") == nil
         || UserDefaults.standard.bool(forKey: "nativeToolbar")
+
+    /// macOS clips every toolbar item to its bounds: room for the gel's glow.
+    /// Equal top and bottom, or the item sits off the row's centre line.
+    static let glowRoom = EdgeInsets(top: 11, leading: 14, bottom: 11, trailing: 14)
 }
 
 extension ToolbarContent {

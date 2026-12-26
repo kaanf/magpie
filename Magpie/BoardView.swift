@@ -14,6 +14,8 @@ import UniformTypeIdentifiers
 
 struct BoardView: View {
     @Bindable var board: Board
+    /// False while the board is still opening: only the empty canvas shows.
+    let showsContent: Bool
     /// The window inspector's Library panel (macOS's toolbar mode) — owned by
     /// the gallery, kept in step with `vm.showLibraryPanel`.
     @Binding var libraryOpen: Bool
@@ -28,8 +30,9 @@ struct BoardView: View {
     @State private var keyMonitor: Any?
     @State private var shareAnchor: NSView?
 
-    init(board: Board, libraryOpen: Binding<Bool> = .constant(false), panelBridge: BoardPanelBridge? = nil, onClose: @escaping () -> Void) {
+    init(board: Board, showsContent: Bool = true, libraryOpen: Binding<Bool> = .constant(false), panelBridge: BoardPanelBridge? = nil, onClose: @escaping () -> Void) {
         self._board = Bindable(board)
+        self.showsContent = showsContent
         self._libraryOpen = libraryOpen
         self.panelBridge = panelBridge
         self.onClose = onClose
@@ -69,6 +72,7 @@ struct BoardView: View {
                 board: board,
                 vm: vm,
                 assetByID: assetByID,
+                showsItems: showsContent,
                 onItemInteractionBegan: { pushUndo() },
                 onBackgroundTap: { handleCanvasTap(at: $0) }
             )
@@ -106,17 +110,19 @@ struct BoardView: View {
                 Spacer()
             }
 
-            // Left tool palette, centred on the canvas below the band.
-            BoardToolbar(vm: vm, onUndo: undo, onRedo: redo)
-                .padding(.leading, 18)
-                .padding(.top, WindowChrome.bandHeight)
-                .frame(maxHeight: .infinity, alignment: .center)
+            if showsContent {
+                // Left tool palette, centred on the canvas below the band.
+                BoardToolbar(vm: vm, onUndo: undo, onRedo: redo)
+                    .padding(.leading, 18)
+                    .padding(.top, WindowChrome.bandHeight)
+                    .frame(maxHeight: .infinity, alignment: .center)
 
-            // Minimap (bottom-left): every item in miniature + the viewport.
-            BoardMinimap(board: board, vm: vm, assetByID: assetByID)
-                .padding(.leading, 20)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                // Minimap (bottom-left): every item in miniature + the viewport.
+                BoardMinimap(board: board, vm: vm, assetByID: assetByID)
+                    .padding(.leading, 20)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
         }
         .overlay(alignment: .trailing) {
             if vm.showLibraryPanel && !NativeToolbarExperiment.isOn {
@@ -387,10 +393,10 @@ struct BoardView: View {
         let centerX = cx * zoom + pan.width
         let topY = (cy - halfH) * zoom + pan.height
         let bottomY = (cy + halfH) * zoom + pan.height
-        // Below the item; if that runs under the dock, flip above it (past
+        // Below the item; if that runs off the bottom, flip above it (past
         // the rotation knob, 22 pt over the top edge).
         let below = bottomY + 32
-        let limit = vm.viewportSize.height - 90
+        let limit = vm.viewportSize.height - 40
         let y = below <= limit ? below : max(WindowChrome.bandHeight + 24, topY - 54)
         let maxX = max(150, vm.viewportSize.width - 150)
         let x = min(max(centerX, 150), maxX)
@@ -547,24 +553,29 @@ struct BoardView: View {
                     }
             }
         } trailing: {
-            HStack(spacing: ToolbarMetrics.itemSpacing) {
-                // In macOS's toolbar the Library button lives in the panel's
-                // own toolbar section (like the viewer's inspector toggle).
+            // Same as the asset viewer: Share | Save in one capsule, then the
+            // panel's round toggle. In macOS's toolbar the toggle lives in the
+            // panel's own toolbar section (like the viewer's inspector toggle).
+            HStack(spacing: ToolbarMetrics.groupSpacing) {
+                ToolbarSegments {
+                    ToolbarSegment(icon: "square.and.arrow.up", width: 36, help: "Share the board as an image", action: share)
+                        .background(SharingAnchor(anchor: $shareAnchor))
+                    ToolbarDivider.segment
+                    ToolbarSegment(icon: "arrow.down.to.line", width: 36, help: "Export board as PNG", action: exportPNG)
+                }
                 if !NativeToolbarExperiment.isOn {
                     libraryButton
                 }
-                ToolbarTextButton(title: "Share", help: "Share the board as an image", action: share)
-                    .background(SharingAnchor(anchor: $shareAnchor))
             }
-            ToolbarDivider()
-            ToolbarPrimaryButton(title: "Export PNG", icon: "arrow.down.to.line", help: "Export board as PNG", action: exportPNG)
+            // No gel here, so no glow to make room for next to the toggle.
+            .padding(.trailing, NativeToolbarExperiment.isOn ? -NativeToolbarExperiment.glowRoom.trailing : 0)
         }
     }
 }
 
 extension BoardView {
     fileprivate var libraryButton: some View {
-        ToolbarTextButton(title: "Library", help: "Add images from your library", pressed: vm.showLibraryPanel) {
+        ToolbarIconButton(icon: "books.vertical", help: "Add images from your library", pressed: vm.showLibraryPanel) {
             vm.tool = .select
             vm.showShapeFlyout = false
             vm.showLibraryPanel.toggle()

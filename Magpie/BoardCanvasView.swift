@@ -15,11 +15,13 @@ struct BoardCanvasView: View {
     @Bindable var board: Board
     @Bindable var vm: BoardViewModel
     let assetByID: [UUID: AssetItem]
+    let showsItems: Bool
     let onItemInteractionBegan: () -> Void
     let onBackgroundTap: (CGPoint) -> Void   // screen point of a tap on empty canvas
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     // Gesture baselines (captured on gesture start).
     @State private var panStart: CGSize?
@@ -69,27 +71,32 @@ struct BoardCanvasView: View {
             )
 
             // Item layer — each item computes its own screen rect from the camera.
-            ForEach(board.items.sorted { $0.zIndex < $1.zIndex }, id: \.id) { item in
-                BoardItemView(
-                    item: item,
-                    asset: item.assetID.flatMap { assetByID[$0] },
-                    zoom: zoom,
-                    pan: pan,
-                    isSelected: vm.selectedItemID == item.id,
-                    isInteractive: vm.tool == .select,
-                    isEditing: vm.editingItemID == item.id,
-                    onSelect: { vm.selectedItemID = item.id },
-                    onBeginInteraction: onItemInteractionBegan,
-                    onBeginEditing: {
-                        vm.selectedItemID = item.id
-                        vm.editingItemID = item.id
-                    },
-                    onEndEditing: {
-                        if vm.editingItemID == item.id { vm.editingItemID = nil }
-                    },
-                    onCommit: {}
-                )
-                .transition(.scale(scale: 0.92).combined(with: .opacity))
+            if showsItems {
+                ZStack {
+                    ForEach(board.items.sorted { $0.zIndex < $1.zIndex }, id: \.id) { item in
+                        BoardItemView(
+                            item: item,
+                            asset: item.assetID.flatMap { assetByID[$0] },
+                            zoom: zoom,
+                            pan: pan,
+                            isSelected: vm.selectedItemID == item.id,
+                            isInteractive: vm.tool == .select,
+                            isEditing: vm.editingItemID == item.id,
+                            onSelect: { vm.selectedItemID = item.id },
+                            onBeginInteraction: onItemInteractionBegan,
+                            onBeginEditing: {
+                                vm.selectedItemID = item.id
+                                vm.editingItemID = item.id
+                            },
+                            onEndEditing: {
+                                if vm.editingItemID == item.id { vm.editingItemID = nil }
+                            },
+                            onCommit: {}
+                        )
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .animation(MagpieTheme.uiMotion, value: board.items.count)
@@ -120,25 +127,25 @@ struct BoardCanvasView: View {
         guard spacing >= 6 else { return } // too dense to be useful — skip
 
         let radius: CGFloat = max(0.8, 1.1 * min(zoom, 1.4))
-        // Resolved explicitly: the Canvas closure draws with a plain color.
-        let color = colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.13)
-
-        // First dot positions: pan offset wrapped into [-spacing, 0).
-        var startX = pan.width.truncatingRemainder(dividingBy: spacing)
-        if startX > 0 { startX -= spacing }
-        var startY = pan.height.truncatingRemainder(dividingBy: spacing)
-        if startY > 0 { startY -= spacing }
-
-        var y = startY
-        while y < size.height + spacing {
-            var x = startX
-            while x < size.width + spacing {
-                let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                context.fill(Path(ellipseIn: rect), with: .color(color))
-                x += spacing
-            }
-            y += spacing
-        }
+        // One cell of the grid as a small bitmap, repeated by the GPU. Filling
+        // each dot on its own meant up to ~20 000 fills per frame zoomed out
+        // (and one big path of all dots was slower still).
+        guard let tile = DotTile.image(spacing: spacing, radius: radius, displayScale: displayScale, white: colorScheme == .dark) else { return }
+        // The dot sits in the middle of its cell.
+        let origin = CGPoint(
+            x: pan.width.truncatingRemainder(dividingBy: spacing) - spacing / 2,
+            y: pan.height.truncatingRemainder(dividingBy: spacing) - spacing / 2
+        )
+        var layer = context
+        layer.opacity = colorScheme == .dark ? 0.10 : 0.13
+        layer.fill(
+            Path(CGRect(origin: .zero, size: size)),
+            with: .tiledImage(
+                Image(decorative: tile, scale: 1),
+                origin: origin,
+                scale: spacing / CGFloat(tile.width)
+            )
+        )
     }
 
     // MARK: - Gestures
@@ -288,7 +295,7 @@ struct BoardCanvasView: View {
                     height: vm.pan.height + event.scrollingDeltaY
                 )
             }
-            vm.persist(to: board)
+            vm.schedulePersist(to: board)
             return nil // consume so the gallery underneath doesn't also scroll
         }
     }
@@ -351,5 +358,36 @@ struct BoardCanvasView: View {
         let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
         vm.applyZoom(factor: factor, around: center)
         vm.persist(to: board)
+    }
+}
+
+/// One cell of the dot grid: a dot centred in a transparent square, drawn at
+/// (nearly) the pixel size it is shown at. The last one is kept, so panning
+/// redraws nothing.
+private enum DotTile {
+    private struct Key: Equatable {
+        let side: Int
+        let radius: CGFloat
+        let white: Bool
+    }
+    private static var cached: (key: Key, image: CGImage)?
+
+    static func image(spacing: CGFloat, radius: CGFloat, displayScale: CGFloat, white: Bool) -> CGImage? {
+        let side = max(1, Int((spacing * displayScale).rounded()))
+        let r = radius * CGFloat(side) / spacing
+        let key = Key(side: side, radius: r, white: white)
+        if let cached, cached.key == key { return cached.image }
+
+        guard let context = CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        let center = CGFloat(side) / 2
+        context.setFillColor(CGColor(gray: white ? 1 : 0, alpha: 1))
+        context.fillEllipse(in: CGRect(x: center - r, y: center - r, width: r * 2, height: r * 2))
+        guard let image = context.makeImage() else { return nil }
+        cached = (key, image)
+        return image
     }
 }

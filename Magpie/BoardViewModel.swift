@@ -128,10 +128,30 @@ final class BoardViewModel {
         )
     }
 
+    @ObservationIgnored private var pendingPersist: Task<Void, Never>?
+
     /// Save the camera back into the board so it reopens where it was left.
+    /// Every write refreshes the gallery's `@Query` of boards, which re-renders
+    /// the whole window: never call this per scroll event (measured: 30-50 fps
+    /// instead of 60) — use `schedulePersist`.
     func persist(to board: Board) {
-        board.cameraX = Double(pan.width)
-        board.cameraY = Double(pan.height)
-        board.zoom = Double(zoom)
+        pendingPersist?.cancel()
+        pendingPersist = nil
+        let x = Double(pan.width), y = Double(pan.height), z = Double(zoom)
+        guard board.cameraX != x || board.cameraY != y || board.zoom != z else { return }
+        board.cameraX = x
+        board.cameraY = y
+        board.zoom = z
+    }
+
+    /// Save the camera once it has been still for a moment. Closing the board
+    /// calls `persist`, so a pending save is never lost.
+    func schedulePersist(to board: Board) {
+        pendingPersist?.cancel()
+        pendingPersist = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.persist(to: board)
+        }
     }
 }

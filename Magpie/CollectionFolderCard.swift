@@ -38,14 +38,12 @@ extension View {
     }
 }
 
-/// "Collections / 6 collections · 48 saves" on the left, a secondary Aqua "+ New …"
-/// button on the right.
+/// "Collections / 6 collections · 48 saves". The page's "New …" button is the
+/// toolbar's blue one (`GalleryGridView.primaryAction`).
 struct PageHeader: View {
     let title: String
     let subtitle: String
-    let actionTitle: String
     let isDarkMode: Bool
-    let action: () -> Void
 
     var body: some View {
         HStack(alignment: .bottom) {
@@ -59,21 +57,6 @@ struct PageHeader: View {
                     .foregroundStyle(PageCardStyle.muted(isDarkMode))
             }
             Spacer()
-            Button(action: action) {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .bold))
-                    Text(actionTitle)
-                        .font(.system(size: 14, weight: .semibold))
-                }
-                .aquaSecondaryInk()
-                .padding(.leading, 13)
-                .padding(.trailing, 16)
-                .frame(height: 38)
-                .background(AquaSecondaryCapsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.microAnimated)
         }
     }
 }

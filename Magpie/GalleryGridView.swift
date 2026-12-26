@@ -179,13 +179,16 @@ struct GalleryGridView: View {
     @State private var windowWidth: CGFloat = 0
     @State private var libraryPinned = false
     @State private var boardLibraryOpen = false
+    /// The board's Library panel is built on its first opening, not with the board.
+    @State private var boardPanelLoaded = false
+    @State private var boardStage: BoardStage = .closed
     @State private var boardPanelBridge = BoardPanelBridge()
     /// The screen whose inspector content is shown; kept while it collapses.
     @State private var inspectorContentOwner: ToolbarOwner = .library
 
     /// The screen on top: it owns the window's toolbar (and inspector).
     private var toolbarOwner: ToolbarOwner {
-        if openBoard != nil { return .board }
+        if boardStage >= .toolbar { return .board }
         if selectedAsset != nil { return .detail }
         return .library
     }
@@ -484,27 +487,15 @@ struct GalleryGridView: View {
                     .zIndex(13)
             }
 
-            // A board opened from the Boards tab.
-            if let board = openBoard {
-                BoardView(board: board, libraryOpen: $boardLibraryOpen, panelBridge: boardPanelBridge) {
-                    withAnimation(MagpieTheme.overlayMotion) {
-                        openBoard = nil
-                    }
+            boardLayer
+            // Drives the opening steps. Kept off the root's modifier chain: with
+            // them there the compiler gives up on this body.
+            Color.clear
+                .frame(width: 0, height: 0)
+                .task(id: openBoard?.id) { await stageBoard() }
+                .onChange(of: boardLibraryOpen) { _, open in
+                    if open { boardPanelLoaded = true }
                 }
-                .transition(.scale(scale: 0.96).combined(with: .opacity))
-                .zIndex(11)
-
-                // The dock stays on the board (design: Golden Gate × Aqua → 07
-                // Board) with Boards pressed; any tab closes the board.
-                LeopardSegmented(tabs: MainTab.allCases, selection: .spaces) { tab in
-                    withAnimation(MagpieTheme.overlayMotion) { openBoard = nil }
-                    withAnimation(MagpieTheme.uiMotion) { selectedTab = tab }
-                }
-                .padding(.bottom, 22)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .transition(.opacity)
-                .zIndex(11.5)
-            }
         }
         .coordinateSpace(name: "gallerySpace")
         // macOS's toolbar mode: the window's one toolbar and one inspector,
@@ -531,7 +522,6 @@ struct GalleryGridView: View {
             // Every opening starts with the inspector closed: reset on the way
             // out, so it never flashes open on the way in.
             if owner != .detail { detailInspectorOpen = false }
-            if owner == .board { boardLibraryOpen = false }
         }
         .onChange(of: selectedTab) { _, _ in
             // Leaving (or re-entering) the Collections tab returns to the folder list.
@@ -836,16 +826,81 @@ struct GalleryGridView: View {
             }
     }
 
+    /// A board opened from the Boards tab. Mounted in steps (`BoardStage`):
+    /// an empty canvas at once, then the board, its toolbar, its content.
+    @ViewBuilder
+    private var boardLayer: some View {
+        if openBoard != nil {
+            // Not over the toolbar band: every screen paints the same one, so
+            // it must stand still while the screens below it fade.
+            BoardBackdrop()
+                .transition(.opacity)
+                .zIndex(10.9)
+        }
+        if let board = openBoard, boardStage >= .canvas {
+            BoardView(
+                board: board,
+                showsContent: boardStage >= .content,
+                libraryOpen: $boardLibraryOpen,
+                panelBridge: boardPanelBridge
+            ) {
+                withAnimation(MagpieTheme.overlayMotion) {
+                    openBoard = nil
+                }
+            }
+            // Fades as one picture: layer by layer, the dark canvas showed
+            // through the toolbar band and dimmed it.
+            .compositingGroup()
+            // Fade only: a scale transition doubled the work of opening.
+            .transition(.opacity)
+            .zIndex(11)
+        }
+    }
+
+    /// Opens a board over several frames. Building the board, swapping the
+    /// window toolbar and drawing the items in one go froze the window for
+    /// ~70 ms right on the click (measured); now the empty canvas answers the
+    /// click and the rest follows within ~0.25 s.
+    private func stageBoard() async {
+        guard openBoard != nil else {
+            // Closing: the toolbar changes just after the fade has started.
+            if boardStage != .closed { try? await Task.sleep(for: .milliseconds(50)) }
+            guard !Task.isCancelled else { return }
+            boardStage = .closed
+            boardLibraryOpen = false
+            return
+        }
+        // Reopened before the last close finished: everything is still there.
+        guard boardStage == .closed else { boardStage = .content; return }
+
+        boardPanelLoaded = false
+        try? await Task.sleep(for: .milliseconds(130)) // the empty canvas fades in
+        guard !Task.isCancelled else { return }
+        boardStage = .canvas
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        boardStage = .toolbar
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.15)) { boardStage = .content }
+    }
+
     private var boardInspectorContent: some View {
-        BoardLibraryPanel(
-            assets: assets.filter { !$0.isTrash && !$0.isDeleted && ($0.assetType == .image || $0.assetType == .gif) },
-            onAdd: { boardPanelBridge.add($0) },
-            onClose: { boardLibraryOpen = false },
-            embedded: true
-        )
+        ZStack {
+            if boardLibraryOpen || boardPanelLoaded {
+                BoardLibraryPanel(
+                    assets: assets.filter { !$0.isTrash && !$0.isDeleted && ($0.assetType == .image || $0.assetType == .gif) },
+                    onAdd: { boardPanelBridge.add($0) },
+                    onClose: { boardLibraryOpen = false },
+                    embedded: true
+                )
+            } else {
+                Color.clear
+            }
+        }
         .inspectorColumnWidth(BoardLibraryPanel.width)
         .windowInspectorToggle(visible: toolbarOwner == .board) {
-            ToolbarTextButton(title: "Library", help: "Add images from your library", pressed: boardLibraryOpen) {
+            ToolbarIconButton(icon: "books.vertical", help: "Add images from your library", pressed: boardLibraryOpen) {
                 boardLibraryOpen.toggle()
             }
         }
@@ -899,8 +954,9 @@ struct GalleryGridView: View {
                 onDismiss: { closeLibraryMenu() }
             )
             // Hang just below the "My Library" capsule.
-            .padding(.leading, 20)
-            .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 2)
+            // Left edge under the library button's.
+            .padding(.leading, NativeToolbarExperiment.isOn ? 97 : WindowChrome.shared.lightsInset)
+            .padding(.top, toolbarMenuTop)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
         }
         .onExitCommand { closeLibraryMenu() }
@@ -976,31 +1032,58 @@ struct GalleryGridView: View {
         .padding(.bottom, 22)
     }
 
-    /// Right-hand group: Aqua "+ Add" │ View │ theme · settings. Plain icons
-    /// with hairline dividers and no capsule behind them — the same style as
-    /// the asset viewer's toolbar, so both screens read alike.
+    /// [View] [+ primary] [theme | settings]. The right end never moves between
+    /// tabs: View, which only the library has, sits on the outer left.
     private var appActions: some View {
         HStack(spacing: ToolbarMetrics.groupSpacing) {
-            if !isTrashView {
-                addButton
-                ToolbarDivider()
-            }
             if selectedTab == .library {
                 viewControls
-                ToolbarDivider()
             }
-            HStack(spacing: ToolbarMetrics.itemSpacing) {
-                ToolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", help: "Toggle Dark Mode") {
+            primaryAction
+            ToolbarSegments {
+                ToolbarSegment(icon: isDarkMode ? "sun.max" : "moon", width: 36, help: "Toggle Dark Mode") {
                     ThemeStore.shared.toggle()
                 }
-                settingsButton
+                ToolbarDivider.segment
+                ToolbarSegment(icon: "gearshape", width: 36, help: "Settings") {
+                    openSettings(on: .general)
+                }
             }
         }
+        // The tab and Trash switches are animated, the toolbar is not: its
+        // buttons change at once (the buttons' own hover/press motion stays).
+        .transaction(value: selectedTab) { $0.animation = nil }
+        .transaction(value: isTrashView) { $0.animation = nil }
+        .transaction(value: openCollection) { $0.animation = nil }
+        // Same distance to the window edge as the traffic lights.
+        .padding(.trailing, NativeToolbarExperiment.isOn ? ToolbarMetrics.edgeMargin - 22.5 : 0)
     }
 
-    private var settingsButton: some View {
-        ToolbarIconButton(icon: "gearshape", help: "Settings") {
-            openSettings(on: .general)
+    /// The one blue button: creates what the open tab holds. The pages
+    /// themselves carry no second "New …" button. One view with one width for
+    /// every tab, so switching tabs only swaps its label — nothing grows,
+    /// moves or fades (owner's decision).
+    @ViewBuilder
+    private var primaryAction: some View {
+        let onCollections = selectedTab == .collections && openCollection == nil
+        let onBoards = selectedTab == .spaces
+        if onCollections || onBoards || !isTrashView {
+            ToolbarPrimaryButton(
+                title: onCollections ? "New Collection" : onBoards ? "New Board" : "Add",
+                icon: "plus",
+                help: onCollections ? "Create a collection" : onBoards ? "Create a board" : "Add to the library",
+                iconRotation: showAddMenu ? 45 : 0,
+                width: 144
+            ) {
+                if onCollections {
+                    showNewCollectionSheet = true
+                } else if onBoards {
+                    showNewBoardSheet = true
+                } else {
+                    withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
+                }
+            }
+            .transaction { $0.animation = nil }
         }
     }
 
@@ -1089,10 +1172,10 @@ struct GalleryGridView: View {
 
     /// The Aqua gel "+ Add" (the Library's primary action); opens the add menu.
     /// The "+" turns into "×" while the menu is open.
-    private var addButton: some View {
-        ToolbarPrimaryButton(title: "Add", icon: "plus", help: "Add", iconRotation: showAddMenu ? 45 : 0) {
-            withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
-        }
+    /// Top inset of a menu hanging from a toolbar button. macOS's toolbar is
+    /// already in the safe area; our own band is not.
+    private var toolbarMenuTop: CGFloat {
+        NativeToolbarExperiment.isOn ? 4 : WindowChrome.shared.toolbarRowTop + 40
     }
 
     /// Dimmed backdrop + custom add menu dropping down from the toolbar "+".
@@ -1113,8 +1196,9 @@ struct GalleryGridView: View {
                 onMCPServer: { showMCPServerSheet = true }
             )
             // Hang under the toolbar capsule, right-aligned with it.
-            .padding(.trailing, 20)
-            .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 2)
+            // Right edge under the Add button's: past [theme | settings].
+            .padding(.trailing, ToolbarMetrics.edgeMargin + 73 + ToolbarMetrics.groupSpacing)
+            .padding(.top, toolbarMenuTop)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
         }
         .onExitCommand { closeAddMenu() }
@@ -1219,9 +1303,8 @@ struct GalleryGridView: View {
             PageHeader(
                 title: "Collections",
                 subtitle: "\(allNames.count) \(allNames.count == 1 ? "collection" : "collections") · \(saves) \(saves == 1 ? "save" : "saves")",
-                actionTitle: "New collection",
                 isDarkMode: isDarkMode
-            ) { showNewCollectionSheet = true }
+            )
             .padding(.horizontal, 32)
             .padding(.top, 22)
 
@@ -1405,9 +1488,8 @@ struct GalleryGridView: View {
             PageHeader(
                 title: "Boards",
                 subtitle: "Moodboards for your next build",
-                actionTitle: "New board",
                 isDarkMode: isDarkMode
-            ) { showNewBoardSheet = true }
+            )
             .padding(.horizontal, 32)
             .padding(.top, 22)
 
@@ -2500,15 +2582,19 @@ struct ScrollEdgeFade: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.mask {
-            VStack(spacing: 0) {
-                LinearGradient(stops: Self.easedStops, startPoint: .top, endPoint: .bottom)
-                    .frame(height: Self.topHeight)
-                Rectangle()
-                LinearGradient(stops: Self.easedStops, startPoint: .bottom, endPoint: .top)
-                    .frame(height: Self.bottomHeight)
-            }
-        }
+        // Turned off for now (owner's decision). To bring the fades back,
+        // uncomment the block and delete the `content.clipped()` line. The
+        // clip stays: without it cards show through the transparent toolbar.
+        content.clipped()
+        // content.mask {
+        //     VStack(spacing: 0) {
+        //         LinearGradient(stops: Self.easedStops, startPoint: .top, endPoint: .bottom)
+        //             .frame(height: Self.topHeight)
+        //         Rectangle()
+        //         LinearGradient(stops: Self.easedStops, startPoint: .bottom, endPoint: .top)
+        //             .frame(height: Self.bottomHeight)
+        //     }
+        // }
     }
 }
 
@@ -2712,3 +2798,19 @@ private struct LeopardPressStyle: ButtonStyle {
     }
 }
 
+/// How far an opening board has got (see `GalleryGridView.stageBoard`).
+private enum BoardStage: Int, Comparable {
+    case closed, canvas, toolbar, content
+
+    static func < (a: BoardStage, b: BoardStage) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// The empty canvas below the toolbar band. A view of its own, so a change of
+/// the toolbar's height re-renders only this and not the whole gallery.
+private struct BoardBackdrop: View {
+    var body: some View {
+        MagpieTheme.viewerBackground
+            .padding(.top, WindowChrome.shared.toolbarHeight)
+            .ignoresSafeArea()
+    }
+}
