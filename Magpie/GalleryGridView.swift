@@ -57,6 +57,40 @@ final class HoveredCard {
     var asset: AssetItem?
 }
 
+/// The grid's column count (stored under `GridDensity.key`, like Settings →
+/// density). Observed, not `@AppStorage` on the gallery: only views that
+/// read `count` (the grid's layout, the View panel stepper) re-render when
+/// it changes. As `@AppStorage`, every pinch re-ran the whole gallery body —
+/// filtering and hashing every asset (~13 ms at 2,000 assets) in the very
+/// frame the cards should start moving.
+@Observable
+final class GridColumns {
+    static let shared = GridColumns()
+
+    var count: Double {
+        didSet {
+            guard count != oldValue else { return }
+            UserDefaults.standard.set(count, forKey: GridDensity.key)
+        }
+    }
+
+    @ObservationIgnored private var observer: NSObjectProtocol?
+
+    private init() {
+        let stored = UserDefaults.standard.double(forKey: GridDensity.key)
+        count = stored > 0 ? stored : 4
+        // Settings writes the same key through @AppStorage.
+        observer = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let stored = UserDefaults.standard.double(forKey: GridDensity.key)
+                if let self, stored > 0, stored != self.count { self.count = stored }
+            }
+        }
+    }
+}
+
 struct ContextTarget {
     let asset: AssetItem
     let point: CGPoint
@@ -100,7 +134,7 @@ struct GalleryGridView: View {
     // then re-renders the gallery alone instead of the whole window (which also
     // re-filters every asset of every library).
     @State private var selectedCategory: SidebarCategory = .all
-    @AppStorage(GridDensity.key) private var columnCount: Double = 4
+    private var columns = GridColumns.shared
     @State private var isImporting = false
 
     /// The rendered theme (source of truth: ThemeStore, applied at the root).
@@ -1555,7 +1589,7 @@ struct GalleryGridView: View {
 
     private var columnStepper: some View {
         let ink = isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255)
-        let columns = Int(columnCount)
+        let columns = Int(self.columns.count)
         return HStack(spacing: 2) {
             stepperButton("minus", enabled: columns > columnLimits.lowerBound, help: "Fewer columns") { setColumns(columns - 1) }
             HStack(spacing: 5) {
@@ -1578,7 +1612,7 @@ struct GalleryGridView: View {
     private func setColumns(_ value: Int) {
         let limits = columnLimits
         withAnimation(VirtualMasonryMotion.settle) {
-            columnCount = Double(min(limits.upperBound, max(limits.lowerBound, value)))
+            columns.count = Double(min(limits.upperBound, max(limits.lowerBound, value)))
         }
     }
 
@@ -1618,35 +1652,25 @@ struct GalleryGridView: View {
     private func masonryGrid(_ items: [AssetItem], showsCollectionRow: Bool = true) -> some View {
         // `width` is the measured content width (without the 28 pt margins).
         VirtualMasonryGrid(makeLayout: { width in
-            let columns = min(max(1, Int(columnCount)), VirtualMasonryLayout.maxColumns(width: width))
+            // Read here, inside the grid's body: only the grid follows it.
+            let count = min(max(1, Int(columns.count)), VirtualMasonryLayout.maxColumns(width: width))
             return derived.virtualLayout(
-                items, columns: columns, width: width,
-                spacing: VirtualMasonryLayout.spacing(forColumns: columns)
+                items, columns: count, width: width,
+                spacing: VirtualMasonryLayout.spacing(forColumns: count)
             )
-        }, columnRange: columnLimits, onPinchColumns: { columnCount = Double($0) },
+        }, columnRange: columnLimits, onPinchColumns: { columns.count = Double($0) },
            pinchEnabled: selectedAsset == nil && !showSettings && contextTarget == nil
-               && cardMenu == nil && !showViewPanel && !showAddMenu) {
+               && cardMenu == nil && !showViewPanel && !showAddMenu,
+           selectedID: selectedAsset?.id,
+           thumbnailSize: { asset, size in
+               thumbnailMaxSize(colWidth: size.width, aspectRatio: asset.aspectRatio)
+           },
+           onSelect: { selectedAsset = $0 },
+           onHover: { hoveredCard.asset = $0 }) {
             if AppFeatures.libraryCollectionRow && showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
                 && debouncedSearch.isEmpty {
                 collectionStackRow
             }
-        } card: { asset, size in
-            AssetCardView(
-                asset: asset,
-                isSelected: selectedAsset?.id == asset.id,
-                isTrashView: isTrashView,
-                maxImageSize: thumbnailMaxSize(colWidth: size.width, aspectRatio: asset.aspectRatio),
-                slotHeight: size.height,
-                onSelect: { selectedAsset = asset },
-                onHoverChange: { hovering in
-                    if hovering {
-                        hoveredCard.asset = asset
-                    } else if hoveredCard.asset === asset {
-                        hoveredCard.asset = nil
-                    }
-                }
-            )
-            .equatable()
         }
         // One right-click catcher for the whole grid instead of one per card:
         // each per-card catcher was an embedded AppKit view the window

@@ -381,7 +381,51 @@ nonisolated enum ThumbnailPipeline {
     }
 
     private static func wrap(_ cg: CGImage) -> NSImage {
-        NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        let ready = displayReady(cg) ?? cg
+        return NSImage(cgImage: ready, size: NSSize(width: ready.width, height: ready.height))
+    }
+
+    /// The color space of the window the grid is in (`CardCanvasView` sets
+    /// it). Thumbnails are converted into it here, off the main thread;
+    /// otherwise Core Animation color-matches each one on the main thread
+    /// the first time it is shown. Written once from the main thread.
+    nonisolated(unsafe) static var displayColorSpace: CGColorSpace?
+
+    /// Redraws a decoded image as 8-bit BGRA, premultiplied — the layout
+    /// Core Animation draws as is. ImageIO hands back the file's own layout
+    /// (RGBX, 16-bit, grayscale, a P3 or camera color space…), which Core
+    /// Animation then converted on the main thread when the image was first
+    /// shown (`prepare_contents`, color matching included): ~17 ms in one
+    /// frame when a zoom brought a screenful of new cards in. Done here, off
+    /// the main thread, once per decode, into the display's color space.
+    private static func displayReady(_ cg: CGImage) -> CGImage? {
+        let info = cg.bitmapInfo
+        let alpha = cg.alphaInfo
+        let space: CGColorSpace
+        if let display = displayColorSpace {
+            space = display
+        } else if let own = cg.colorSpace, own.model == .rgb, own.supportsOutput {
+            space = own
+        } else {
+            space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }
+        let isReady = cg.bitsPerComponent == 8 && cg.bitsPerPixel == 32
+            && info.contains(.byteOrder32Little)
+            && (alpha == .premultipliedFirst || alpha == .noneSkipFirst)
+            && cg.colorSpace == space
+        // Grid thumbnails only: a full-size viewer image (up to 8192 px)
+        // would briefly need two full copies in memory.
+        if isReady || max(cg.width, cg.height) > 2048 { return nil }
+        let opaque = alpha == .none || alpha == .noneSkipFirst || alpha == .noneSkipLast
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue
+            | (opaque ? CGImageAlphaInfo.noneSkipFirst.rawValue : CGImageAlphaInfo.premultipliedFirst.rawValue)
+        guard let ctx = CGContext(
+            data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: bitmapInfo
+        ) else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        return ctx.makeImage()
     }
 
     // MARK: Disk writes

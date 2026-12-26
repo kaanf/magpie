@@ -100,13 +100,28 @@ final class GalleryDerivedCache {
     /// Frames for every card, memoized on (item order + everything that sizes
     /// a card, column count, content width).
     func virtualLayout(_ items: [AssetItem], columns count: Int, width: CGFloat, spacing: CGFloat) -> VirtualMasonryLayout {
+        // One pass over the assets reads everything the layout needs (each
+        // read also subscribes the grid to that property).
         var hasher = Hasher()
         hasher.combine(items.count)
         var contentHashes: [Int] = []
+        var ids: [UUID] = []
+        var aspects: [CGFloat] = []
+        var isText: [Bool] = []
         contentHashes.reserveCapacity(items.count)
+        ids.reserveCapacity(items.count)
+        aspects.reserveCapacity(items.count)
+        isText.reserveCapacity(items.count)
         for item in items {
-            hasher.combine(item.id)
-            let content = Self.sizingHash(of: item)
+            let id = item.id
+            let type = item.assetType
+            let aspect = item.layoutAspectRatio
+            let text = type == .codeSnippet || type == .mcpServer || type == .skill
+            ids.append(id)
+            aspects.append(aspect)
+            isText.append(text)
+            hasher.combine(id)
+            let content = Self.sizingHash(of: item, type: type, aspect: aspect)
             contentHashes.append(content)
             hasher.combine(content)
         }
@@ -114,19 +129,17 @@ final class GalleryDerivedCache {
         if let virtualLayout, virtualLayout.key == key { return virtualLayout }
 
         if textHeights.count > 20_000 { textHeights.removeAll(keepingCapacity: true) }
-        var index = 0
-        let layout = VirtualMasonryLayout.make(key: key, items: items, spacing: spacing) { item, colWidth in
-            defer { index += 1 }
-            switch item.assetType {
-            case .image, .gif, .video, .webLink:
-                return CardHeightMetrics.height(of: item, width: colWidth)
-            case .codeSnippet, .mcpServer, .skill:
-                let textKey = TextHeightKey(id: item.id, width: colWidth, content: contentHashes[index])
-                if let h = textHeights[textKey] { return h }
-                let h = CardHeightMetrics.height(of: item, width: colWidth)
-                textHeights[textKey] = h
-                return h
-            }
+        let layout = VirtualMasonryLayout.make(
+            key: key, items: items, ids: ids, aspects: aspects, spacing: spacing
+        ) { index, colWidth in
+            // Media and links: width ÷ aspect (`CardHeightMetrics`), no reads.
+            guard isText[index] else { return colWidth / max(aspects[index], 0.01) }
+            let item = items[index]
+            let textKey = TextHeightKey(id: ids[index], width: colWidth, content: contentHashes[index])
+            if let h = textHeights[textKey] { return h }
+            let h = CardHeightMetrics.height(of: item, width: colWidth)
+            textHeights[textKey] = h
+            return h
         }
         virtualLayout = layout
         return layout
@@ -134,12 +147,12 @@ final class GalleryDerivedCache {
 
     /// Everything a card's height depends on. Text fields are read only for
     /// text cards, so media cards don't subscribe the grid to them.
-    private static func sizingHash(of item: AssetItem) -> Int {
+    private static func sizingHash(of item: AssetItem, type: AssetType, aspect: CGFloat) -> Int {
         var hasher = Hasher()
-        hasher.combine(item.assetType)
-        switch item.assetType {
+        hasher.combine(type)
+        switch type {
         case .image, .gif, .video, .webLink:
-            hasher.combine(item.layoutAspectRatio)
+            hasher.combine(aspect)
         case .codeSnippet, .mcpServer, .skill:
             hasher.combine(item.title)
             hasher.combine(item.notes)

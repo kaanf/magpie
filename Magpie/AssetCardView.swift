@@ -18,6 +18,10 @@ struct AssetCardView: View {
     /// places cards before they're built. Content is top-aligned in it and the
     /// card background fills it. nil = size to content (the column grid).
     var slotHeight: CGFloat? = nil
+    /// Only the card's content, for a bitmap the grid's layer canvas shows
+    /// (`CardLayerCanvas`): no thumbnails (the canvas draws those), no
+    /// background, border, hover or tap — the layer draws those itself.
+    var rasterOnly: Bool = false
     let onSelect: () -> Void
     /// Reports pointer enter/exit. The gallery keeps the hovered card so one
     /// shared right-click catcher knows which asset a right-click targets —
@@ -36,6 +40,11 @@ struct AssetCardView: View {
     var body: some View {
         if asset.isDeleted {
             Color.clear
+        } else if rasterOnly {
+            imageContent
+                .fixedSize(horizontal: false, vertical: slotHeight != nil && asset.isTextAsset)
+                .frame(maxWidth: .infinity)
+                .frame(height: slotHeight, alignment: .top)
         } else {
             mainCardView
         }
@@ -95,11 +104,11 @@ struct AssetCardView: View {
         Group {
             switch asset.assetType {
             case .image:
-                CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
+                thumbnail
                 
             case .gif:
                 ZStack(alignment: .topLeading) {
-                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
+                    thumbnail
                     
                     // GIF Badge
                     Text("GIF")
@@ -116,7 +125,7 @@ struct AssetCardView: View {
                 
             case .video:
                 ZStack(alignment: .bottomTrailing) {
-                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
+                    thumbnail
                     
                     // Video Play Icon overlay
                     Image(systemName: "play.circle.fill")
@@ -140,6 +149,16 @@ struct AssetCardView: View {
             }
         }
         .modifier(MediaSlot(ratio: mediaAspectRatio))
+    }
+
+    /// The media thumbnail (clear in raster mode: the layer canvas draws it).
+    @ViewBuilder
+    private var thumbnail: some View {
+        if rasterOnly {
+            Color.clear
+        } else {
+            CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
+        }
     }
 
     /// The image's dominant color (from import / color backfill), shown while
@@ -181,12 +200,18 @@ struct AssetCardView: View {
         ZStack(alignment: .bottomLeading) {
             // Full-bleed screenshot or placeholder
             if !asset.relativeFilePath.isEmpty {
-                CachedImageView(
-                    relativePath: asset.relativeFilePath,
-                    maxSize: maxImageSize,
-                    contentMode: .fill,
-                    placeholderTint: placeholderTint
-                )
+                Group {
+                    if rasterOnly {
+                        Color.clear
+                    } else {
+                        CachedImageView(
+                            relativePath: asset.relativeFilePath,
+                            maxSize: maxImageSize,
+                            contentMode: .fill,
+                            placeholderTint: placeholderTint
+                        )
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 webLinkPlaceholder
@@ -290,5 +315,6 @@ extension AssetCardView: Equatable {
             && lhs.isTrashView == rhs.isTrashView
             && lhs.maxImageSize == rhs.maxImageSize
             && lhs.slotHeight == rhs.slotHeight
+            && lhs.rasterOnly == rhs.rasterOnly
     }
 }

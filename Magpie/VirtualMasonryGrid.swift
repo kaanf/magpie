@@ -68,11 +68,18 @@ struct VirtualMasonryLayout {
     /// with width-independent units (1 / aspect ratio, as the column grid
     /// does), so a window resize never moves a card to another column; the
     /// real heights only set the y positions.
+    /// `ids` and `aspects` (each card's `layoutAspectRatio`) are parallel to
+    /// `items` and read by the caller in one pass: every SwiftData property
+    /// read inside a body also registers observation, so reading them again
+    /// here doubled the cost on a big library (~13 ms at 2,000 assets).
+    /// `height` gets the item index and the column width.
     static func make(
         key: Key,
         items: [AssetItem],
+        ids: [UUID],
+        aspects: [CGFloat],
         spacing: CGFloat,
-        height: (AssetItem, CGFloat) -> CGFloat
+        height: (Int, CGFloat) -> CGFloat
     ) -> VirtualMasonryLayout {
         let count = max(1, key.columns)
         let colWidth = max(60, (key.width - CGFloat(count - 1) * spacing) / CGFloat(count))
@@ -84,16 +91,16 @@ struct VirtualMasonryLayout {
         var indexByID: [UUID: Int] = [:]
         indexByID.reserveCapacity(items.count)
 
-        for (i, item) in items.enumerated() {
+        for i in items.indices {
             var col = 0
             for c in 1..<count where columnUnits[c] < columnUnits[col] { col = c }
-            columnUnits[col] += 1.0 / max(item.layoutAspectRatio, 0.01)
-            let h = max(1, height(item, colWidth).rounded())
+            columnUnits[col] += 1.0 / max(aspects[i], 0.01)
+            let h = max(1, height(i, colWidth).rounded())
             let x = CGFloat(col) * (colWidth + spacing)
             frames.append(CGRect(x: x, y: columnY[col], width: colWidth, height: h))
             columnY[col] += h + spacing
             columnIndices[col].append(i)
-            indexByID[item.id] = i
+            indexByID[ids[i]] = i
         }
         let total = max(0, (columnY.max() ?? 0) - spacing)
         return VirtualMasonryLayout(
@@ -256,7 +263,7 @@ private struct PinchState {
     var point: CGPoint
 }
 
-struct VirtualMasonryGrid<Header: View, Card: View>: View {
+struct VirtualMasonryGrid<Header: View>: View {
     /// Builds the layout for the grid's real content width. Measured inside
     /// the scroll view, so a visible (legacy) scroller is already subtracted.
     let makeLayout: (CGFloat) -> VirtualMasonryLayout
@@ -269,9 +276,58 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
     /// False while something covers the grid (viewer, settings, menus): the
     /// trackpad is read app-wide, so the grid must be told it isn't in front.
     var pinchEnabled: Bool = true
+    /// The open asset (its card gets the accent border).
+    var selectedID: UUID? = nil
+    /// Thumbnail size (longest edge, px) for a card of the given size.
+    let thumbnailSize: (AssetItem, CGSize) -> CGFloat
+    let onSelect: (AssetItem) -> Void
+    /// The card under the pointer (nil = none), for the shared right-click catcher.
+    let onHover: (AssetItem?) -> Void
     @ViewBuilder let header: () -> Header
-    /// Builds one card; gets the card's size (for thumbnail sizing).
-    let card: (AssetItem, CGSize) -> Card
+
+    @State private var contentWidth: CGFloat = 0
+
+    // The layout is built here and the grid's own state (pinch, motion,
+    // scroll window…) lives in `VirtualMasonryGridBody`: a change of that
+    // state re-runs only the inner body, not `makeLayout`, which reads every
+    // asset (O(library) per call — several calls per pinch release).
+    var body: some View {
+        VirtualMasonryGridBody(
+            layout: contentWidth > 0 ? makeLayout(contentWidth) : .empty,
+            contentWidth: $contentWidth,
+            columnAnimation: columnAnimation,
+            columnRange: columnRange,
+            onPinchColumns: onPinchColumns,
+            pinchEnabled: pinchEnabled,
+            selectedID: selectedID,
+            thumbnailSize: thumbnailSize,
+            onSelect: onSelect,
+            onHover: onHover,
+            header: header
+        )
+    }
+}
+
+private struct VirtualMasonryGridBody<Header: View>: View {
+    let layout: VirtualMasonryLayout
+    @Binding var contentWidth: CGFloat
+    var columnAnimation: Animation = VirtualMasonryMotion.settle
+    /// Column counts a pinch may reach (also capped by the width).
+    var columnRange: ClosedRange<Int> = 2...12
+    /// Trackpad pinch: called (without animation) with the column count the
+    /// fingers have reached. The grid animates the change itself. nil = no pinch.
+    var onPinchColumns: ((Int) -> Void)? = nil
+    /// False while something covers the grid (viewer, settings, menus): the
+    /// trackpad is read app-wide, so the grid must be told it isn't in front.
+    var pinchEnabled: Bool = true
+    /// The open asset (its card gets the accent border).
+    var selectedID: UUID? = nil
+    /// Thumbnail size (longest edge, px) for a card of the given size.
+    let thumbnailSize: (AssetItem, CGSize) -> CGFloat
+    let onSelect: (AssetItem) -> Void
+    /// The card under the pointer (nil = none), for the shared right-click catcher.
+    let onHover: (AssetItem?) -> Void
+    @ViewBuilder let header: () -> Header
 
     private static var contentSpace: String { "virtualMasonryContent" }
     private static var topPadding: CGFloat { 8 }
@@ -290,25 +346,19 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var tracker = ScrollTracker()
     @State private var transitionToken = 0
-    @State private var contentWidth: CGFloat = 0
     /// Trackpad magnify events, read straight from AppKit (see `MagnifyMonitor`).
     @State private var magnify = MagnifyMonitor()
     /// Minimum canvas height while a column change is being set up: the
     /// scroll view clamps a scroll to its current content height, so a grid
     /// about to grow is grown (blank below) one frame before it scrolls.
     @State private var extentFloor: CGFloat = 0
-    /// Cards just added to the list: drawn transparent for one frame, then
-    /// faded in while the others make room (see `applyListChange`).
-    @State private var appearing: Set<UUID> = []
     /// The scroll view's frame in window (SwiftUI global) coordinates.
     @State private var gridFrame: CGRect = .zero
-    /// FLIP: during a column change every drawn card is laid out once at its
-    /// NEW frame and a transform (GPU only) bends it back to where it was on
-    /// screen; animating `flipProgress` 0 → 1 lets it glide home. No card is
-    /// re-measured per frame. Keys: card id, values: start rect in canvas
-    /// coordinates of the new layout.
-    @State private var flipFrom: [UUID: CGRect] = [:]
-    @State private var flipProgress: CGFloat = 1
+    /// FLIP: during a column or list change every drawn card is placed once
+    /// at its NEW frame and Core Animation moves it there from where it was
+    /// on screen (`CardLayerCanvas`): start rects in canvas coordinates of
+    /// the new layout, plus the cards that fade in. A new token = a new move.
+    @State private var motion: CanvasMotion?
     /// Live pinch; nil when the fingers are off the trackpad.
     @State private var pinch: PinchState?
     /// Canvas point the live scale grows from (the content under the fingers).
@@ -319,20 +369,11 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
     @State private var pinchReleasing = false
 
     var body: some View {
-        let layout = contentWidth > 0 ? makeLayout(contentWidth) : .empty
         let current = shown ?? layout
-        // Cards drawn at the pinch's width while the layout keeps its columns:
-        // a GPU-only scale, so the grid follows the fingers with no relayout.
-        let liveScale = pinch.map { $0.width / max(current.columnWidth, 1) } ?? 1
-        let anchor = UnitPoint(
-            x: scaleAnchor.x / max(contentWidth, 1),
-            y: scaleAnchor.y / max(current.totalHeight, 1)
-        )
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header()
                 canvas(current)
-                    .scaleEffect(liveScale, anchor: anchor)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.width
                     } action: { width in
@@ -391,45 +432,35 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
     // MARK: Canvas
 
     private func canvas(_ layout: VirtualMasonryLayout) -> some View {
-        let renderIndices = renderSet(layout)
-        return ZStack(alignment: .topLeading) {
-            ForEach(renderIndices) { slot in
-                let asset = layout.items[slot.index]
-                let frame = layout.frames[slot.index]
-                card(asset, frame.size)
-                    .frame(width: frame.width, height: frame.height)
-                    .opacity(appearing.contains(slot.id) ? 0 : 1)
-                    .modifier(FlipEffect(
-                        from: flipFrom[slot.id] ?? frame, to: frame, progress: flipProgress
-                    ))
-                    .offset(x: frame.minX, y: frame.minY)
-                    // During a column change cards only move: a card that
-                    // joins or leaves the canvas then must not fade, or it
-                    // shows as a translucent ghost over the moving cards.
-                    .transition(frozen == nil ? Self.cardTransition : .identity)
-            }
+        // Cards drawn at the pinch's width while the layout keeps its columns:
+        // a GPU-only scale around the content under the fingers, so the grid
+        // follows them with no relayout. (In canvas points, so a canvas grown
+        // by `extentFloor` doesn't move the anchor.)
+        let liveScale = pinch.map { $0.width / max(layout.columnWidth, 1) } ?? 1
+        let slots = renderSet(layout).map {
+            CanvasSlot(asset: layout.items[$0.index], frame: layout.frames[$0.index])
         }
+        return CardLayerCanvas(
+            slots: slots,
+            motion: motion,
+            scale: liveScale,
+            anchor: scaleAnchor,
+            // No hover or clicks while the grid zooms or re-arranges.
+            interactive: pinch == nil && frozen == nil,
+            selectedID: selectedID,
+            thumbnailSize: thumbnailSize,
+            onSelect: onSelect,
+            onHover: onHover
+        )
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: max(layout.totalHeight, extentFloor), alignment: .top)
-        // No hit testing while the grid zooms or re-arranges. Every frame,
-        // AppKit rebuilds the window's drag region from the shapes of all
-        // hit-testable views; with ~200 rounded cards scaled up under the
-        // title bar that took ~50 ms a frame (profiled: _resetDragMargins →
-        // shape_union). Nothing needs a click mid-zoom, and the pinch is read
-        // from AppKit events, so it keeps working.
-        .allowsHitTesting(pinch == nil && frozen == nil)
-    }
-
-    /// Insert / delete of an asset (same as the column grid).
-    private static var cardTransition: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.combined(with: .scale(scale: 0.94)),
-            removal: .opacity.combined(with: .scale(scale: 0.96))
-        )
+        // Core Animation moves the cards; SwiftUI must not animate the
+        // canvas frame on top of that.
+        .transaction { $0.animation = nil }
     }
 
     /// One drawn card. Identity is the asset id, never the index, so a card
-    /// stays the same view when it moves to another column.
+    /// keeps its layer when it moves to another column.
     private struct Slot: Identifiable {
         let id: UUID
         let index: Int
@@ -525,7 +556,7 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
     /// and every card glides to its new spot in one move (`pinchEnded`).
     private func pinchChanged(magnification: CGFloat, at point: CGPoint) {
         guard onPinchColumns != nil, !pinchReleasing, contentWidth > 0 else { return }
-        let current = shown ?? makeLayout(contentWidth)
+        let current = shown ?? layout
         guard current.columnCount > 0 else { return }
 
         var state = pinch ?? PinchState(
@@ -556,7 +587,7 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
     /// relayout (`applyColumnChange`), so cards start from where they are drawn.
     private func pinchEnded() {
         guard let pinch, !pinchReleasing, let onPinchColumns, contentWidth > 0 else { return }
-        let current = shown ?? makeLayout(contentWidth)
+        let current = shown ?? layout
         let (lo, hi) = pinchBounds
         let target = nearestColumns(width: pinch.width, lo: lo, hi: hi)
         guard target != current.columnCount else {
@@ -690,35 +721,25 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
         still.disablesAnimations = true
         withTransaction(still) {
             frozen = cards
-            flipFrom = from
-            flipProgress = 0
-            appearing = added
+            motion = CanvasMotion(token: token, from: from, appearing: added)
             shown = new
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(16))
-            guard token == transitionToken else { return }
-            withAnimation(columnAnimation) {
-                flipProgress = 1
-                appearing = []
-            }
-            try? await Task.sleep(for: .milliseconds(420))
+            try? await Task.sleep(for: .milliseconds(440))
             guard token == transitionToken else { return }
             withTransaction(still) {
                 window = ChunkWindow(visible: tracker.visible, originY: canvasOriginY)
                 frozen = nil
-                flipFrom = [:]
             }
         }
         return true
     }
 
-    /// FLIP in two steps (see `flipFrom`):
-    ///  1. (no animation) switch to the new layout and scroll so the anchor
-    ///     card stays put; draw what is drawn now plus what the new layout puts
-    ///     on screen, each bent back to its current place on screen;
-    ///  2. (next frame, animated) release the bend — cards glide to their new
-    ///     spots using transforms only. Once settled the set is unfrozen.
+    /// FLIP (see `motion`): in one frame, switch to the new layout and scroll
+    /// so the anchor card stays put; draw what is drawn now plus what the new
+    /// layout puts on screen, each starting from its current place on screen.
+    /// The canvas glides them home with Core Animation (transforms only).
+    /// Once settled the set is unfrozen.
     /// The anchor is the card under the fingers during a pinch, otherwise the
     /// card nearest the top edge.
     private func applyColumnChange(from old: VirtualMasonryLayout, to new: VirtualMasonryLayout) {
@@ -802,9 +823,8 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
         still.disablesAnimations = true
         withTransaction(still) {
             frozen = cards
-            flipFrom = from
-            flipProgress = 0
-            appearing = []
+            motion = CanvasMotion(token: token, from: from,
+                                  scrollY: newContentTop != visible.minY ? newContentTop : nil)
             shown = new
             if pinchReleasing { pinch = nil }
             if newContentTop != visible.minY {
@@ -813,19 +833,15 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
         }
         pinchReleasing = false
 
-        // Step 2: next frame, let every card glide home (transform only).
+        // The canvas starts the glide in this same frame (Core Animation,
+        // transform only). Unfreeze once it has settled; the window (kept up
+        // to date by scrolling meanwhile) takes over.
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(16))
-            guard token == transitionToken else { return }
-            withAnimation(columnAnimation) { flipProgress = 1 }
-            // Unfreeze once the spring has settled; the window (kept up to
-            // date by scrolling meanwhile) takes over.
             try? await Task.sleep(for: .milliseconds(500))
             guard token == transitionToken else { return }
             withTransaction(still) {
                 window = ChunkWindow(visible: tracker.visible, originY: canvasOriginY)
                 frozen = nil
-                flipFrom = [:]
                 extentFloor = 0
             }
         }
@@ -974,30 +990,6 @@ private final class DebugFrameMeter: NSObject {
     }
 }
 #endif
-
-/// Bends a card laid out at `to` so it shows at `from` (progress 0) and
-/// releases it to its real frame (progress 1). A pure transform: animating it
-/// never re-runs the card's layout.
-private struct FlipEffect: GeometryEffect {
-    var from: CGRect
-    var to: CGRect
-    var progress: CGFloat
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let rest = 1 - progress
-        guard rest > 0.0001, to.width > 0, to.height > 0 else { return ProjectionTransform() }
-        let sx = 1 + (from.width / to.width - 1) * rest
-        let sy = 1 + (from.height / to.height - 1) * rest
-        let dx = (from.minX - to.minX) * rest
-        let dy = (from.minY - to.minY) * rest
-        return ProjectionTransform(CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: dx, ty: dy))
-    }
-}
 
 /// App-wide trackpad magnify monitor for one grid. A plain class (not
 /// observed): it is written on every event without re-rendering the grid.
