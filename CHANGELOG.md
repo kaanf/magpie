@@ -2,13 +2,17 @@
 
 ## [Unreleased]
 
-## [0.1.16] — 2026-12-26
+## [0.1.17] — 2026-12-26
 
-A faster, smoother library grid, pinch-to-zoom and a cleaner toolbar.
+A much smoother library grid, pinch-to-zoom and a cleaner toolbar.
+(Includes everything planned for 0.1.16, which was never published.)
 
 #### 🧱 Library grid
 - **A new grid under the hood.** Only cards near the screen are drawn, so big
   libraries scroll smoothly and cards keep their place when columns change.
+- **Cards are drawn by the GPU.** Moving, zooming and re-arranging cards no
+  longer busies the app, so motion stays at a steady 60 fps even with
+  thousands of assets.
 - **Pinch to zoom on the trackpad.** Pinch to change the number of columns
   (2–12). The card under your fingers stays put and the rest glide into place.
 - Adding, deleting or re-sorting assets slides the other cards into their new
@@ -25,6 +29,7 @@ A faster, smoother library grid, pinch-to-zoom and a cleaner toolbar.
 
 #### 🐞 Fixes
 - Fixed a crash on extreme zoom-out and a pinch that could stop responding.
+- Fixed a brief blank flash when letting go of a pinch.
 
 ## [0.1.15] — 2026-12-24
 
