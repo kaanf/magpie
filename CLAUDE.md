@@ -41,9 +41,14 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 
 ### Библиотека (вкладка Library)
 - Masonry-сетка (Pinterest-style), колонки 2–6 через слайдер
-- **Тулбар — одна строка** (второй строки больше нет) на **отдельной полосе** Golden Gate 56 pt (`ToolbarBand` в `GalleryGridView.swift`: непрозрачный градиент + линия снизу; без живого блюра). Светофор — НАСТОЯЩИЕ системные кнопки, по центру полосы в одной строке с тулбаром: `WindowChrome.layoutTrafficLights` увеличивает `NSTitlebarContainerView` до 56 pt и ставит кнопки (приём Electron `trafficLightPosition`), переприменяется на resize/key/screen/выход из full screen. НЕ NSToolbar/`.toolbar` (на Golden Gate даёт стеклянные капсулы и мешает кликам). Строка любого экрана: `WindowChrome.shared.toolbarRowTop` + `.padding(.leading, lightsInset)`. Поиск — точно по центру. В окне настроек — системные кнопки через `NSWindow.standardWindowButton(_:for:)` (`AquaTrafficLights`), не рисованные. «My Library» — `AquaPopUpLabel`, поиск — `.aquaSearchField`, разделители — `EtchedDivider`. Справа — БЕЗ капсулы-фона,
-  как тулбар просмотра ассета (плоские иконки 14pt `gray(0.73)`, тонкие разделители
-  `fg(0.12)`): «+ Add» │ кнопка **View** (`slider.horizontal.3`, только на вкладке Library) │
+- **Тулбар — одна строка** (второй строки больше нет) на **отдельной полосе** Golden Gate 56 pt (`ToolbarBand` в `MagpieToolbar.swift`: непрозрачный градиент + линия снизу; без живого блюра). Светофор — НАСТОЯЩИЕ системные кнопки, по центру полосы в одной строке с тулбаром: `WindowChrome.layoutTrafficLights` увеличивает `NSTitlebarContainerView` до 56 pt и ставит кнопки (приём Electron `trafficLightPosition`), переприменяется на resize/key/screen/выход из full screen. НЕ NSToolbar/`.toolbar` (на Golden Gate даёт стеклянные капсулы и мешает кликам). Строка любого экрана: `WindowChrome.shared.toolbarRowTop` + `.padding(.leading, lightsInset)`. Поиск — точно по центру. В окне настроек — системные кнопки через `NSWindow.standardWindowButton(_:for:)` (`AquaTrafficLights`), не рисованные. «My Library» — `AquaPopUpLabel`, поиск — `.aquaSearchField`.
+  **Тулбар — один на всё приложение, источник правды — `MagpieToolbar.swift`**:
+  `MagpieToolbar` (полоса + строка), `ToolbarTitle`, `ToolbarIconButton` (круглая
+  линза 28, pressed = серый), `ToolbarTextButton`, `ToolbarPrimaryButton` (синий гель),
+  `ToolbarSegments`/`ToolbarSegment`, `ToolbarDivider`, `ToolbarMetrics` (всё 28 pt).
+  Библиотека, просмотр ассета и доска только раскладывают эти детали — НЕ рисовать
+  свои кнопки тулбара. Разделителя рядом со светофором НЕТ (решение владельца).
+  Справа: «+ Add» │ кнопка **View** (`slider.horizontal.3`, только на вкладке Library) │
   тема, настройки. View открывает одну панель-поповер (`viewPanel`): Show
   (All/Unsorted/Trash), Color, Sort (сегменты `ViewPanelSegments`), Columns.
   Бейдж на кнопке = число настроек не по умолчанию. Не дробить обратно на
@@ -155,7 +160,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 ### Detail View (просмотр ассета)
 - Дизайн — Cape → «Golden Gate × Aqua» → кадр 05. Открывается кликом по карточке, ←/→, Esc — закрыть.
 - **Один тулбар на окно**: пока открыт просмотр, верх окна занимает ЕГО полоса —
-  тот же `ToolbarBand` (56 pt, `GalleryGridView.swift`, не private), что и у
+  тот же `MagpieToolbar` (56 pt, `MagpieToolbar.swift`), что и у
   библиотеки, с настоящим светофором (`WindowChrome.lightsInset/toolbarRowTop`).
   Не рисовать второй тулбар/скрим поверх. Все контролы строки — высотой 28
   (`controlHeight`). Группы по задаче: ‹ › (пред./след.), название + «Библиотека/
@@ -316,6 +321,15 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   используется (создаются с пустым значением).
 - `BoardView` — экран доски: холст с точечной сеткой (по теме), пан/зум (жесты +
   кнопки «− % +» + скролл/пинч), камера сохраняется в `Board`.
+- Дизайн — Cape → «Golden Gate × Aqua» → кадр 07 Board: сверху та же полоса
+  `ToolbarBand` с настоящим светофором (‹ круглая линза, название слева, справа
+  Library/Share линзами и синий гель Export PNG; Share — системное меню с PNG),
+  слева палитра на `BoardPanelSurface` (выбранный инструмент — серый `AquaPressed`,
+  НЕ синий), панель действий — светлая, ПОД выделенным элементом, зум — Aqua-сегменты
+  «− % +», слева внизу мини-карта (`BoardMinimap.swift`, клик/перетаскивание —
+  переход). Док Library/Collections/Boards виден и на доске (любая вкладка закрывает
+  доску). Скриншот: `MAGPIE_STORE_DIR=<tmp> … -debugOpenMenu board` создаёт демо-доску
+  в тестовой базе (`DebugSeed.demoBoard`).
 - Элементы (`BoardItem`): картинки из библиотеки (ссылка по `assetID`), заметки,
   текст, фигуры (rectangle/ellipse/triangle/line/arrow/elbow), фреймы.
 - Левый тулбар (`BoardToolbar`): Select, Add image, Note, Text, Shapes (флайаут),
@@ -507,8 +521,22 @@ API умеет лишь операции с библиотекой (не про�
   - диалоги — `.aquaSheet` (`AquaSheet.swift`), НЕ системный `.sheet`: лист выезжает из-под тулбара
     (верхние углы прямые, нижние 12), затемнение всегда во всё окно и только меняет прозрачность;
     тело — `.sheetCard()`, заголовок — `SheetHeader(title:subtitle:)`, подписи — `SheetFieldLabel`.
-  - эксперимент: `-nativeToolbar YES` — системный тулбар macOS с нашими Aqua-контролами
-    (`sharedBackgroundVisibility(.hidden)`, macOS 26+); по умолчанию — своя полоса.
+  - **по умолчанию — системный тулбар macOS** с нашими Aqua-контролами (решение владельца;
+    своя полоса — запасной вариант, `-nativeToolbar NO`)
+    (`sharedBackgroundVisibility(.hidden)`, macOS 26+).
+    ОДИН тулбар и ОДИН инспектор на окно, объявлены в корне (`GalleryGridView`):
+    `.magpieWindowToolbar(owner:)` + `WindowInspector`. Экраны (`MagpieToolbar(owner:)`)
+    только публикуют свои слоты через preference; корень показывает слоты экрана
+    сверху (`toolbarOwner`: board > detail > library) — сразу, даже пока закрытый
+    экран ещё тает (уходящий вью SwiftUI больше не обновляет). Слоты →
+    `.navigation`/`.principal`/`.automatic` (НЕ `.primaryAction` — на macOS он слева).
+    Инспектор окна: просмотр — `InspectorView` (✕ у контента), доска — Library-панель;
+    переключатель — в тулбаре самого инспектора (`windowInspectorToggle`).
+    Попытки анимировать смену содержимого тулбара (фиксированный скелет + кроссфейд)
+    владелец отклонил — смена мгновенная. Состояние
+    открытия — в корне (`detailInspectorOpen`, `boardLibraryOpen`); добавление
+    картинок на доску — через `BoardPanelBridge`. Экраны в этом режиме игнорируют
+    safe area только сверху (колонку инспектора macOS считает safe area).
   Пинстрайпы/брашед-метал за контентом не использовать. Следующий этап: просмотр ассета,
   инспектор (поля/чипы), доски.
 - **Тени — только шкала `.elevation(.low|.mid|.high)`** (`Theme.swift`), никаких

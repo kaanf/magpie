@@ -13,6 +13,10 @@ struct BoardLibraryPanel: View {
     let assets: [AssetItem]          // image / gif assets from the library
     let onAdd: ([AssetItem]) -> Void
     let onClose: () -> Void
+    /// Hosted in macOS's inspector column (`-nativeToolbar YES`): the column
+    /// brings width, background and divider; the toolbar's Library button
+    /// closes it, so no ✕ here.
+    var embedded: Bool = false
 
     @State private var searchText = ""
     @State private var selectedIDs: Set<UUID> = []
@@ -29,7 +33,7 @@ struct BoardLibraryPanel: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 
     var body: some View {
-        VStack(spacing: 0) {
+        let content = VStack(spacing: 0) {
             header
             searchField
             countRow
@@ -37,15 +41,22 @@ struct BoardLibraryPanel: View {
             grid
             footer
         }
-        .frame(width: 280)
-        .background(
-            MagpieTheme.viewerPanel
-                .overlay(MagpieTheme.adaptive(light: Color.clear, dark: Color.black.opacity(0.10)))
-        )
-        .overlay(alignment: .leading) {
-            Rectangle().fill(MagpieTheme.fg(0.08)).frame(width: 1)
+        if embedded {
+            content
+        } else {
+            content
+                .frame(width: Self.width)
+                .background(
+                    MagpieTheme.viewerPanel
+                        .overlay(MagpieTheme.adaptive(light: Color.clear, dark: Color.black.opacity(0.10)))
+                )
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(MagpieTheme.fg(0.08)).frame(width: 1)
+                }
         }
     }
+
+    static let width: CGFloat = 280
 
     // MARK: - Pieces
 
@@ -55,6 +66,7 @@ struct BoardLibraryPanel: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(MagpieTheme.fg(1))
             Spacer()
+            if !embedded {
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .semibold))
@@ -63,7 +75,9 @@ struct BoardLibraryPanel: View {
                     .background(Circle().fill(MagpieTheme.fg(0.08)))
             }
             .buttonStyle(.microAnimated)
+            }
         }
+        .frame(minHeight: 26)
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 10)

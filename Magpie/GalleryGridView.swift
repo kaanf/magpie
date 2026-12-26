@@ -170,6 +170,22 @@ struct GalleryGridView: View {
     // Boards tab: all boards the user created (across projects).
     @Query(sort: \Board.dateModified, order: .reverse) private var allBoards: [Board]
     @State private var openBoard: Board?
+    /// The window's one inspector (macOS's toolbar mode) — whether it is open
+    /// for the viewer / for a board's Library panel. Kept here, at the root,
+    /// so it follows the screen on top at once (a closing screen fades out
+    /// for ~0.4 s and no longer updates).
+    @State private var detailInspectorOpen = true
+    @State private var boardLibraryOpen = false
+    @State private var boardPanelBridge = BoardPanelBridge()
+    /// The screen whose inspector content is shown; kept while it collapses.
+    @State private var inspectorContentOwner: ToolbarOwner = .library
+
+    /// The screen on top: it owns the window's toolbar (and inspector).
+    private var toolbarOwner: ToolbarOwner {
+        if openBoard != nil { return .board }
+        if selectedAsset != nil { return .detail }
+        return .library
+    }
     @State private var showNewBoardSheet = false
 
     @Query(sort: \AssetCollection.dateAdded, order: .reverse) private var savedCollections: [AssetCollection]
@@ -331,12 +347,9 @@ struct GalleryGridView: View {
         let visibleAssets = filteredAssets
         return ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 0) {
-                // Top toolbar (or, in the experiment, macOS's own toolbar).
-                if NativeToolbarExperiment.isOn {
-                    nativeToolbarHost
-                } else {
-                    topBar
-                }
+                // The window's toolbar (MagpieToolbar: our band, or macOS's own
+                // toolbar with `-nativeToolbar YES`).
+                topBar
 
                 // Content
                 ZStack {
@@ -378,6 +391,7 @@ struct GalleryGridView: View {
                 if selectedAsset != nil {
                     AssetDetailView(
                         selectedAsset: $selectedAsset,
+                        showInspector: $detailInspectorOpen,
                         assets: openCollection != nil ? openCollectionAssets : visibleAssets,
                         contextTitle: openCollection
                     )
@@ -420,16 +434,43 @@ struct GalleryGridView: View {
 
             // A board opened from the Boards tab.
             if let board = openBoard {
-                BoardView(board: board) {
+                BoardView(board: board, libraryOpen: $boardLibraryOpen, panelBridge: boardPanelBridge) {
                     withAnimation(MagpieTheme.overlayMotion) {
                         openBoard = nil
                     }
                 }
                 .transition(.scale(scale: 0.96).combined(with: .opacity))
                 .zIndex(11)
+
+                // The dock stays on the board (design: Golden Gate × Aqua → 07
+                // Board) with Boards pressed; any tab closes the board.
+                LeopardSegmented(tabs: MainTab.allCases, selection: .spaces) { tab in
+                    withAnimation(MagpieTheme.overlayMotion) { openBoard = nil }
+                    withAnimation(MagpieTheme.uiMotion) { selectedTab = tab }
+                }
+                .padding(.bottom, 22)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .transition(.opacity)
+                .zIndex(11.5)
             }
         }
         .coordinateSpace(name: "gallerySpace")
+        // macOS's toolbar mode: the window's one toolbar and one inspector,
+        // both following the screen on top (see MagpieToolbar.swift).
+        .magpieWindowToolbar(owner: toolbarOwner)
+        .modifier(WindowInspector(
+            isPresented: windowInspectorBinding,
+            owner: inspectorContentOwner,
+            detail: { detailInspectorContent },
+            board: { boardInspectorContent }
+        ))
+        .onChange(of: toolbarOwner) { _, owner in
+            if owner != .library { inspectorContentOwner = owner }
+            // Each opening starts like before: viewer with its inspector,
+            // board with the Library panel closed.
+            if owner == .detail { detailInspectorOpen = true }
+            if owner == .board { boardLibraryOpen = false }
+        }
         .onChange(of: selectedTab) { _, _ in
             // Leaving (or re-entering) the Collections tab returns to the folder list.
             openCollection = nil
@@ -544,7 +585,9 @@ struct GalleryGridView: View {
             case "library": showLibraryMenu = true
             case "collections": selectedTab = .collections
             case "boards": selectedTab = .spaces
-            case "board": openBoard = allBoards.first
+            case "board":
+                openBoard = allBoards.first
+                    ?? DebugSeed.demoBoard(context: modelContext, images: visibleAssets.filter { $0.assetType == .image })
             case "settings": showSettings = true
             case "about": settingsTab = .about; showSettings = true
             case "columns":
@@ -666,84 +709,68 @@ struct GalleryGridView: View {
 
     // MARK: - Top Bar
 
+    /// Library switcher on the left, search in the exact centre (dropped when
+    /// the window is too narrow), app actions on the right. The Library /
+    /// Collections / Boards tabs live in the floating dock (`navigationDock`).
+    /// Inactive while the viewer or a board is open: they own the toolbar then.
     private var topBar: some View {
-        VStack(spacing: 0) {
-            // One row under the traffic lights: library switcher + search on
-            // the left, app actions on the right. The Library / Collections /
-            // Boards tabs live in the floating dock at the bottom of the window
-            // (`navigationDock`). The search field is dropped when the window is
-            // too narrow for it. Decided in one layout pass (no measured @State).
-            // Search sits in the exact centre: the two side groups get equal
-            // flexible widths.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    HStack(spacing: 12) {
-                        lightsDivider
-                        brandMark
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    searchControl
-                    appActions
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                HStack(spacing: 12) {
-                    lightsDivider
-                    brandMark
-                    Spacer(minLength: 16)
-                    appActions
-                }
-            }
-            .frame(height: 38)
-            .padding(.horizontal, 20)
-            .padding(.leading, WindowChrome.shared.lightsInset)
-            .padding(.top, WindowChrome.shared.toolbarRowTop)
-            .padding(.bottom, WindowChrome.bandHeight - WindowChrome.rowHeight - WindowChrome.shared.toolbarRowTop)
-        }
-        // Golden Gate discrete toolbar: a real bar from the window's top edge
-        // (traffic lights included) with a hairline under it. The content's
-        // fixed top fade starts right at its lower edge (see `scrollEdgeFade`).
-        .background(ToolbarBand().ignoresSafeArea(edges: .top))
-    }
-
-
-
-    /// Etched divider between the traffic lights and the library pop-up.
-    @ViewBuilder private var lightsDivider: some View {
-        if !WindowChrome.shared.isFullScreen {
-            EtchedDivider(vertical: true, length: 20)
+        MagpieToolbar(owner: .library) {
+            brandMark
+        } center: {
+            searchControl
+        } trailing: {
+            appActions
         }
     }
 
-    // MARK: - Native toolbar experiment (`-nativeToolbar YES`)
+    // MARK: - Window inspector (macOS toolbar mode)
 
-    /// Holds macOS's own toolbar + search field, and keeps the content clear
-    /// of it (the window content runs under the title bar).
-    private var nativeToolbarHost: some View {
-        Color.clear
-            .frame(height: 52)
-            .toolbar {
-                // macOS lays the bar out (lights, drag, overflow); every item
-                // drops the system glass capsule and draws our Aqua control.
-                ToolbarItem(placement: .navigation) {
-                    libraryMenu
+    private var windowInspectorBinding: Binding<Bool> {
+        Binding(
+            get: {
+                switch toolbarOwner {
+                case .detail: return detailInspectorOpen
+                case .board: return boardLibraryOpen
+                case .library: return false
                 }
-                .withoutToolbarGlass()
-                ToolbarItem(placement: .principal) {
-                    searchControl
+            },
+            set: { open in
+                switch toolbarOwner {
+                case .detail: detailInspectorOpen = open
+                case .board: boardLibraryOpen = open
+                case .library: break
                 }
-                .withoutToolbarGlass()
-                ToolbarItem(placement: .automatic) {
-                    appActions
-                }
-                .withoutToolbarGlass()
             }
-            // Our band (top-lit gradient + hairline) instead of the
-            // system's toolbar material.
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .background(alignment: .bottom) {
-                ToolbarBand()
-                    .frame(height: 52)
+        )
+    }
+
+    private var detailInspectorContent: some View {
+        InspectorView(asset: $selectedAsset)
+            .inspectorColumnWidth(InspectorView.width)
+            .windowInspectorToggle(visible: toolbarOwner == .detail) {
+                ToolbarIconButton(
+                    icon: "sidebar.right",
+                    help: detailInspectorOpen ? "Hide inspector" : "Show inspector",
+                    pressed: detailInspectorOpen
+                ) {
+                    withAnimation(MagpieTheme.uiMotion) { detailInspectorOpen.toggle() }
+                }
             }
+    }
+
+    private var boardInspectorContent: some View {
+        BoardLibraryPanel(
+            assets: assets.filter { !$0.isTrash && !$0.isDeleted && ($0.assetType == .image || $0.assetType == .gif) },
+            onAdd: { boardPanelBridge.add($0) },
+            onClose: { boardLibraryOpen = false },
+            embedded: true
+        )
+        .inspectorColumnWidth(BoardLibraryPanel.width)
+        .windowInspectorToggle(visible: toolbarOwner == .board) {
+            ToolbarTextButton(title: "Library", help: "Add images from your library", pressed: boardLibraryOpen) {
+                boardLibraryOpen.toggle()
+            }
+        }
     }
 
     // MARK: - Search (Manather's field, always open)
@@ -770,7 +797,7 @@ struct GalleryGridView: View {
             withAnimation(MagpieTheme.menuMotion) { showLibraryMenu.toggle() }
         } label: {
             // Aqua pop-up button: lens capsule + etched double-arrow cap.
-            AquaPopUpLabel(title: currentLibraryName, height: 28)
+            AquaPopUpLabel(title: currentLibraryName, height: ToolbarMetrics.control)
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -875,23 +902,28 @@ struct GalleryGridView: View {
     /// with hairline dividers and no capsule behind them — the same style as
     /// the asset viewer's toolbar, so both screens read alike.
     private var appActions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: ToolbarMetrics.groupSpacing) {
             if !isTrashView {
                 addButton
-                pillDivider
+                ToolbarDivider()
             }
             if selectedTab == .library {
                 viewControls
-                pillDivider
+                ToolbarDivider()
             }
-            toolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", tooltip: "Toggle Dark Mode") {
-                ThemeStore.shared.toggle()
-            }
-            toolbarIconButton(icon: "gearshape", tooltip: "Settings") {
-                openSettings(on: .general)
+            HStack(spacing: ToolbarMetrics.itemSpacing) {
+                ToolbarIconButton(icon: isDarkMode ? "sun.max" : "moon", help: "Toggle Dark Mode") {
+                    ThemeStore.shared.toggle()
+                }
+                settingsButton
             }
         }
-        .frame(height: 32)
+    }
+
+    private var settingsButton: some View {
+        ToolbarIconButton(icon: "gearshape", help: "Settings") {
+            openSettings(on: .general)
+        }
     }
 
     /// Dimmed backdrop + the centered settings window. Clicking the backdrop or
@@ -931,19 +963,6 @@ struct GalleryGridView: View {
         }
         settingsTab = tab
         withAnimation(MagpieTheme.overlayMotion) { showSettings = true }
-    }
-
-    /// Plain toolbar icon — matches the asset viewer's `actionButton`.
-    private func toolbarIconButton(icon: String, tooltip: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(MagpieTheme.gray(0.73))
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.microAnimated)
-        .help(tooltip)
     }
 
     private func loadDemoAssets() {
@@ -990,32 +1009,12 @@ struct GalleryGridView: View {
 
     // MARK: - Add Button
 
-    /// The Aqua gel "+ Add" pill in the right toolbar capsule; opens the add menu.
+    /// The Aqua gel "+ Add" (the Library's primary action); opens the add menu.
+    /// The "+" turns into "×" while the menu is open.
     private var addButton: some View {
-        Button {
+        ToolbarPrimaryButton(title: "Add", icon: "plus", help: "Add", iconRotation: showAddMenu ? 45 : 0) {
             withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
-        } label: {
-            // Same size as the board's "Export PNG" button.
-            HStack(spacing: 7) {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .bold))
-                    // Spin into an "×" while the menu is open.
-                    .rotationEffect(.degrees(showAddMenu ? 45 : 0))
-                Text("Add")
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            .foregroundStyle(MagpieTheme.accentGlassInk)
-            .aquaInk()
-            .padding(.leading, 13)
-            .padding(.trailing, 16)
-            .frame(height: 36)
-            .background(AccentGlassCapsule())
-            .contentShape(Capsule())
-            .animation(MagpieTheme.menuMotion, value: showAddMenu)
         }
-        .buttonStyle(.microAnimated)
-        .focusable(false)
-        .help("Add")
     }
 
     /// Dimmed backdrop + custom add menu dropping down from the toolbar "+".
@@ -1467,12 +1466,6 @@ struct GalleryGridView: View {
 
     // MARK: - View controls (toolbar icons)
 
-    /// Same hairline as the asset viewer's toolbar divider.
-    private var pillDivider: some View {
-        EtchedDivider(vertical: true, length: 18)
-            .padding(.horizontal, 8)
-    }
-
     /// Number of view settings that differ from the default (shown as a badge).
     private var activeViewSettings: Int {
         (selectedCategory != .all ? 1 : 0)
@@ -1483,36 +1476,15 @@ struct GalleryGridView: View {
     /// One "View" button: category · color · columns · sort live together in
     /// a single panel instead of four toolbar icons.
     private var viewControls: some View {
-        let count = activeViewSettings
-        return Button {
+        ToolbarIconButton(
+            icon: "slider.horizontal.3",
+            help: "View options",
+            // Open panel = the button stays pressed in (grey, not blue).
+            pressed: showViewPanel,
+            badge: activeViewSettings
+        ) {
             showViewPanel.toggle()
-        } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 14))
-                .foregroundStyle(MagpieTheme.gray(showViewPanel ? 0.9 : 0.73))
-                .frame(width: 28, height: 28)
-                .background {
-                    // Open panel = the button stays pressed in (grey, not blue).
-                    if showViewPanel { AquaPressed(shape: Circle()) }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 {
-                        // Glossy Mail-style count badge.
-                        Text("\(count)")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(minWidth: 14, minHeight: 14)
-                            .background(AquaBead(color: Color(red: 0.89, green: 0.22, blue: 0.17), size: 14))
-                            .offset(x: 3, y: -2)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .animation(MagpieTheme.microMotion, value: count)
-                .contentShape(Circle())
         }
-        .buttonStyle(.microAnimated)
-        .focusable(false)
-        .help("View options")
         .popover(isPresented: $showViewPanel, arrowEdge: .bottom) {
             viewPanel
                 .magpieColorScheme()
@@ -2468,31 +2440,6 @@ extension View {
     }
 }
 
-// MARK: - Toolbar band
-
-/// The window's one toolbar surface (Golden Gate): a calm top-lit gradient,
-/// opaque (no live blur), ending in a hairline. Shared by every screen that
-/// owns the top of the window (library, asset viewer) so there is only ever
-/// one toolbar, with the real traffic lights sitting in it.
-struct ToolbarBand: View {
-    var body: some View {
-        LinearGradient(
-            colors: [
-                MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(white: 0.2)),
-                MagpieTheme.adaptive(light: Color(white: 0.945), dark: Color(white: 0.15)),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 0) {
-                Rectangle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.14), dark: Color.black.opacity(0.6))).frame(height: 1)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
 // MARK: - Leopard segmented control (dock)
 
 /// The navigation dock as a Mac OS X Leopard textured segmented control:
@@ -2687,21 +2634,3 @@ private struct LeopardPressStyle: ButtonStyle {
     }
 }
 
-/// Experiment: macOS's own toolbar instead of the custom Golden Gate band.
-/// Launch with `-nativeToolbar YES` (read once at launch).
-enum NativeToolbarExperiment {
-    static let isOn = UserDefaults.standard.bool(forKey: "nativeToolbar")
-}
-
-extension ToolbarContent {
-    /// Drops the system's Liquid Glass capsule behind a toolbar item (macOS 26+)
-    /// so the item can draw its own Aqua control.
-    @ToolbarContentBuilder
-    func withoutToolbarGlass() -> some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            self.sharedBackgroundVisibility(.hidden)
-        } else {
-            self
-        }
-    }
-}

@@ -2,7 +2,7 @@
 //  BoardSelectionToolbar.swift
 //  Magpie
 //
-//  The floating dark action bar that appears above a selected element:
+//  The floating light action bar (Golden Gate × Aqua → 07 Board) that appears above a selected element:
 //  colour (shapes), duplicate, copy, bring forward, send backward, lock,
 //  delete (spec §7.1).
 //
@@ -34,19 +34,15 @@ struct BoardSelectionToolbar: View {
             if canCopy {
                 button("doc.on.doc", help: "Copy image", action: onCopy)
             }
-            button("arrow.up.square", help: "Bring forward", action: onBringForward)
-            button("arrow.down.square", help: "Send backward", action: onSendBackward)
+            button("square.2.layers.3d.top.filled", help: "Bring forward", action: onBringForward)
+            button("square.2.layers.3d.bottom.filled", help: "Send backward", action: onSendBackward)
+            EtchedDivider(vertical: true, length: 18)
+                .padding(.horizontal, 2)
             button(item.isLocked ? "lock.fill" : "lock.open", help: item.isLocked ? "Unlock" : "Lock", action: onToggleLock)
             button("trash", help: "Delete", action: onDelete, destructive: true)
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 4)
-        .background(
-            Capsule()
-                .fill(MagpieTheme.boardControl)
-                .overlay(Capsule().stroke(MagpieTheme.fg(0.10), lineWidth: 1))
-        )
-        .elevation(.mid)
+        .padding(4)
+        .background(BoardPanelSurface(cornerRadius: 10))
     }
 
     private var colorButton: some View {
@@ -57,7 +53,7 @@ struct BoardSelectionToolbar: View {
                 .fill(Color(boardHex: item.fillColorHex ?? BoardPalette.defaultShapeFill))
                 .frame(width: 18, height: 18)
                 .overlay(Circle().stroke(MagpieTheme.fg(0.35), lineWidth: 1))
-                .frame(width: 30, height: 28)
+                .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.microAnimated)
@@ -80,8 +76,8 @@ struct BoardSelectionToolbar: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(destructive ? Color(red: 0.95, green: 0.42, blue: 0.40) : MagpieTheme.fg(0.85))
-                .frame(width: 30, height: 28)
+                .foregroundStyle(destructive ? Color(red: 0.82, green: 0.23, blue: 0.19) : MagpieTheme.fg(0.8))
+                .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.microAnimated)

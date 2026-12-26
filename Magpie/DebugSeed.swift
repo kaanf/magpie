@@ -115,5 +115,37 @@ enum DebugSeed {
             )
         }
     }
+
+    /// A sample moodboard for screenshots (`-debugOpenMenu board` with an
+    /// empty board list). Only in a test store (`MAGPIE_STORE_DIR`), never in
+    /// the real library.
+    @MainActor
+    static func demoBoard(context: ModelContext, images: [AssetItem]) -> Board? {
+        guard storeDirectory != nil else { return nil }
+        let board = Board(title: "Launch moodboard", projectName: "", cameraX: 40, cameraY: 40, zoom: 0.8)
+        context.insert(board)
+        var z = 0
+        func add(_ item: BoardItem) {
+            z += 1
+            item.zIndex = z
+            context.insert(item)
+            item.board = board
+        }
+        add(BoardItem(kind: .frame, x: 110, y: 60, width: 440, height: 400, frameTitle: "Hero directions"))
+        let spots: [(Double, Double, Double, Double)] = [
+            (140, 100, 250, 165), (300, 210, 220, 140), (640, 50, 300, 180),
+            (1010, 60, 200, 250), (230, 530, 230, 150), (560, 600, 260, 150), (1030, 380, 180, 240),
+        ]
+        for (i, spot) in spots.enumerated() where i < images.count {
+            add(BoardItem(kind: .image, x: spot.0, y: spot.1, width: spot.2, height: spot.3, assetID: images[i].id))
+        }
+        add(BoardItem(kind: .note, x: 150, y: 330, width: 160, height: 100, text: "Calm hero, big serif. Keep nav as a floating pill."))
+        add(BoardItem(kind: .note, x: 860, y: 640, width: 160, height: 80, text: "Glow accents only on CTAs.", fillColorHex: "#AED9E0"))
+        let text = BoardItem(kind: .text, x: 640, y: 290, width: 340, height: 130, text: "Calm. Warm.\nEditorial.")
+        text.fontSize = 40
+        add(text)
+        add(BoardItem(kind: .shape, x: 470, y: 470, width: 170, height: 100, shapeKind: .arrow))
+        return board
+    }
 }
 #endif

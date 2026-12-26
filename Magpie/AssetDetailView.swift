@@ -23,6 +23,9 @@ private enum ViewerColors {
 /// stage with a filmstrip, and the inspector docked to the right edge.
 struct AssetDetailView: View {
     @Binding var selectedAsset: AssetItem?
+    /// Owned by the gallery: in macOS's toolbar mode the inspector is the
+    /// window's (WindowInspector), not drawn here.
+    @Binding var showInspector: Bool
     let assets: [AssetItem]
     /// Where the asset was opened from (a collection's name); nil = the active library.
     var contextTitle: String? = nil
@@ -41,7 +44,6 @@ struct AssetDetailView: View {
     /// Pre-blurred 64 px backdrop (see `ViewerBackdrop`).
     @State private var backdrop: CGImage? = nil
     @State private var isLoading = false
-    @State private var showInspector = true
     /// The viewer's full width; with `showInspector` it gives the image's
     /// final fit width before SwiftUI's slide animation gets there.
     @State private var viewerWidth: CGFloat = 0
@@ -73,30 +75,37 @@ struct AssetDetailView: View {
             // toolbar band covers the content column only; the inspector is a
             // full-height adjacent pane (top edge to bottom edge) with one
             // straight divider, and the toolbar's inspector controls sit on it.
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    topBar
-                    stage
+            Group {
+                if NativeToolbarExperiment.isOn {
+                    nativeLayout
+                } else {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            topBar
+                            stage
+                        }
+                        // Kept alive while hidden (width 0): building it again on every
+                        // show cost ~150 ms in one frame (measured).
+                        inspectorPane
+                            .frame(width: showInspector ? InspectorView.width : 0, alignment: .leading)
+                            .clipped()
+                            .allowsHitTesting(showInspector)
+                            .accessibilityHidden(!showInspector)
+                    }
                 }
-                // Kept alive while hidden (width 0): building it again on every
-                // show cost ~150 ms in one frame (measured).
-                inspectorPane
-                    .frame(width: showInspector ? InspectorView.width : 0, alignment: .leading)
-                    .clipped()
-                    .allowsHitTesting(showInspector)
-                    .accessibilityHidden(!showInspector)
             }
             .clipped()
             .onChange(of: geometry.size.width, initial: true) { _, newValue in
                 viewerWidth = newValue
-                if newValue > 0, newValue < 650, showInspector {
+                // macOS's inspector manages narrow windows itself.
+                if !NativeToolbarExperiment.isOn, newValue > 0, newValue < 650, showInspector {
                     withAnimation(MagpieTheme.uiMotion) {
                         showInspector = false
                     }
                 }
             }
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: Self.ignoredEdges)
         .background(
             ZStack {
                 MagpieTheme.adaptive(light: MagpieTheme.viewerBackground, dark: Color.black)
@@ -127,7 +136,7 @@ struct AssetDetailView: View {
                     endPoint: .bottom
                 )
             }
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: Self.ignoredEdges)
         )
         .onAppear {
             loadImage()
@@ -267,7 +276,9 @@ struct AssetDetailView: View {
     /// its 48 pt side padding); nil until the viewer has been measured.
     private var imageFitWidth: CGFloat? {
         guard viewerWidth > 0 else { return nil }
-        let width = viewerWidth - (showInspector ? InspectorView.width : 0) - 96
+        // In macOS's toolbar mode the window inspector already narrows us.
+        let insetForInspector = showInspector && !NativeToolbarExperiment.isOn ? InspectorView.width : 0
+        let width = viewerWidth - insetForInspector - 96
         return width > 0 ? width : nil
     }
 
@@ -523,25 +534,46 @@ struct AssetDetailView: View {
         )
     }
 
+    // MARK: - macOS toolbar layout (`-nativeToolbar YES`)
+
+    /// The inspector is the window's (`WindowInspector`, in the gallery), so
+    /// macOS splits the window toolbar itself: content actions over this
+    /// column, only the inspector toggle over the inspector column.
+    private var nativeLayout: some View {
+        VStack(spacing: 0) {
+            topBar
+            stage
+        }
+    }
+
+    private var inspectorToggle: some View {
+        roundButton(icon: "sidebar.right",
+                    help: showInspector ? "Hide inspector" : "Show inspector",
+                    pressed: showInspector) {
+            withAnimation(MagpieTheme.uiMotion) { showInspector.toggle() }
+        }
+    }
+
     // MARK: - Toolbar (the window's one toolbar while the viewer is open)
 
+    /// Runs under the toolbar; in macOS's toolbar mode not under the window
+    /// inspector (macOS reports its column as safe area), or the viewer would
+    /// draw over it.
+    private static var ignoredEdges: Edge.Set { NativeToolbarExperiment.isOn ? .top : .all }
+
     private var topBar: some View {
-        HStack(spacing: 12) {
-            if !WindowChrome.shared.isFullScreen {
-                EtchedDivider(vertical: true, length: 20)
-            }
+        MagpieToolbar(owner: .detail) {
             backForward
             titleBlock
-            Spacer(minLength: 12)
-
+        } trailing: {
             if isZoomable {
                 zoomControl
-                EtchedDivider(vertical: true, length: 20)
+                ToolbarDivider()
             }
 
             // Task groups: getting the file out (share · save · copy code)
             // as one segmented capsule, the destructive trash on its own.
-            HStack(spacing: 8) {
+            HStack(spacing: ToolbarMetrics.itemSpacing) {
                 exportGroup
                 roundButton(icon: "trash", help: "Move to Trash (⌘⌫)") {
                     if let asset = selectedAsset {
@@ -553,18 +585,18 @@ struct AssetDetailView: View {
                 }
             }
 
-            // With the inspector open, its controls live on the inspector pane.
-            if !showInspector {
-                EtchedDivider(vertical: true, length: 20)
+            if NativeToolbarExperiment.isOn {
+                // Close belongs to the content; the inspector toggle lives in
+                // the inspector's own toolbar section (macOS keeps it at the
+                // trailing edge while the inspector is collapsed too).
+                ToolbarDivider()
+                roundButton(icon: "xmark", help: "Close (Esc)") { selectedAsset = nil }
+            } else if !showInspector {
+                // With the inspector open, its controls live on the inspector pane.
+                ToolbarDivider()
                 viewControls
             }
         }
-        .frame(height: WindowChrome.rowHeight)
-        .padding(.horizontal, 20)
-        .padding(.leading, WindowChrome.shared.lightsInset)
-        .padding(.top, WindowChrome.shared.toolbarRowTop)
-        .padding(.bottom, WindowChrome.bandHeight - WindowChrome.rowHeight - WindowChrome.shared.toolbarRowTop)
-        .background(ToolbarBand().ignoresSafeArea(edges: .top))
     }
 
     /// Share · Save (· Copy code) as one segmented capsule.
@@ -573,7 +605,7 @@ struct AssetDetailView: View {
         let hasFile = selectedAsset.map { !$0.relativeFilePath.isEmpty } ?? false
         let isCode = selectedAsset?.assetType == .codeSnippet
         if hasFile || isCode {
-            HStack(spacing: 0) {
+            ToolbarSegments {
                 if let asset = selectedAsset, hasFile {
                     let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
                     ShareLink(item: fileURL) {
@@ -582,11 +614,11 @@ struct AssetDetailView: View {
                     .buttonStyle(.plain)
                     .focusable(false)
                     .help("Share")
-                    EtchedDivider(vertical: true)
+                    ToolbarDivider.segment
                     segmentButton(icon: "arrow.down.to.line", width: 36, help: "Save a copy…") { saveImage() }
                 }
                 if let asset = selectedAsset, isCode {
-                    if hasFile { EtchedDivider(vertical: true) }
+                    if hasFile { ToolbarDivider.segment }
                     segmentButton(icon: "doc.on.doc", width: 36, help: "Copy code") {
                         let pasteboard = NSPasteboard.general
                         pasteboard.clearContents()
@@ -594,20 +626,13 @@ struct AssetDetailView: View {
                     }
                 }
             }
-            .frame(height: Self.controlHeight)
-            .clipShape(Capsule())
-            .background(AquaSecondary(shape: Capsule()))
         }
     }
 
     /// Inspector toggle + close.
     private var viewControls: some View {
-        HStack(spacing: 8) {
-            roundButton(icon: "sidebar.right",
-                        help: showInspector ? "Hide inspector" : "Show inspector",
-                        pressed: showInspector) {
-                withAnimation(MagpieTheme.uiMotion) { showInspector.toggle() }
-            }
+        HStack(spacing: ToolbarMetrics.itemSpacing) {
+            inspectorToggle
             roundButton(icon: "xmark", help: "Close (Esc)") { selectedAsset = nil }
         }
     }
@@ -621,14 +646,16 @@ struct AssetDetailView: View {
     /// behind it.
     private var inspectorPane: some View {
         VStack(spacing: 0) {
-            HStack {
-                Spacer(minLength: 0)
-                viewControls
+            if NativeToolbarExperiment.isOn {
+                // macOS's toolbar runs across this pane; keep clear of it.
+                Color.clear.frame(height: WindowChrome.shared.toolbarHeight)
+            } else {
+                HStack {
+                    Spacer(minLength: 0)
+                    viewControls
+                }
+                .toolbarRowLayout(leadingLights: false)
             }
-            .frame(height: WindowChrome.rowHeight)
-            .padding(.horizontal, 18)
-            .padding(.top, WindowChrome.shared.toolbarRowTop)
-            .padding(.bottom, WindowChrome.bandHeight - WindowChrome.rowHeight - WindowChrome.shared.toolbarRowTop)
 
             InspectorView(asset: $selectedAsset)
         }
@@ -661,55 +688,37 @@ struct AssetDetailView: View {
 
     /// Previous / next as one Aqua segmented pair.
     private var backForward: some View {
-        HStack(spacing: 0) {
+        ToolbarSegments {
             segmentButton(icon: "chevron.left", enabled: canGoBack, help: "Previous (←)") { navigatePrevious() }
-            EtchedDivider(vertical: true)
+            ToolbarDivider.segment
             segmentButton(icon: "chevron.right", enabled: canGoForward, help: "Next (→)") { navigateNext() }
         }
-        .frame(height: Self.controlHeight)
-        .clipShape(Capsule())
-        .background(AquaSecondary(shape: Capsule()))
     }
 
     private var titleBlock: some View {
         let title = selectedAsset.map { $0.title.isEmpty ? "Untitled" : $0.title } ?? ""
-        return VStack(alignment: .leading, spacing: 1) {
-            Text(title)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(MagpieTheme.fg(0.92))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text("\(contextName) · \(currentIndex + 1) of \(assets.count)")
-                .font(.system(size: 11))
-                .foregroundStyle(MagpieTheme.gray(0.55))
-                .monospacedDigit()
-                .lineLimit(1)
+        return ToolbarTitle(subtitle: "\(contextName) · \(currentIndex + 1) of \(assets.count)") {
+            Text(title).truncationMode(.middle)
         }
         .frame(maxWidth: 340, alignment: .leading)
     }
 
     /// − 100% + : steps through fixed zoom levels; the percentage resets to 100%.
     private var zoomControl: some View {
-        HStack(spacing: 0) {
+        ToolbarSegments {
             segmentButton(icon: "minus", enabled: zoomScale > Self.zoomLevels.first! + 0.001, help: "Zoom out") {
                 setZoom(Self.zoomLevels.last { $0 < zoomScale - 0.001 } ?? Self.zoomLevels.first!)
             }
-            EtchedDivider(vertical: true)
+            ToolbarDivider.segment
             segmentButton(label: "\(Int((zoomScale * 100).rounded()))%", width: 58, help: "Actual size") {
                 setZoom(1)
             }
-            EtchedDivider(vertical: true)
+            ToolbarDivider.segment
             segmentButton(icon: "plus", enabled: zoomScale < Self.zoomLevels.last! - 0.001, help: "Zoom in") {
                 setZoom(Self.zoomLevels.first { $0 > zoomScale + 0.001 } ?? Self.zoomLevels.last!)
             }
         }
-        .frame(height: Self.controlHeight)
-        .clipShape(Capsule())
-        .background(AquaSecondary(shape: Capsule()))
     }
-
-    /// One height for every toolbar control (segmented groups and round buttons).
-    private static let controlHeight: CGFloat = 28
 
     private static let zoomLevels: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 
@@ -724,60 +733,22 @@ struct AssetDetailView: View {
         }
     }
 
-    // MARK: - Toolbar controls
+    // MARK: - Toolbar controls (shared kit: MagpieToolbar.swift)
 
     private func segmentButton(icon: String? = nil, label: String? = nil, width: CGFloat = 32,
                                enabled: Bool = true, help: String,
                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            segmentFace(icon: icon, label: label, width: width, enabled: enabled)
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .disabled(!enabled)
-        .help(help)
+        ToolbarSegment(icon: icon, label: label, width: width, enabled: enabled, help: help, action: action)
     }
 
     private func segmentFace(icon: String? = nil, label: String? = nil, width: CGFloat = 32,
                              enabled: Bool = true) -> some View {
-        Group {
-            if let label {
-                Text(label)
-                    .font(.system(size: 12, weight: .semibold))
-                    .monospacedDigit()
-            } else if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
-            }
-        }
-        .aquaSecondaryInk()
-        .opacity(enabled ? 1 : 0.35)
-        .frame(width: width, height: Self.controlHeight)
-        .contentShape(Rectangle())
+        ToolbarSegmentFace(icon: icon, label: label, width: width, enabled: enabled)
     }
 
     private func roundButton(icon: String, help: String, pressed: Bool = false,
                              action: @escaping () -> Void) -> some View {
-        Button(action: action) { roundFace(icon: icon, pressed: pressed) }
-            .buttonStyle(.microAnimated)
-            .focusable(false)
-            .help(help)
-    }
-
-    /// 30 pt round Aqua lens; pressed grey while its state is on.
-    private func roundFace(icon: String, pressed: Bool = false) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 12.5, weight: .medium))
-            .aquaSecondaryInk()
-            .frame(width: Self.controlHeight, height: Self.controlHeight)
-            .background {
-                if pressed {
-                    AquaPressed(shape: Circle())
-                } else {
-                    AquaSecondary(shape: Circle())
-                }
-            }
-            .contentShape(Circle())
+        ToolbarIconButton(icon: icon, help: help, pressed: pressed, action: action)
     }
 
     private func navigatePrevious() {

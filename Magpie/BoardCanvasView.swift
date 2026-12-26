@@ -31,7 +31,7 @@ struct BoardCanvasView: View {
     @State private var draftItem: BoardItem?
     @State private var draftStart: CGPoint = .zero
 
-    private let baseGridSpacing: CGFloat = 24
+    private let baseGridSpacing: CGFloat = 22
 
     var body: some View {
         GeometryReader { geo in
@@ -108,8 +108,8 @@ struct BoardCanvasView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             zoomControls
-                .padding(.trailing, 18)
-                .padding(.bottom, 18)
+                .padding(.trailing, 20)
+                .padding(.bottom, 24)
         }
     }
 
@@ -121,7 +121,7 @@ struct BoardCanvasView: View {
 
         let radius: CGFloat = max(0.8, 1.1 * min(zoom, 1.4))
         // Resolved explicitly: the Canvas closure draws with a plain color.
-        let color = colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.12)
+        let color = colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.13)
 
         // First dot positions: pan offset wrapped into [-spacing, 0).
         var startX = pan.width.truncatingRemainder(dividingBy: spacing)
@@ -333,49 +333,23 @@ struct BoardCanvasView: View {
 
     // MARK: - Zoom controls
 
+    /// − 100% + : the toolbar's segmented control (shared kit,
+    /// MagpieToolbar.swift). Clicking the percentage resets to 100%.
     private var zoomControls: some View {
-        HStack(spacing: 2) {
-            zoomButton(symbol: "minus") {
-                let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
-                vm.applyZoom(factor: 0.9, around: center)
-                vm.persist(to: board)
+        ToolbarSegments {
+            ToolbarSegment(icon: "minus", help: "Zoom out") { zoom(by: 0.9) }
+            ToolbarDivider.segment
+            ToolbarSegment(label: "\(Int((vm.zoom * 100).rounded()))%", width: 58, help: "Reset to 100%") {
+                zoom(by: 1.0 / vm.zoom)
             }
-
-            Text("\(Int((vm.zoom * 100).rounded()))%")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(MagpieTheme.fg(0.85))
-                .frame(width: 52)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
-                    vm.applyZoom(factor: 1.0 / vm.zoom, around: center) // reset to 100%
-                    vm.persist(to: board)
-                }
-
-            zoomButton(symbol: "plus") {
-                let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
-                vm.applyZoom(factor: 1.1, around: center)
-                vm.persist(to: board)
-            }
+            ToolbarDivider.segment
+            ToolbarSegment(icon: "plus", help: "Zoom in") { zoom(by: 1.1) }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .background(
-            Capsule()
-                .fill(MagpieTheme.boardControl)
-                .overlay(Capsule().stroke(MagpieTheme.fg(0.10), lineWidth: 1))
-        )
-        .elevation(.mid)
     }
 
-    private func zoomButton(symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(MagpieTheme.fg(0.85))
-                .frame(width: 26, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.microAnimated)
+    private func zoom(by factor: CGFloat) {
+        let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+        vm.applyZoom(factor: factor, around: center)
+        vm.persist(to: board)
     }
 }

@@ -14,6 +14,10 @@ import UniformTypeIdentifiers
 
 struct BoardView: View {
     @Bindable var board: Board
+    /// The window inspector's Library panel (macOS's toolbar mode) — owned by
+    /// the gallery, kept in step with `vm.showLibraryPanel`.
+    @Binding var libraryOpen: Bool
+    var panelBridge: BoardPanelBridge?
     let onClose: () -> Void
 
     @Environment(\.modelContext) private var modelContext
@@ -22,9 +26,12 @@ struct BoardView: View {
     @FocusState private var isTitleFocused: Bool
     @State private var vm: BoardViewModel
     @State private var keyMonitor: Any?
+    @State private var shareAnchor: NSView?
 
-    init(board: Board, onClose: @escaping () -> Void) {
+    init(board: Board, libraryOpen: Binding<Bool> = .constant(false), panelBridge: BoardPanelBridge? = nil, onClose: @escaping () -> Void) {
         self._board = Bindable(board)
+        self._libraryOpen = libraryOpen
+        self.panelBridge = panelBridge
         self.onClose = onClose
         self._vm = State(initialValue: BoardViewModel(board: board))
     }
@@ -65,13 +72,16 @@ struct BoardView: View {
                 onItemInteractionBegan: { pushUndo() },
                 onBackgroundTap: { handleCanvasTap(at: $0) }
             )
-            .ignoresSafeArea()
+            // Runs under the toolbar; in macOS's toolbar mode not under the
+            // Library inspector column (it reports that as safe area), so the
+            // zoom control stays beside the panel.
+            .ignoresSafeArea(edges: NativeToolbarExperiment.isOn ? .top : .all)
 
             // Text/note formatting bar (top center) while a textual item is selected.
             if let item = selectedItem, item.kind == .note || item.kind == .text {
                 BoardTextToolbar(item: item, onBeginChange: { pushUndo() })
-                    // Below the title row (row top + 38 pt + gap).
-                    .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 14)
+                    // Just below the toolbar band.
+                    .padding(.top, WindowChrome.bandHeight + 14)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
@@ -96,13 +106,20 @@ struct BoardView: View {
                 Spacer()
             }
 
-            // Left tool palette.
-            BoardToolbar(vm: vm, onUndo: undo, onRedo: redo, onExport: exportPNG)
+            // Left tool palette, centred on the canvas below the band.
+            BoardToolbar(vm: vm, onUndo: undo, onRedo: redo)
+                .padding(.leading, 18)
+                .padding(.top, WindowChrome.bandHeight)
+                .frame(maxHeight: .infinity, alignment: .center)
+
+            // Minimap (bottom-left): every item in miniature + the viewport.
+            BoardMinimap(board: board, vm: vm, assetByID: assetByID)
                 .padding(.leading, 20)
-                .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 30)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
         .overlay(alignment: .trailing) {
-            if vm.showLibraryPanel {
+            if vm.showLibraryPanel && !NativeToolbarExperiment.isOn {
                 BoardLibraryPanel(
                     assets: imageAssets,
                     onAdd: { addImages($0) },
@@ -113,11 +130,24 @@ struct BoardView: View {
                 .transition(.move(edge: .trailing))
             }
         }
+        .onChange(of: vm.showLibraryPanel) { _, open in
+            if libraryOpen != open { libraryOpen = open }
+        }
+        .onChange(of: libraryOpen) { _, open in
+            if vm.showLibraryPanel != open { vm.showLibraryPanel = open }
+        }
         .background(KeyEventDismiss { close() })
         .animation(MagpieTheme.uiMotion, value: vm.showLibraryPanel)
         .onAppear {
             pruneDanglingItems()
             installKeyMonitor()
+            panelBridge?.add = { addImages($0) }
+            #if DEBUG
+            // Screenshot hook: open the Library panel (`-debugBoardLibrary YES`).
+            if UserDefaults.standard.bool(forKey: "debugBoardLibrary") {
+                DispatchQueue.main.async { vm.showLibraryPanel = true }
+            }
+            #endif
         }
         .onDisappear { removeKeyMonitor() }
     }
@@ -253,8 +283,35 @@ struct BoardView: View {
     /// Render the whole board (all items, with padding) to a PNG and save it via
     /// a save panel. No grid, no toolbars (spec §10).
     private func exportPNG() {
+        guard let png = renderPNG() else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = exportFileName
+        if panel.runModal() == .OK, let url = panel.url {
+            try? png.write(to: url)
+        }
+    }
+
+    private var exportFileName: String {
+        (board.title.isEmpty ? "board" : board.title) + ".png"
+    }
+
+    /// Share the board as a PNG through the system share menu, shown from the
+    /// toolbar's Share button.
+    private func share() {
+        guard let png = renderPNG(), let anchor = shareAnchor else { return }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MagpieShare", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(exportFileName.replacingOccurrences(of: "/", with: "-"))
+        guard (try? png.write(to: url)) != nil else { return }
+        let picker = NSSharingServicePicker(items: [url])
+        picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+    }
+
+    /// The whole board (every item, padded) rendered to PNG data.
+    private func renderPNG() -> Data? {
         let items = board.items
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else { return nil }
 
         let padding: CGFloat = 50
 
@@ -287,7 +344,7 @@ struct BoardView: View {
             width:  (globalMaxX - globalMinX) + padding * 2,
             height: (globalMaxY - globalMinY) + padding * 2
         )
-        guard size.width > 1, size.height > 1 else { return }
+        guard size.width > 1, size.height > 1 else { return nil }
 
         let renderer = ImageRenderer(
             // ImageRenderer draws outside the window, so hand it the current
@@ -300,14 +357,8 @@ struct BoardView: View {
         guard let nsImage = renderer.nsImage,
               let tiff = nsImage.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]) else { return }
-
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = (board.title.isEmpty ? "board" : board.title) + ".png"
-        if panel.runModal() == .OK, let url = panel.url {
-            try? png.write(to: url)
-        }
+              let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        return png
     }
 
     /// Owner decision §12.4: if a board image's asset no longer exists in the
@@ -328,15 +379,19 @@ struct BoardView: View {
         let pan = vm.pan
         let cx = CGFloat(item.x) + CGFloat(item.width) / 2
         let cy = CGFloat(item.y) + CGFloat(item.height) / 2
-        // Account for rotation: the toolbar sits above the highest point of the
-        // rotated rect so it tracks the element as it turns.
+        // Account for rotation: the toolbar sits below the lowest point of the
+        // rotated rect so it tracks the element as it turns (design: under the
+        // selection, clear of the rotation knob on top).
         let θ = CGFloat(item.rotation) * .pi / 180
         let halfH = (abs(CGFloat(item.width) * sin(θ)) + abs(CGFloat(item.height) * cos(θ))) / 2
         let centerX = cx * zoom + pan.width
         let topY = (cy - halfH) * zoom + pan.height
-        // The rotation handle knob sits 22 pt above the item's top edge; push the
-        // toolbar far enough above that so it never covers the handle.
-        let y = max(60, topY - 54)
+        let bottomY = (cy + halfH) * zoom + pan.height
+        // Below the item; if that runs under the dock, flip above it (past
+        // the rotation knob, 22 pt over the top edge).
+        let below = bottomY + 32
+        let limit = vm.viewportSize.height - 90
+        let y = below <= limit ? below : max(WindowChrome.bandHeight + 24, topY - 54)
         let maxX = max(150, vm.viewportSize.width - 150)
         let x = min(max(centerX, 150), maxX)
         return CGPoint(x: x, y: y)
@@ -467,93 +522,66 @@ struct BoardView: View {
 
     // MARK: - Top bar
 
+    /// Golden Gate toolbar band (design: Golden Gate × Aqua → 07 Board): the
+    /// real traffic lights, a round Aqua back button and the
+    /// title on the left; Library · Share as lens buttons and the blue gel
+    /// "Export PNG" on the right.
     private var topBar: some View {
-        // Same row height and position as the library toolbar.
-        ZStack {
-            // Centre: editable title + "Edited … · N items".
-            VStack(spacing: 2) {
+        MagpieToolbar(owner: .board) {
+            ToolbarIconButton(icon: "chevron.left", help: "Back to boards", action: close)
+
+            ToolbarTitle(subtitle: "\(BoardCard.editedLabel(board.dateModified)) · \(board.items.count) \(board.items.count == 1 ? "item" : "items")") {
                 TextField("Untitled board", text: $board.title)
                     .textFieldStyle(.plain)
-                    .multilineTextAlignment(.center)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.fg(1))
                     .focused($isTitleFocused)
-                    .frame(maxWidth: 320)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 1)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isTitleFocused ? MagpieTheme.fg(0.10) : Color.clear)
-                    )
+                    .fixedSize()
+                    .frame(minWidth: 60, maxWidth: 320, alignment: .leading)
+                    .padding(.horizontal, isTitleFocused ? 4 : 0)
+                    .background {
+                        if isTitleFocused {
+                            AquaFieldBezel(shape: RoundedRectangle(cornerRadius: 4, style: .continuous), focused: true)
+                        }
+                    }
                     .onChange(of: board.title) { _, _ in
                         board.dateModified = Date()
                     }
-                Text("\(BoardCard.editedLabel(board.dateModified)) · \(board.items.count) \(board.items.count == 1 ? "item" : "items")")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(MagpieTheme.gray(0.47))
             }
-
-            HStack(spacing: 8) {
-                Button(action: close) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(MagpieTheme.gray(0.87))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.06), dark: Color(red: 35/255, green: 35/255, blue: 38/255))))
+        } trailing: {
+            HStack(spacing: ToolbarMetrics.itemSpacing) {
+                // In macOS's toolbar the Library button lives in the panel's
+                // own toolbar section (like the viewer's inspector toggle).
+                if !NativeToolbarExperiment.isOn {
+                    libraryButton
                 }
-                .buttonStyle(.microAnimated)
-                .help("Back to boards")
-
-                Spacer()
-
-                Button {
-                    vm.tool = .select
-                    vm.showShapeFlyout = false
-                    vm.showLibraryPanel.toggle()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "photo")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("Library")
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .foregroundStyle(MagpieTheme.gray(vm.showLibraryPanel ? 1 : 0.87))
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background(
-                        Capsule()
-                            .fill(MagpieTheme.adaptive(light: Color.white, dark: Color(red: 36/255, green: 36/255, blue: 40/255)).opacity(vm.showLibraryPanel ? 1 : 0.66))
-                            .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.13), lineWidth: 0.5))
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.microAnimated)
-                .help("Add images from your library")
-
-                Button(action: exportPNG) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "arrow.down.to.line")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("Export PNG")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(MagpieTheme.accentGlassInk)
-                    .aquaInk()
-                    .padding(.leading, 13)
-                    .padding(.trailing, 16)
-                    .frame(height: 36)
-                    .background(AccentGlassCapsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.microAnimated)
-                .help("Export board as PNG")
+                ToolbarTextButton(title: "Share", help: "Share the board as an image", action: share)
+                    .background(SharingAnchor(anchor: $shareAnchor))
             }
+            ToolbarDivider()
+            ToolbarPrimaryButton(title: "Export PNG", icon: "arrow.down.to.line", help: "Export board as PNG", action: exportPNG)
         }
-        .frame(height: 38)
-        .padding(.horizontal, 20)
-        .padding(.leading, WindowChrome.shared.lightsInset)
-        .padding(.top, WindowChrome.shared.toolbarRowTop)
     }
+}
+
+extension BoardView {
+    fileprivate var libraryButton: some View {
+        ToolbarTextButton(title: "Library", help: "Add images from your library", pressed: vm.showLibraryPanel) {
+            vm.tool = .select
+            vm.showShapeFlyout = false
+            vm.showLibraryPanel.toggle()
+        }
+    }
+}
+
+/// Reports the NSView behind a SwiftUI button so an `NSSharingServicePicker`
+/// can be shown from it.
+private struct SharingAnchor: NSViewRepresentable {
+    @Binding var anchor: NSView?
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { anchor = view }
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 /// Tiny helper so Esc closes the board (matches the viewer's Esc-to-close).

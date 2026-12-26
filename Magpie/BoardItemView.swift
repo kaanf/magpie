@@ -127,8 +127,19 @@ struct BoardItemView: View {
         ZStack {
             content
                 .frame(width: screenSize.width, height: screenSize.height)
-                .modifier(ConditionalRoundedClip(radius: 8, enabled: item.kind == .image || item.kind == .note))
-                .elevation(item.kind == .image || item.kind == .note ? .low : nil)
+                .modifier(ConditionalRoundedClip(radius: clipRadius, enabled: item.kind == .image || item.kind == .note))
+                .overlay {
+                    // Hairline rim so a photo or sticky sits on the paper canvas.
+                    if item.kind == .image || item.kind == .note {
+                        RoundedRectangle(cornerRadius: clipRadius, style: .continuous)
+                            .strokeBorder(rimColor, lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .elevation(item.kind == .image || item.kind == .note ? .mid : nil)
+                .overlay(alignment: .bottomLeading) {
+                    if item.kind == .image { imageCaption }
+                }
                 .contentShape(Rectangle())
                 .gesture(moveGesture, including: (isInteractive && !isEditing) ? .all : .subviews)
                 .modifier(DoubleTapToEdit(enabled: isEditable && isInteractive, action: onBeginEditing))
@@ -153,6 +164,35 @@ struct BoardItemView: View {
         }
         .onAppear {
             if isEditing { isTextFocused = true }
+        }
+    }
+
+    /// Images: radius 8; stickies: almost square (3), like paper.
+    private var clipRadius: CGFloat {
+        item.kind == .note ? max(1.5, 3 * zoom) : max(3, 8 * zoom)
+    }
+
+    private var rimColor: Color {
+        if item.kind == .note {
+            return Color(red: 0.45, green: 0.35, blue: 0).opacity(0.3)
+        }
+        return Color.black.opacity(colorScheme == .dark ? 0.5 : 0.14)
+    }
+
+    /// File name under an image (design: "poster-wall.jpg"), scaled with
+    /// the canvas and dropped when too small to read.
+    @ViewBuilder
+    private var imageCaption: some View {
+        let size = 11 * zoom
+        if let asset, size >= 7 {
+            Text(asset.title)
+                .font(.system(size: size))
+                .foregroundStyle(MagpieTheme.adaptive(light: Color(white: 0.5), dark: Color(white: 0.58)))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: screenSize.width, alignment: .leading)
+                .offset(y: size + 9 * zoom)
+                .allowsHitTesting(false)
         }
     }
 
@@ -189,20 +229,20 @@ struct BoardItemView: View {
 
     @ViewBuilder
     private var frameBody: some View {
-        let titleSize = max(8, 12 * zoom)
+        let titleSize = max(8, 11.5 * zoom)
         let lineWidth = max(1, 1.5 * zoom)
-        let radius = max(2, 6 * zoom)
+        let radius = max(3, 12 * zoom)
 
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(MagpieTheme.fg(0.02))
+                .fill(MagpieTheme.adaptive(light: Color.white.opacity(0.35), dark: Color.white.opacity(0.03)))
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .stroke(
                     MagpieTheme.fg(0.22),
                     style: StrokeStyle(lineWidth: lineWidth, dash: [6 * zoom, 4 * zoom])
                 )
         }
-        // Label sits just above the frame's top-left corner (design).
+        // Label inside the top-left corner (design: Golden Gate × Aqua → 07 Board).
         .overlay(alignment: .topLeading) {
             Group {
                 if isEditing {
@@ -214,13 +254,14 @@ struct BoardItemView: View {
                         .frame(minWidth: 80 * zoom)
                 } else {
                     Text(item.frameTitle?.isEmpty == false ? item.frameTitle! : "Frame")
-                        .font(.system(size: titleSize))
-                        .foregroundStyle(MagpieTheme.gray(0.53))
+                        .font(.system(size: titleSize, weight: .semibold))
+                        .foregroundStyle(MagpieTheme.gray(0.44))
                         .lineLimit(1)
                         .fixedSize()
                 }
             }
-            .alignmentGuide(.top) { d in d[.bottom] + max(4, 8 * zoom) }
+            .padding(.top, 8 * zoom)
+            .padding(.leading, 12 * zoom)
         }
     }
 
@@ -294,8 +335,17 @@ struct BoardItemView: View {
 
         ZStack {
             if isNote {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(boardHex: item.fillColorHex ?? BoardPalette.defaultNoteFill))
+                let fill = Color(boardHex: item.fillColorHex ?? BoardPalette.defaultNoteFill)
+                Rectangle()
+                    .fill(fill)
+                    .overlay(LinearGradient(
+                        colors: [Color.white.opacity(0.4), Color.white.opacity(0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(Color.white.opacity(0.8)).frame(height: 1)
+                    }
             }
 
             Group {
@@ -353,8 +403,9 @@ struct BoardItemView: View {
 
     private var selectionOverlay: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .stroke(MagpieTheme.accent, lineWidth: 1.5)
+                .padding(-3)
                 .allowsHitTesting(false)
 
             handle(.topLeft)
@@ -396,11 +447,15 @@ struct BoardItemView: View {
         case .bottomLeft:  pos = CGPoint(x: 0, y: h)
         case .bottomRight: pos = CGPoint(x: w, y: h)
         }
-        return Circle()
+        let square = RoundedRectangle(cornerRadius: 2, style: .continuous)
+        return square
             .fill(Color.white)
-            .overlay(Circle().stroke(MagpieTheme.accent, lineWidth: 1.5))
-            .frame(width: 11, height: 11)
-            .position(pos)
+            .overlay(square.strokeBorder(MagpieTheme.accent, lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.2), radius: 0.5, y: 1)
+            .frame(width: 10, height: 10)
+            .padding(4) // easier to grab than the 10 pt square
+            .contentShape(Rectangle())
+            .position(x: pos.x + (pos.x == 0 ? -3 : 3), y: pos.y + (pos.y == 0 ? -3 : 3))
             .gesture(resizeGesture(corner))
     }
 

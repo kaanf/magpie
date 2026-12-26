@@ -2,9 +2,9 @@
 //  BoardToolbar.swift
 //  Magpie
 //
-//  The left floating tool palette (dark, rounded — same look as our custom
-//  context menu). Phase 3 ships Select + Add image; later phases add notes,
-//  text, shapes, frames, undo/redo and export (see SPACE_BOARD_SPEC.md §5).
+//  The left floating tool palette (design: Golden Gate × Aqua → 07 Board):
+//  a top-lit light panel with a hairline rim; the active tool is pressed in
+//  grey (`AquaPressed`), never blue. Export lives in the toolbar band.
 //
 
 import SwiftUI
@@ -13,22 +13,21 @@ struct BoardToolbar: View {
     @Bindable var vm: BoardViewModel
     var onUndo: () -> Void
     var onRedo: () -> Void
-    var onExport: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(spacing: 4) {
                 toolButton(
                     symbol: "cursorarrow",
-                    help: "Select / Move",
-                    isActive: vm.tool == .select
+                    help: "Select / Move (V)",
+                    isActive: vm.tool == .select && !vm.showLibraryPanel && !vm.showShapeFlyout
                 ) {
                     vm.tool = .select
                     vm.showShapeFlyout = false
                 }
 
                 toolButton(
-                    symbol: "photo.badge.plus",
+                    symbol: "photo",
                     help: "Add image",
                     isActive: vm.showLibraryPanel
                 ) {
@@ -38,7 +37,7 @@ struct BoardToolbar: View {
                 }
 
                 toolButton(
-                    symbol: "note.text",
+                    symbol: "note",
                     help: "Add note (click the canvas)",
                     isActive: vm.tool == .addNote
                 ) {
@@ -47,7 +46,7 @@ struct BoardToolbar: View {
                 }
 
                 toolButton(
-                    symbol: "textformat",
+                    text: "Aa",
                     help: "Add text (click the canvas)",
                     isActive: vm.tool == .addText
                 ) {
@@ -81,11 +80,12 @@ struct BoardToolbar: View {
                     vm.showShapeFlyout = false
                 }
 
-                divider
+                EtchedDivider(length: 22)
+                    .padding(.vertical, 3)
 
                 toolButton(
                     symbol: "arrow.uturn.backward",
-                    help: "Undo",
+                    help: "Undo (⌘Z)",
                     isActive: false,
                     isEnabled: vm.canUndo,
                     action: onUndo
@@ -93,31 +93,14 @@ struct BoardToolbar: View {
 
                 toolButton(
                     symbol: "arrow.uturn.forward",
-                    help: "Redo",
+                    help: "Redo (⌘⇧Z)",
                     isActive: false,
                     isEnabled: vm.canRedo,
                     action: onRedo
                 )
-
-                divider
-
-                toolButton(
-                    symbol: "square.and.arrow.down",
-                    help: "Export board as PNG",
-                    isActive: false,
-                    action: onExport
-                )
             }
             .padding(6)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(red: 31/255, green: 31/255, blue: 34/255)))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(MagpieTheme.fg(0.06), lineWidth: 1)
-                    )
-            )
-            .elevation(.mid)
+            .background(BoardPanelSurface(cornerRadius: 12))
 
             if vm.showShapeFlyout {
                 shapeFlyout
@@ -141,15 +124,7 @@ struct BoardToolbar: View {
         }
         .padding(6)
         .frame(width: 188)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(MagpieTheme.boardControl)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(MagpieTheme.fg(0.10), lineWidth: 1)
-                )
-        )
-        .elevation(.mid)
+        .background(BoardPanelSurface(cornerRadius: 12))
         .fixedSize()
     }
 
@@ -160,30 +135,33 @@ struct BoardToolbar: View {
         }
     }
 
-    private var divider: some View {
-        Rectangle()
-            .fill(MagpieTheme.fg(0.10))
-            .frame(width: 24, height: 1)
-            .padding(.vertical, 2)
-    }
-
     private func toolButton(
-        symbol: String,
+        symbol: String? = nil,
+        text: String? = nil,
         help: String,
         isActive: Bool,
         isEnabled: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isActive ? MagpieTheme.onAccent : MagpieTheme.fg(isEnabled ? 0.65 : 0.25))
-                .frame(width: 36, height: 36)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isActive ? MagpieTheme.accent.opacity(0.9) : Color.clear)
-                )
-                .contentShape(Rectangle())
+            Group {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .medium))
+                } else if let text {
+                    // The text tool reads as type: a serif "Aa".
+                    Text(text)
+                        .font(.custom("Georgia", size: 15))
+                }
+            }
+            .foregroundStyle(MagpieTheme.fg(isEnabled ? 0.8 : 0.28))
+            .frame(width: 32, height: 32)
+            .background {
+                if isActive {
+                    AquaPressed(shape: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.microAnimated)
         .disabled(!isEnabled)
@@ -225,6 +203,34 @@ private struct ShapeFlyoutRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+    }
+}
+
+/// Floating board panel (tool palette, selection bar, minimap, flyouts):
+/// a calm top-lit surface with a hairline rim and a soft drop shadow
+/// (design: Golden Gate × Aqua → 07 Board).
+struct BoardPanelSurface: View {
+    var cornerRadius: CGFloat = 12
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(LinearGradient(
+                colors: dark
+                    ? [Color(white: 0.21), Color(white: 0.17)]
+                    : [Color(white: 0.993), Color(white: 0.942)],
+                startPoint: .top,
+                endPoint: .bottom
+            ))
+            .overlay(shape.strokeBorder(Color.black.opacity(dark ? 0.6 : 0.2), lineWidth: 0.5))
+            .overlay(
+                // Light catch along the top edge (Aqua lit-from-above).
+                shape.inset(by: 0.5)
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(dark ? 0.08 : 0.8), .clear], startPoint: .top, endPoint: .center), lineWidth: 0.5)
+            )
+            .elevation(.mid)
     }
 }
 

@@ -181,6 +181,8 @@ struct ToolbarPill: ViewModifier {
 struct AquaGel<S: InsettableShape>: View {
     let shape: S
 
+    static func isRound(_ size: CGSize) -> Bool { abs(size.width - size.height) < 1 }
+
     var body: some View {
         GeometryReader { geo in
             let h = geo.size.height
@@ -222,9 +224,11 @@ struct AquaGel<S: InsettableShape>: View {
                         startPoint: .top,
                         endPoint: .bottom
                     ))
-                    .frame(height: h * 0.47)
-                    .padding(.horizontal, max(4, h * 0.14))
-                    .padding(.top, 2)
+                    .frame(height: h * (Self.isRound(geo.size) ? 0.42 : 0.47))
+                    // On a circle a near-full-width gloss runs into the rim and
+                    // the top reads as sliced off; inset it like classic Aqua.
+                    .padding(.horizontal, Self.isRound(geo.size) ? geo.size.width * 0.2 : max(4, h * 0.14))
+                    .padding(.top, Self.isRound(geo.size) ? 1.5 : 2)
                 // Rim: a soft edge in the body's own blue, not a dark outline.
                 shape.strokeBorder(Color(red: 20/255, green: 75/255, blue: 180/255).opacity(0.35), lineWidth: 0.5)
             }
@@ -246,6 +250,8 @@ struct AquaGel<S: InsettableShape>: View {
 /// Every secondary action uses it so it reads as a quieter sibling of the gel.
 struct AquaSecondary<S: InsettableShape>: View {
     let shape: S
+
+    static func isRound(_ size: CGSize) -> Bool { abs(size.width - size.height) < 1 }
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -296,9 +302,11 @@ struct AquaSecondary<S: InsettableShape>: View {
                         startPoint: .top,
                         endPoint: .bottom
                     ))
-                    .frame(height: h * 0.47)
-                    .padding(.horizontal, max(4, h * 0.14))
-                    .padding(.top, 2)
+                    .frame(height: h * (Self.isRound(geo.size) ? 0.42 : 0.47))
+                    // On a circle a near-full-width gloss runs into the rim and
+                    // the top reads as sliced off; inset it like classic Aqua.
+                    .padding(.horizontal, Self.isRound(geo.size) ? geo.size.width * 0.2 : max(4, h * 0.14))
+                    .padding(.top, Self.isRound(geo.size) ? 1.5 : 2)
                 // Rim: a soft grey edge.
                 shape.strokeBorder(Color.black.opacity(dark ? 0.55 : 0.26), lineWidth: 0.5)
             }
@@ -483,14 +491,25 @@ final class WindowChrome {
 
     /// Top of every screen's 38 pt toolbar row (centred in the band).
     var toolbarRowTop: CGFloat { (Self.bandHeight - Self.rowHeight) / 2 }
-    /// Extra leading room the row leaves for the traffic lights (after its
-    /// usual 20 pt padding). Zero in full screen, where there are none.
     /// Height of the toolbar the window content starts under (Aqua sheets
     /// drop from its lower edge).
     var toolbarHeight: CGFloat { NativeToolbarExperiment.isOn ? 52 : Self.bandHeight }
-    var lightsInset: CGFloat { isFullScreen || NativeToolbarExperiment.isOn ? 0 : 66 }
+
+    /// Gap between the last traffic light and the first toolbar control.
+    static let lightsGap: CGFloat = 12
+    /// Right edge of the zoom (green) button, measured when the lights are
+    /// placed — its size and spacing differ between macOS versions.
+    fileprivate(set) var lightsTrailing: CGFloat = 74
+    /// Extra leading room the row leaves for the traffic lights (after its
+    /// usual side padding), so the first control sits `lightsGap` after them.
+    /// Zero in full screen, where there are none.
+    var lightsInset: CGFloat {
+        guard !isFullScreen, !NativeToolbarExperiment.isOn else { return 0 }
+        return max(0, lightsTrailing + Self.lightsGap - ToolbarMetrics.sidePadding)
+    }
 
     private var observers: [NSObjectProtocol] = []
+    private var appearanceObservation: NSKeyValueObservation?
 
     func observe(_ window: NSWindow) {
         // A window restored straight into full screen posts no notification.
@@ -516,6 +535,20 @@ final class WindowChrome {
             center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main, using: relayout),
             center.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main, using: relayout),
         ]
+        // A theme switch re-lays out the title bar and puts the buttons back
+        // in the top-left corner: re-apply once AppKit is done.
+        appearanceObservation = window.observe(\.effectiveAppearance) { [weak self] window, _ in
+            DispatchQueue.main.async { self?.layoutTrafficLights(window) }
+        }
+        // Any other title-bar relayout AppKit does on its own (it resets the
+        // container's frame) is caught here.
+        if let container = window.standardWindowButton(.closeButton)?.superview?.superview {
+            container.postsFrameChangedNotifications = true
+            observers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: container, queue: .main) { [weak self, weak window] _ in
+                guard let window else { return }
+                DispatchQueue.main.async { self?.layoutTrafficLights(window) }
+            })
+        }
     }
 
     /// Centres the traffic lights vertically in the toolbar band (the same
@@ -532,14 +565,17 @@ final class WindowChrome {
         var frame = container.frame
         frame.size.height = height
         frame.origin.y = window.frame.height - height
-        container.frame = frame
+        // Only write real changes: the frame-change observer calls back here.
+        if container.frame != frame { container.frame = frame }
         let spacing = mini.frame.origin.x - close.frame.origin.x
         for (i, button) in [close, mini, zoom].enumerated() {
             var origin = button.frame.origin
             origin.x = Self.lightsLeading + CGFloat(i) * (spacing > 0 ? spacing : 20)
             origin.y = (height - button.frame.height) / 2
-            button.setFrameOrigin(origin)
+            if button.frame.origin != origin { button.setFrameOrigin(origin) }
         }
+        let trailing = zoom.frame.maxX
+        if lightsTrailing != trailing { lightsTrailing = trailing }
     }
 }
 
