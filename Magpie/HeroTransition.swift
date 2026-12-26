@@ -152,6 +152,8 @@ final class HeroTransition {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * HeroMotion.slow) { [weak self, weak canvas, weak flight] in
             guard let self, let flight, self.flight === flight, !self.claimed else { return }
             canvas?.setHeroHidden(assetID, false)
+            // Never leave an open viewer without its image.
+            self.viewer?.heroFinished()
             self.endFlight(fadeOut: true)
         }
     }

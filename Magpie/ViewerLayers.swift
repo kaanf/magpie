@@ -110,6 +110,21 @@ final class ViewerImageView: NSView {
         relayout(animated: false)
     }
 
+    /// SwiftUI may fill this view in before it is in the window and send no
+    /// further update (the image was already in memory). AppKit doesn't
+    /// promise a layout pass then, and without one `updateHero` never ran:
+    /// the flying copy timed out and the image stayed hidden.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { needsLayout = true }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { needsLayout = true }
+    }
+
     func update(image: NSImage?, assetID: UUID?, zoom: CGFloat, offset: CGSize, fitWidth: CGFloat?, dark: Bool, animated: Bool) {
         HeroTransition.shared.viewer = self
         pendingID = assetID

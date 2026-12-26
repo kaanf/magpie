@@ -765,7 +765,8 @@ struct AssetDetailView: View {
             // The full-resolution image for the foreground.
             let img = await ImageCache.shared.fullImageAsync(for: path)
             guard !Task.isCancelled, self.selectedAsset?.id == assetID else { return }
-            self.loadedImage = img
+            // A failed decode must not take away the thumbnail already shown.
+            self.loadedImage = img ?? ImageCache.shared.anyCachedImage(for: path)
             self.isLoading = false
 
             // Warm the neighbours so ← / → paging is instant (no spinner, no decode).
