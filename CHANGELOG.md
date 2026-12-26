@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.1.16] — 2026-12-26
+
+A faster, smoother library grid, pinch-to-zoom and a cleaner toolbar.
+
+#### 🧱 Library grid
+- **A new grid under the hood.** Only cards near the screen are drawn, so big
+  libraries scroll smoothly and cards keep their place when columns change.
+- **Pinch to zoom on the trackpad.** Pinch to change the number of columns
+  (2–12). The card under your fingers stays put and the rest glide into place.
+- Adding, deleting or re-sorting assets slides the other cards into their new
+  spots; new cards fade in.
+- **Delete turns a card to dust.** Move to Trash and Delete Permanently make
+  the card crumble away (turned off with Reduce Motion).
+
+#### ✨ Polish
+- **One-row toolbar.** Show, color, sort and columns now live in a single
+  **View** panel. Search is a quiet capsule that grows when you click it (⌘F).
+- Switching light/dark mode cross-fades smoothly.
+- **About Magpie** and **Settings… ⌘,** in the app menu.
+- Scroll bars are hidden across the app; card shadows removed for speed.
+
+#### 🐞 Fixes
+- Fixed a crash on extreme zoom-out and a pinch that could stop responding.
+
 ## [0.1.15] — 2026-12-24
 
 Signed by Apple, a festive icon and AI that runs on your Claude subscription.
