@@ -316,9 +316,9 @@ struct DesignLanguageSheet: View {
             GhostPillButton(title: "Done", height: 32) { dismiss() }
             if !isGenerating {
                 GelPillButton(title: doc.isEmpty ? "Extract design language" : "Regenerate",
+                              height: 32,
                               icon: doc.isEmpty ? "sparkles" : "arrow.clockwise") { generate() }
                     .disabled(imageCount == 0)
-                    .opacity(imageCount == 0 ? 0.45 : 1)
             }
         }
     }

@@ -587,6 +587,7 @@ struct AssetDetailView: View {
                     selectedAsset = nil
                     Task { @MainActor in
                         asset.isTrash = true
+                        TrashCleaner.noteTrashed(asset.id)
                     }
                 }
             }

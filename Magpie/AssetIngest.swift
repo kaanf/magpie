@@ -55,6 +55,7 @@ enum AssetIngest {
                     codeLanguage: codeLanguage,
                     codeContent: codeContent
                 )
+                NewSaves.prepare(asset, in: context)
                 withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
                 ColorIndexer.shared.ensureColors(for: asset)
             }
@@ -79,6 +80,7 @@ enum AssetIngest {
                 imageHeight: dims?.height ?? 0,
                 typeRaw: ext.lowercased() == "gif" ? "gif" : "image"
             )
+            NewSaves.prepare(asset, in: context)
             withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
             ColorIndexer.shared.ensureColors(for: asset)
         }
@@ -98,6 +100,7 @@ enum AssetIngest {
                 imageHeight: size.height,
                 typeRaw: "image"
             )
+            NewSaves.prepare(asset, in: context)
             withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
             ColorIndexer.shared.ensureColors(for: asset)
         }
@@ -133,6 +136,7 @@ enum AssetIngest {
                 imageHeight: dims?.height ?? 0,
                 typeRaw: finalExt.lowercased() == "gif" ? "gif" : "image"
             )
+            NewSaves.prepare(asset, in: context)
             withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
             ColorIndexer.shared.ensureColors(for: asset)
         }
@@ -158,6 +162,7 @@ enum AssetIngest {
                     sourceURL: url.absoluteString,
                     typeRaw: "webLink"
                 )
+                NewSaves.prepare(asset, in: context)
                 context.insert(asset)
                 WebsiteScreenshotManager.shared.generateScreenshot(for: asset, in: context)
             }
@@ -179,6 +184,7 @@ enum AssetIngest {
             codeLanguage: "Text",
             codeContent: trimmed
         )
+        NewSaves.prepare(asset, in: context)
         withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
     }
 

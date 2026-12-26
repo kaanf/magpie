@@ -2,11 +2,11 @@
 //  SettingsView.swift
 //  Magpie
 //
-//  The centered modal settings window (opened by the gear icon). A dark glass
-//  card with a sidebar of tabs — General, Libraries, AI Providers, CLI Agents
-//  (which also hosts the MCP server), About. The dimmed backdrop and
+//  The centered modal settings window (opened by the gear icon): a full-height
+//  sidebar of tabs — General, Appearance, Libraries, AI Providers, CLI Agents (which also
+//  hosts the MCP server), About — beside the page. The dimmed backdrop and
 //  click-outside-to-close are provided by the caller (GalleryGridView). Esc
-//  also closes it. The card is always dark, whatever the app theme (design).
+//  also closes it. Follows the app theme.
 //
 
 import SwiftUI
@@ -16,12 +16,13 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, libraries, providers, cli, about
+    case general, appearance, libraries, providers, cli, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general:   return "General"
+        case .appearance: return "Appearance"
         case .libraries: return "Libraries"
         case .providers: return "AI Providers"
         case .cli:       return "CLI Agents"
@@ -31,8 +32,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .general:   return "How Magpie looks and behaves on your Mac."
-        case .libraries: return "Each library keeps its own saves and collections. Switch between them from the toolbar."
+        case .general:   return "Capturing, startup and the basics."
+        case .appearance: return "How Magpie looks and moves."
+        case .libraries: return "Each library keeps its own saves and collections."
         case .providers: return "Bring your own key. Keys stay in the macOS Keychain, never on disk."
         case .cli:       return "Let coding agents read your library through MCP."
         case .about:     return ""
@@ -43,6 +45,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var tileColor: Color {
         switch self {
         case .general:   return Color(red: 0.52, green: 0.52, blue: 0.56)
+        case .appearance: return Color(red: 0.16, green: 0.62, blue: 0.78)
         case .libraries: return Color(red: 0.96, green: 0.55, blue: 0.13)
         case .providers: return Color(red: 0.62, green: 0.35, blue: 0.96)
         case .cli:       return Color(red: 0.2, green: 0.2, blue: 0.23)
@@ -53,6 +56,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .general:   return "gearshape"
+        case .appearance: return "paintbrush"
         case .libraries: return "books.vertical"
         case .providers: return "sparkles"
         case .cli:       return "terminal"
@@ -69,18 +73,29 @@ enum SP {
     static let ink = MagpieTheme.gray(0.93)
     static let text2 = MagpieTheme.adaptive(light: Color(red: 66/255, green: 66/255, blue: 71/255),
                                             dark: Color(red: 189/255, green: 189/255, blue: 194/255))
-    static let muted = MagpieTheme.adaptive(light: Color(red: 120/255, green: 120/255, blue: 126/255),
-                                            dark: Color(red: 125/255, green: 125/255, blue: 130/255))
+    static let muted = MagpieTheme.adaptive(light: Color(red: 104/255, green: 104/255, blue: 110/255),
+                                            dark: Color(red: 150/255, green: 150/255, blue: 156/255))
     static let faint = MagpieTheme.adaptive(light: Color(red: 160/255, green: 160/255, blue: 166/255),
                                             dark: Color(red: 95/255, green: 95/255, blue: 101/255))
-    static let fill = MagpieTheme.fg(0.07)
-    static let stroke = MagpieTheme.fg(0.08)
-    static let card = MagpieTheme.adaptive(light: Color.white.opacity(0.7), dark: Color.white.opacity(0.04))
     static let green = Color(red: 52/255, green: 199/255, blue: 89/255)
     static let greenText = MagpieTheme.adaptive(light: Color(red: 28/255, green: 130/255, blue: 64/255),
                                                 dark: Color(red: 126/255, green: 226/255, blue: 160/255))
     static let blue = MagpieTheme.adaptive(light: Color(red: 40/255, green: 110/255, blue: 220/255),
                                            dark: Color(red: 162/255, green: 199/255, blue: 255/255))
+    // Storage bar.
+    static let storageImages = Color(red: 64/255, green: 140/255, blue: 246/255)
+    static let storageVideos = Color(red: 143/255, green: 107/255, blue: 1)
+    static let storageThumbs = Color(red: 246/255, green: 163/255, blue: 91/255)
+    static let storageWeb = Color(white: 0.55)
+}
+
+/// One set of measurements for every settings tab, so rows, cards and buttons
+/// line up from page to page.
+enum SettingsMetrics {
+    /// Height of every button, field, pop-up and segmented control.
+    static let control: CGFloat = 28
+    static let rowInset: CGFloat = 16
+    static let sectionSpacing: CGFloat = 26
 }
 
 struct SettingsSectionLabel: View {
@@ -88,11 +103,52 @@ struct SettingsSectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(0.66)
-            .textCase(.uppercase)
-            .foregroundStyle(SP.muted)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(SP.text2)
+    }
+}
+
+/// A titled block: label (with optional trailing actions), a grouped card and
+/// an optional footnote.
+struct SettingsSection<Accessory: View, Content: View>: View {
+    let title: String
+    var footer: String?
+    let accessory: Accessory
+    let content: Content
+
+    init(_ title: String, footer: String? = nil,
+         @ViewBuilder accessory: () -> Accessory,
+         @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.accessory = accessory()
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                SettingsSectionLabel(title)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                accessory
+            }
             .padding(.leading, 2)
+            SettingsGroup { content }
+            if let footer {
+                Text(footer)
+                    .font(.system(size: 12))
+                    .foregroundStyle(SP.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 2)
+            }
+        }
+    }
+}
+
+extension SettingsSection where Accessory == EmptyView {
+    init(_ title: String, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, footer: footer, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -101,54 +157,57 @@ struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
+            .frame(maxWidth: .infinity)
             .background(AquaGroupBox())
     }
 }
 
 struct SettingsDivider: View {
-    var body: some View { EtchedDivider().padding(.horizontal, 14) }
+    var body: some View {
+        Rectangle()
+            .fill(MagpieTheme.fg(0.09))
+            .frame(height: 0.5)
+            .padding(.leading, SettingsMetrics.rowInset)
+    }
 }
 
-/// Icon circle + title/subtitle + trailing control.
+/// Title/subtitle + trailing control. No icon: the text carries the meaning and
+/// a column of identical grey circles only added noise.
 struct SettingsRow<Trailing: View>: View {
-    let icon: String
     let title: String
-    let subtitle: String
+    var subtitle: String = ""
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(SP.fill))
+        HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(SP.ink)
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, SettingsMetrics.rowInset)
+        .padding(.vertical, 10)
+        .frame(minHeight: 54)
     }
 }
 
-/// Aqua switch: when on, the track is the same blue Aqua gel as the app's
-/// primary buttons (`AquaGel`); when off, a recessed grey groove. The knob is a
-/// glossy white pearl. Used everywhere a switch appears — directly as
-/// `GlassToggle`, or through `.toggleStyle(.aqua)` for a labelled `Toggle`.
+/// Aqua switch: when on, blue gel fills the whole track edge to edge; when off,
+/// a recessed grey groove. The knob is a glossy white pearl. Used everywhere a
+/// switch appears — directly as `GlassToggle`, or through `.toggleStyle(.aqua)`
+/// for a labelled `Toggle`.
 struct GlassToggle: View {
     @Binding var isOn: Bool
     var compact = false
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
 
-    private var width: CGFloat { compact ? 32 : 40 }
+    private var width: CGFloat { compact ? 34 : 42 }
     private var height: CGFloat { compact ? 19 : 24 }
     private var knob: CGFloat { height - 4 }
 
@@ -159,7 +218,7 @@ struct GlassToggle: View {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 offTrack
                     .opacity(isOn ? 0 : 1)
-                AquaGel(shape: Capsule())
+                onTrack
                     .opacity(isOn ? 1 : 0)
                 pearl
                     .frame(width: knob, height: knob)
@@ -169,8 +228,29 @@ struct GlassToggle: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.45)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "On" : "Off")
+    }
+
+    /// Blue gel poured into the groove. Not `AquaGel`: that one floats an inset
+    /// white gloss over the blue, which on a track this small looked like the
+    /// switch wasn't filled in. Here every layer runs to the rim.
+    private var onTrack: some View {
+        Capsule()
+            .fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: Color(red: 28/255, green: 98/255, blue: 222/255), location: 0),
+                        .init(color: Color(red: 44/255, green: 128/255, blue: 246/255), location: 0.5),
+                        .init(color: Color(red: 104/255, green: 190/255, blue: 1), location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+                .shadow(.inner(color: MagpieTheme.aquaNavy.opacity(0.45), radius: 1.5, y: 1))
+            )
+            .overlay(
+                Capsule().strokeBorder(Color(red: 14/255, green: 62/255, blue: 160/255).opacity(0.55), lineWidth: 0.5)
+            )
     }
 
     /// The groove the knob sits in when off: slightly darker at the top, as if
@@ -178,33 +258,23 @@ struct GlassToggle: View {
     private var offTrack: some View {
         let dark = scheme == .dark
         return Capsule()
-            .fill(LinearGradient(
-                colors: dark
-                    ? [Color.white.opacity(0.10), Color.white.opacity(0.16)]
-                    : [Color(white: 0.80), Color(white: 0.89)],
-                startPoint: .top, endPoint: .bottom))
-            .overlay(
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [Color.black.opacity(dark ? 0.45 : 0.22), Color.black.opacity(0.04)],
-                                   startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1)
-                .blur(radius: 0.6)
-                .clipShape(Capsule())
+            .fill(
+                LinearGradient(
+                    colors: dark
+                        ? [Color(white: 0.20), Color(white: 0.27)]
+                        : [Color(white: 0.78), Color(white: 0.88)],
+                    startPoint: .top, endPoint: .bottom)
+                .shadow(.inner(color: .black.opacity(dark ? 0.5 : 0.22), radius: 1.5, y: 1))
             )
+            .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.10) : Color.black.opacity(0.18), lineWidth: 0.5))
     }
 
     /// Glossy white knob: bright top, soft grey base, a thin rim and a drop shadow.
     private var pearl: some View {
         Circle()
-            .fill(LinearGradient(colors: [.white, Color(white: 0.86)], startPoint: .top, endPoint: .bottom))
-            .overlay(
-                Ellipse()
-                    .fill(LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: knob * 0.62, height: knob * 0.42)
-                    .offset(y: -knob * 0.2)
-            )
-            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.32), radius: 1.5, y: 1)
+            .fill(LinearGradient(colors: [.white, Color(white: 0.88)], startPoint: .top, endPoint: .bottom))
+            .overlay(Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.3), radius: 1.2, y: 0.8)
     }
 }
 
@@ -225,81 +295,103 @@ extension ToggleStyle where Self == AquaToggleStyle {
     static var aquaCompact: AquaToggleStyle { AquaToggleStyle(compact: true) }
 }
 
-/// Pill segmented control.
+/// Segmented control with equal segments; give it a `width` so controls in
+/// neighbouring rows line up.
 struct GlassSegmented<Value: Hashable>: View {
     let options: [(String, Value)]
     @Binding var selection: Value?
+    var width: CGFloat = 306
     var body: some View {
         AquaSegmented(
             labels: options.map(\.0),
             selectedIndex: options.firstIndex { $0.1 == selection },
-            height: 26
+            height: SettingsMetrics.control,
+            fill: true
         ) { i in
             withAnimation(MagpieTheme.uiMotion) { selection = options[i].1 }
         }
+        .frame(width: width)
     }
 }
 
+/// Secondary push button. Dims itself when disabled.
 struct GhostPillButton: View {
     let title: String
-    var height: CGFloat = 36
+    var height: CGFloat = SettingsMetrics.control
     var icon: String? = nil
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
-                Text(title).font(.system(size: height < 34 ? 12.5 : 13, weight: .semibold))
+                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
             }
             .aquaSecondaryInk()
-            .padding(.horizontal, height < 34 ? 13 : 15)
+            .padding(.horizontal, 14)
             .frame(height: height)
             .background(AquaSecondaryCapsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.microAnimated)
+        .fixedSize()
+        .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
+/// Primary push button (blue gel). Dims itself when disabled.
 struct GelPillButton: View {
     let title: String
+    var height: CGFloat = SettingsMetrics.control
     var icon: String? = nil
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
             }
             .foregroundStyle(MagpieTheme.accentGlassInk)
             .aquaInk()
-            .padding(.horizontal, 18)
-            .frame(height: 36)
+            .padding(.horizontal, 16)
+            .frame(height: height)
             .background(AccentGlassCapsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.microAnimated)
+        .fixedSize()
+        .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
-struct StatusPill: View {
+/// Status light + label, plain text on the card (never looks like a button).
+struct StatusLine: View {
     let text: String
     var tint: Color = SP.greenText
     var dot: Color = SP.green
-    var fill: Color = SP.green.opacity(0.12)
     var body: some View {
-        // Glossy LED + label on a quiet lens capsule (`fill` kept for callers).
-        HStack(spacing: 7) {
-            AquaLED(color: dot, size: 10)
-            Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint).lineLimit(1)
+        HStack(spacing: 6) {
+            AquaLED(color: dot, size: 8, glow: false)
+            Text(text).font(.system(size: 12)).foregroundStyle(tint).lineLimit(1)
         }
-        .padding(.leading, 8).padding(.trailing, 11)
-        .frame(height: 26)
-        .background(
-            Capsule()
-                .fill(MagpieTheme.adaptive(light: Color(white: 0.97), dark: Color.white.opacity(0.06)))
-                .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5))
-        )
+    }
+}
+
+/// Small neutral tag beside a title ("Current", "Legacy", "Default").
+private struct SettingsBadge: View {
+    let text: String
+    var green = false
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(green ? SP.greenText : SP.muted)
+            .padding(.horizontal, 7)
+            .frame(height: 18)
+            .background(Capsule().fill(green ? SP.green.opacity(0.14) : MagpieTheme.fg(0.07)))
+            .fixedSize()
     }
 }
 
@@ -332,18 +424,16 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        // Golden Gate window: a real title bar with gumdrop controls, an
-        // edge-to-edge source list, calm opaque surfaces and a 16 pt corner.
-        VStack(spacing: 0) {
-            titleBar
-            HStack(spacing: 0) {
-                sidebar
-                Rectangle().fill(MagpieTheme.fg(0.14)).frame(width: 0.5)
-                content
-            }
+        // Golden Gate window: the source list runs the full height with the
+        // window controls on top of it; the page title sits over the content.
+        // Shrinks with small app windows (the caller adds the outer margin).
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(MagpieTheme.fg(0.12)).frame(width: 0.5)
+            content
         }
-        .frame(width: 900, height: 600)
-        .background(MagpieTheme.adaptive(light: Color(white: 0.98), dark: Color(red: 30/255, green: 30/255, blue: 33/255)))
+        .frame(maxWidth: 860, maxHeight: 640)
+        .background(MagpieTheme.adaptive(light: Color(white: 0.965), dark: Color(red: 30/255, green: 30/255, blue: 33/255)))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -367,59 +457,30 @@ struct SettingsView: View {
         }
     }
 
-    /// Discrete title bar: traffic lights (close is live) + the page title.
-    private var titleBar: some View {
-        ZStack {
-            Text(tab.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SP.text2)
-            HStack {
-                AquaTrafficLights(onClose: onDismiss)
-                    .fixedSize()
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: 42)
-        .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [
-                    MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(white: 0.2)),
-                    MagpieTheme.adaptive(light: Color(white: 0.94), dark: Color(white: 0.155)),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-        )
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(MagpieTheme.fg(0.16)).frame(height: 0.5)
-        }
-    }
-
-    /// Edge-to-edge source list; the selected row is the classic Aqua blue bar
+    /// Full-height source list; the selected row is the classic Aqua blue bar
     /// (the one place besides menus where selection is blue).
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
+            AquaTrafficLights(onClose: onDismiss)
+                .fixedSize()
+                .padding(.leading, 8)
+                .frame(height: 24)
+                .padding(.bottom, 14)
             ForEach(SettingsTab.allCases) { item in
                 tabButton(item)
             }
-            Spacer()
-            HStack(spacing: 8) {
-                Image("BrandIcon")
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 20, height: 20)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                Text("Magpie \(shortVersion)")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(SP.faint)
-            }
-            .padding(.horizontal, 16)
+            Spacer(minLength: 12)
+            Text("Magpie \(shortVersion)")
+                .font(.system(size: 11.5))
+                .foregroundStyle(SP.muted)
+                .padding(.leading, 8)
         }
-        .padding(.vertical, 12)
-        .frame(width: 220)
+        .padding(.horizontal, 10)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+        .frame(width: 200, alignment: .leading)
         .frame(maxHeight: .infinity)
-        .background(MagpieTheme.adaptive(light: Color(red: 0.933, green: 0.937, blue: 0.945), dark: Color(white: 0.16)))
+        .background(MagpieTheme.adaptive(light: Color(red: 0.918, green: 0.922, blue: 0.933), dark: Color(white: 0.15)))
     }
 
     private func tabButton(_ item: SettingsTab) -> some View {
@@ -427,7 +488,7 @@ struct SettingsView: View {
         return Button {
             tab = item
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 SourceListTile(icon: item.icon, color: item.tileColor)
                 Text(item.title)
                     .font(.system(size: 13, weight: on ? .semibold : .regular))
@@ -435,50 +496,61 @@ struct SettingsView: View {
                     .shadow(color: on ? MagpieTheme.aquaNavy.opacity(0.4) : .clear, radius: 0, y: -0.5)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 30)
-            .background { if on { AquaHighlightBar(shape: Rectangle()) } }
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background { if on { AquaHighlightBar(shape: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .focusable(false)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var content: some View {
-        ZStack(alignment: .topTrailing) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if tab != .about {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(tab.title)
-                                .font(.system(size: 20, weight: .bold))
-                                .tracking(-0.2)
-                                .foregroundStyle(SP.ink)
-                            Text(tab.subtitle)
-                                .font(.system(size: 13))
-                                .foregroundStyle(SP.muted)
-                        }
-                    }
-
-                    switch tab {
-                    case .general:
-                        GeneralSettingsView(onLoadDemo: onLoadDemo)
-                    case .libraries:
-                        LibrariesSettingsView()
-                    case .providers:
-                        AIProvidersSettingsView(store: store)
-                    case .cli:
-                        CLIAgentsSettingsView(detector: detector)
-                    case .about:
-                        AboutSettingsView()
-                    }
+        VStack(spacing: 0) {
+            if tab != .about {
+                // Stays put while the page scrolls.
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tab.title)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(SP.ink)
+                    Text(tab.subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(SP.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 28)
-                .padding(.vertical, 24)
+                .padding(.top, 22)
+                .padding(.bottom, 14)
+
+                Rectangle().fill(MagpieTheme.fg(0.09)).frame(height: 0.5)
             }
-            .scrollIndicators(.never)
+
+            if tab == .about {
+                AboutSettingsView()
+            } else {
+                ScrollView {
+                    Group {
+                        switch tab {
+                        case .general:   GeneralSettingsView(onLoadDemo: onLoadDemo)
+                        case .appearance: AppearanceSettingsView()
+                        case .libraries: LibrariesSettingsView()
+                        case .providers: AIProvidersSettingsView(store: store)
+                        case .cli:       CLIAgentsSettingsView(detector: detector)
+                        case .about:     EmptyView()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 20)
+                    .padding(.bottom, 28)
+                }
+                .scrollIndicators(.never)
+                .id(tab)   // every page opens at its top
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -503,15 +575,18 @@ private struct SafariExtensionRow: View {
     }
 
     var body: some View {
-        SettingsRow(icon: "safari", title: "Save from Safari", subtitle: subtitle) {
-            HStack(spacing: 10) {
-                GhostPillButton(title: "Enable in Safari…", height: 32) {
-                    BrowserExtensionBridge.openSafariExtensionSettings()
+        SettingsRow(title: "Save from Safari", subtitle: subtitle) {
+            HStack(spacing: 12) {
+                if enabled {
+                    GhostPillButton(title: "Set up in Safari…") {
+                        BrowserExtensionBridge.openSafariExtensionSettings()
+                    }
                 }
                 GlassToggle(isOn: Binding(get: { enabled }, set: { on in
                     enabled = on
                     BrowserExtensionBridge.shared.apply(enabled: on)
                 }))
+                .accessibilityLabel("Save from Safari")
             }
         }
     }
@@ -520,63 +595,29 @@ private struct SafariExtensionRow: View {
 struct GeneralSettingsView: View {
     let onLoadDemo: () -> Void
 
-    @AppStorage(GridDensity.key) private var gridColumns: Double = 4
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
-    /// Reads and writes the theme's single source of truth (ThemeStore).
-    private var themeSelection: Binding<String?> {
-        Binding(
-            get: { ThemeStore.shared.mode.rawValue },
-            set: { value in
-                guard let value, let mode = ThemeMode(rawValue: value) else { return }
-                ThemeStore.shared.setMode(mode)
-            }
-        )
-    }
-
-    private var densitySelection: Binding<Double?> {
-        Binding(get: { gridColumns }, set: { if let v = $0 { gridColumns = v } })
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 9) {
-                SettingsSectionLabel("Appearance")
-                SettingsGroup {
-                    SettingsRow(icon: "moon", title: "Theme", subtitle: "Follows your Mac unless you pick one") {
-                        GlassSegmented(options: [("System", "system"), ("Light", "light"), ("Dark", "dark")], selection: themeSelection)
-                    }
-                    SettingsDivider()
-                    SettingsRow(icon: "square.grid.2x2", title: "Grid density", subtitle: "How many columns the library shows") {
-                        GlassSegmented(options: GridDensity.options, selection: densitySelection)
-                    }
-                }
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+            SettingsSection("Capture") {
+                QuickCaptureRow()
+                SettingsDivider()
+                SafariExtensionRow()
             }
 
-            VStack(alignment: .leading, spacing: 9) {
-                SettingsSectionLabel("Behavior")
-                SettingsGroup {
-                    SettingsRow(icon: "power", title: "Open at login",
-                                subtitle: loginError ?? "Start Magpie when you log in") {
-                        GlassToggle(isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
-                    }
-                    SettingsDivider()
-                    QuickCaptureRow()
-                    SettingsDivider()
-                    SettingsRow(icon: "sparkles", title: "Demo content", subtitle: "Fill the library with sample saves") {
-                        GhostPillButton(title: "Load", height: 32, action: onLoadDemo)
-                    }
-                    // Clearing the cache lives in Libraries → storage card, next
-                    // to the sizes it frees.
+            SettingsSection("App") {
+                SettingsRow(title: "Open at login",
+                            subtitle: loginError ?? "Start Magpie when you log in") {
+                    GlassToggle(isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                        .accessibilityLabel("Open at login")
                 }
-            }
-
-            VStack(alignment: .leading, spacing: 9) {
-                SettingsSectionLabel("Safari Extension")
-                SettingsGroup {
-                    SafariExtensionRow()
+                SettingsDivider()
+                SettingsRow(title: "Demo content", subtitle: "Fill the library with sample saves") {
+                    GhostPillButton(title: "Load demo", action: onLoadDemo)
                 }
+                // Clearing the cache lives in Libraries → storage card, next
+                // to the sizes it frees.
             }
         }
     }
@@ -604,7 +645,7 @@ private struct QuickCaptureRow: View {
     @State private var monitor: Any?
 
     var body: some View {
-        SettingsRow(icon: "viewfinder", title: "Quick capture",
+        SettingsRow(title: "Quick capture",
                     subtitle: isRecording ? "Press the new shortcut… (Esc cancels)" : "Grab any part of the screen into Unsorted") {
             HStack(spacing: 12) {
                 Button {
@@ -625,6 +666,7 @@ private struct QuickCaptureRow: View {
                 .help("Click, then press a new shortcut")
 
                 GlassToggle(isOn: $enabled)
+                    .accessibilityLabel("Quick capture")
             }
         }
         .onDisappear { stopRecording() }
@@ -634,11 +676,11 @@ private struct QuickCaptureRow: View {
         Text(label.uppercased())
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(isRecording ? SP.blue : MagpieTheme.gray(0.87))
-            .frame(minWidth: 26, minHeight: 26)
+            .frame(minWidth: 24, minHeight: 24)
             .padding(.horizontal, label.count > 1 ? 7 : 0)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MagpieTheme.fg(0.08)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(MagpieTheme.fg(0.08)))
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(isRecording ? SP.blue.opacity(0.7) : MagpieTheme.fg(0.10), lineWidth: isRecording ? 1 : 0.5)
             )
     }
@@ -664,6 +706,81 @@ private struct QuickCaptureRow: View {
     }
 }
 
+// MARK: - Appearance
+
+struct AppearanceSettingsView: View {
+    @AppStorage(GridDensity.key) private var gridColumns: Double = 4
+    @AppStorage("uiZoom") private var uiZoom: Double = 1.0
+    @AppStorage(MotionPreference.key) private var reduceMotion = MotionPreference.system.rawValue
+    @AppStorage(MotionPreference.dustKey) private var dustOn = true
+
+    /// Reads and writes the theme's single source of truth (ThemeStore).
+    private var themeSelection: Binding<String?> {
+        Binding(
+            get: { ThemeStore.shared.mode.rawValue },
+            set: { value in
+                guard let value, let mode = ThemeMode(rawValue: value) else { return }
+                ThemeStore.shared.setMode(mode)
+            }
+        )
+    }
+
+    private var densitySelection: Binding<Double?> {
+        Binding(get: { gridColumns }, set: { if let v = $0 { gridColumns = v } })
+    }
+
+    private var motionSelection: Binding<String?> {
+        Binding(get: { reduceMotion }, set: { if let v = $0 { reduceMotion = v } })
+    }
+
+    var body: some View {
+        let reduced = MotionPreference.isReduced
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+            SettingsSection("Look") {
+                SettingsRow(title: "Theme", subtitle: "System follows your Mac") {
+                    GlassSegmented(options: [("System", "system"), ("Light", "light"), ("Dark", "dark")], selection: themeSelection)
+                }
+                SettingsDivider()
+                SettingsRow(title: "Grid density", subtitle: "Size of cards in the library") {
+                    GlassSegmented(options: GridDensity.options, selection: densitySelection)
+                }
+                SettingsDivider()
+                SettingsRow(title: "Interface size", subtitle: "Also ⌘+ and ⌘−. ⌘0 resets.") {
+                    HStack(spacing: 8) {
+                        if zoomPercent != 100 {
+                            GhostPillButton(title: "Reset") { uiZoom = 1 }
+                        }
+                        AquaSegmented(labels: ["−", "\(zoomPercent)%", "+"], selectedIndex: nil,
+                                      height: SettingsMetrics.control) { i in
+                            if i != 1 { step(i == 0 ? -10 : 10) }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection("Motion") {
+                SettingsRow(title: "Reduce motion", subtitle: "System follows your Mac") {
+                    GlassSegmented(options: [("System", "system"), ("On", "on"), ("Off", "off")], selection: motionSelection)
+                }
+                SettingsDivider()
+                SettingsRow(title: "Dust effect",
+                            subtitle: reduced ? "Paused while motion is reduced" : "Deleted cards crumble away") {
+                    GlassToggle(isOn: $dustOn)
+                        .disabled(reduced)
+                        .accessibilityLabel("Dust effect")
+                }
+            }
+        }
+    }
+
+    private var zoomPercent: Int { Int((uiZoom * 100).rounded()) }
+
+    /// Same steps and limits as the View menu's Zoom In / Zoom Out.
+    private func step(_ delta: Int) {
+        uiZoom = Double(min(max(zoomPercent + delta, 70), 160)) / 100
+    }
+}
+
 // MARK: - Libraries
 
 /// Full library management: list every library, switch, export any to a ZIP,
@@ -673,6 +790,9 @@ struct LibrariesSettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Library.dateCreated) private var libraries: [Library]
     @AppStorage("activeLibraryID") private var activeLibraryIDString = ""
+
+    @AppStorage(TrashCleaner.daysKey) private var trashDays = 0
+    private static let trashOptions = [("Never", 0), ("After 7 days", 7), ("After 30 days", 30), ("After 90 days", 90)]
 
     @State private var renamingID: UUID?
     @State private var renameText = ""
@@ -686,29 +806,35 @@ struct LibrariesSettingsView: View {
     private var activeLibrary: Library? { libraries.first { $0.id == activeID } ?? libraries.first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 9) {
-                SettingsSectionLabel("Your libraries")
-                let counts = itemCounts()
-                SettingsGroup {
-                    ForEach(Array(libraries.enumerated()), id: \.element.id) { index, library in
-                        if index > 0 { SettingsDivider() }
-                        libraryRow(library, count: counts[library.id] ?? 0)
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+            let counts = itemCounts()
+            SettingsSection("Your libraries") {
+                GhostPillButton(title: "Import .zip…", action: importLibrary)
+                GelPillButton(title: "New library", icon: "plus", action: createLibrary)
+            } content: {
+                ForEach(Array(libraries.enumerated()), id: \.element.id) { index, library in
+                    if index > 0 { SettingsDivider() }
+                    libraryRow(library, count: counts[library.id] ?? 0)
+                }
+            }
+
+            NewSavesSection(library: activeLibrary)
+
+            SettingsSection("Trash", footer: "Checked each time Magpie opens. Covers every library.") {
+                SettingsRow(title: "Empty automatically", subtitle: "Deletes trashed items and their files for good") {
+                    SettingsPopUp(title: Self.trashOptions.first { $0.1 == trashDays }?.0 ?? "Never") {
+                        ForEach(Self.trashOptions, id: \.1) { label, days in
+                            Button { trashDays = days } label: {
+                                if days == trashDays { Label(label, systemImage: "checkmark") } else { Text(label) }
+                            }
+                        }
                     }
                 }
             }
 
-            VStack(alignment: .leading, spacing: 9) {
-                SettingsSectionLabel("\(activeLibrary?.name ?? "Library") storage")
+            SettingsSection("Storage for \(activeLibrary?.name ?? "this library")") {
                 storageCard
             }
-
-            HStack(spacing: 8) {
-                Spacer()
-                GhostPillButton(title: "Import .zip…", action: importLibrary)
-                GelPillButton(title: "New library", action: createLibrary)
-            }
-            .padding(.top, 6)
         }
         .task(id: activeLibraryIDString) { await loadStorage() }
         .confirmationDialog(
@@ -725,47 +851,41 @@ struct LibrariesSettingsView: View {
     }
 
     private func libraryRow(_ library: Library, count: Int) -> some View {
-        let isActive = library.id == activeID
+        let isActive = library.id == activeLibrary?.id
         return HStack(spacing: 12) {
             avatar(for: library, isActive: isActive)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 if renamingID == library.id {
                     TextField("Library name", text: $renameText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(SP.ink)
                         .focused($renameFocused)
                         .onSubmit { commitRename(library) }
                         .onExitCommand { renamingID = nil }
                         .padding(.horizontal, 7)
-                        .frame(height: 26)
+                        .frame(height: 24)
                         .aquaField(focused: renameFocused)
                 } else {
                     HStack(spacing: 8) {
                         Text(library.name)
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(SP.ink)
-                        if isActive {
-                            Text("Open")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(SP.greenText)
-                                .padding(.horizontal, 8)
-                                .frame(height: 20)
-                                .background(Capsule().fill(SP.green.opacity(0.14)))
-                        }
+                            .lineLimit(1)
+                        if isActive { SettingsBadge(text: "Current", green: true) }
                     }
                 }
-                Text("Created \(library.dateCreated.formatted(date: .abbreviated, time: .omitted))")
+                Text("\(count) \(count == 1 ? "save" : "saves") · Created \(library.dateCreated.formatted(date: .abbreviated, time: .omitted))")
                     .font(.system(size: 12))
                     .foregroundStyle(SP.muted)
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 8)
-
-            Text("\(count) \(count == 1 ? "save" : "saves")")
-                .font(.system(size: 12.5))
-                .foregroundStyle(MagpieTheme.gray(0.6))
+            if !isActive {
+                GhostPillButton(title: "Open") { switchTo(library) }
+            }
 
             Menu {
                 if !isActive { Button("Open") { switchTo(library) } }
@@ -777,108 +897,94 @@ struct LibrariesSettingsView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.gray(0.6))
-                    .frame(width: 26, height: 26)
+                    .foregroundStyle(SP.text2)
+                    .frame(width: SettingsMetrics.control, height: SettingsMetrics.control)
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel("More actions for \(library.name)")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.leading, SettingsMetrics.rowInset)
+        .padding(.trailing, 10)
+        .padding(.vertical, 10)
+        .frame(minHeight: 54)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if !isActive { switchTo(library) } }
-        .help(isActive ? "" : "Double-click to open")
     }
 
     @ViewBuilder private func avatar(for library: Library, isActive: Bool) -> some View {
+        let palettes: [(Color, Color)] = [
+            (Color(red: 91/255, green: 140/255, blue: 1), Color(red: 143/255, green: 107/255, blue: 1)),
+            (Color(red: 246/255, green: 163/255, blue: 91/255), Color(red: 227/255, green: 93/255, blue: 155/255)),
+            (Color(red: 52/255, green: 199/255, blue: 140/255), Color(red: 40/255, green: 140/255, blue: 200/255)),
+        ]
+        // Keyed by id, not `hashValue` (reseeded every launch): the color stays.
+        let p = palettes[Int(library.id.uuid.0) % palettes.count]
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         if isActive {
             Image("BrandIcon")
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 32, height: 32)
-                .clipShape(Circle())
+                .clipShape(shape)
         } else {
-            let palettes: [(Color, Color)] = [
-                (Color(red: 91/255, green: 140/255, blue: 1), Color(red: 143/255, green: 107/255, blue: 1)),
-                (Color(red: 246/255, green: 163/255, blue: 91/255), Color(red: 227/255, green: 93/255, blue: 155/255)),
-                (Color(red: 52/255, green: 199/255, blue: 140/255), Color(red: 40/255, green: 140/255, blue: 200/255)),
-            ]
-            let p = palettes[abs(library.name.hashValue) % palettes.count]
             Text(String(library.name.prefix(1)).uppercased())
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(LinearGradient(colors: [p.0, p.1], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .background(shape.fill(LinearGradient(colors: [p.0, p.1], startPoint: .topLeading, endPoint: .bottomTrailing)))
         }
     }
 
-    private var storageCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+    @ViewBuilder private var storageCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
                 Text(storage.map { ByteCountFormatter.string(fromByteCount: $0.total, countStyle: .file) } ?? "…")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(SP.ink)
-                Text("on this Mac").font(.system(size: 12.5)).foregroundStyle(SP.muted)
+                Text("on this Mac").font(.system(size: 12)).foregroundStyle(SP.muted)
                 Spacer()
-                Button("Show in Finder") {
+                GhostPillButton(title: "Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([FileManagerHelper.assetsDirectory])
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(MagpieTheme.gray(0.6))
             }
-            .padding(.bottom, 12)
 
             GeometryReader { geo in
                 let s = storage ?? LibraryStorage(images: 0, videos: 0, thumbnails: 0, webCache: 0)
                 let total = max(Double(s.total), 1)
-                HStack(spacing: 2) {
-                    segment(s.images, total, geo.size.width, SP.blue)
-                    segment(s.videos, total, geo.size.width, Color(red: 143/255, green: 107/255, blue: 1))
-                    segment(s.thumbnails, total, geo.size.width, Color(red: 246/255, green: 163/255, blue: 91/255))
-                    segment(s.webCache, total, geo.size.width, Color(white: 0.45))
+                HStack(spacing: 1) {
+                    segment(s.images, total, geo.size.width, SP.storageImages)
+                    segment(s.videos, total, geo.size.width, SP.storageVideos)
+                    segment(s.thumbnails, total, geo.size.width, SP.storageThumbs)
+                    segment(s.webCache, total, geo.size.width, SP.storageWeb)
                     Spacer(minLength: 0)
                 }
             }
-            .frame(height: 6)
-            .background(Capsule().fill(MagpieTheme.fg(0.08)))
-            .clipShape(Capsule())
+            .frame(height: 12)
+            .background(MagpieTheme.fg(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
 
-            HStack(spacing: 16) {
-                legend("Images", storage?.images, SP.blue)
-                legend("Videos", storage?.videos, Color(red: 143/255, green: 107/255, blue: 1))
-                legend("Thumbnails", storage?.thumbnails, Color(red: 246/255, green: 163/255, blue: 91/255))
-                legend("Web cache", storage?.webCache, Color(white: 0.45))
-            }
-            .padding(.top, 12)
-
-            SettingsDivider()
-                .padding(.vertical, 14)
-
-            // Cache: the two rebuildable segments above, cleared in one go.
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(cacheTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(SP.ink)
-                    Text(cacheCleared ? "Cleared. Rebuilds as you browse."
-                                      : "Thumbnails and web pages. Your files stay.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(SP.muted)
-                }
-                Spacer()
-                GhostPillButton(title: isClearingCache ? "Clearing…" : "Clear cache", height: 32) {
-                    clearCache()
-                }
-                .disabled(isClearingCache || cacheBytes == 0)
+            FlowLayout(spacing: 14) {
+                legend("Images", storage?.images, SP.storageImages)
+                legend("Videos", storage?.videos, SP.storageVideos)
+                legend("Thumbnails", storage?.thumbnails, SP.storageThumbs)
+                legend("Web cache", storage?.webCache, SP.storageWeb)
             }
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
+        .padding(SettingsMetrics.rowInset)
+
+        SettingsDivider()
+
+        // Cache: the two rebuildable segments above, cleared in one go.
+        SettingsRow(title: cacheTitle,
+                    subtitle: cacheCleared ? "Cleared. Rebuilds as you browse."
+                                           : "Thumbnails and web pages. Your files stay.") {
+            GhostPillButton(title: isClearingCache ? "Clearing…" : "Clear cache") { clearCache() }
+                .disabled(isClearingCache || (cacheBytes ?? 0) == 0)
+        }
     }
 
     /// Thumbnails + web cache: everything "Clear cache" frees.
@@ -909,10 +1015,10 @@ struct LibrariesSettingsView: View {
     @ViewBuilder private func legend(_ label: String, _ bytes: Int64?, _ color: Color) -> some View {
         if bytes != 0 {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 6, height: 6)
+            Circle().fill(color).frame(width: 8, height: 8)
             Text("\(label) \(bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")")
                 .font(.system(size: 12))
-                .foregroundStyle(MagpieTheme.gray(0.6))
+                .foregroundStyle(SP.text2)
         }
         }
     }
@@ -1051,6 +1157,78 @@ struct LibrariesSettingsView: View {
     }
 }
 
+/// Pop-up menu in the settings size; every one is equally wide.
+private struct SettingsPopUp<Items: View>: View {
+    let title: String
+    @ViewBuilder var items: Items
+
+    var body: some View {
+        Menu { items } label: {
+            AquaPopUpLabel(title: title, height: SettingsMetrics.control, fontSize: 12.5, expand: true)
+                .frame(width: 180)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+/// Where in-app saves land in the open library, and whether AI tags them.
+private struct NewSavesSection: View {
+    let library: Library?
+    @Query(sort: \AssetCollection.name) private var allCollections: [AssetCollection]
+    @AppStorage(NewSaves.autoTagKey) private var autoTag = false
+    @AppStorage(AIFeatures.autoTagKey) private var visionOn = true
+    @State private var targetID: String?
+    @State private var providerName: String?
+
+    private var collections: [AssetCollection] { allCollections.filter { $0.libraryID == library?.id } }
+    private var target: AssetCollection? { collections.first { $0.id.uuidString == targetID } }
+    private var canTag: Bool { visionOn && providerName != nil }
+
+    private var tagSubtitle: String {
+        if !visionOn { return "Turn on Vision auto-tag in AI Providers first" }
+        guard let providerName else { return "Set a default provider in AI Providers first" }
+        return "\(providerName) looks at each new image and tags it"
+    }
+
+    var body: some View {
+        SettingsSection("New saves", footer: "For drops, imports, pastes, screenshots and links. Safari has its own choices.") {
+            SettingsRow(title: "Save to", subtitle: "In \(library?.name ?? "this library")") {
+                SettingsPopUp(title: target?.name ?? "Unsorted") {
+                    choice("Unsorted", id: nil)
+                    if !collections.isEmpty { Divider() }
+                    ForEach(collections) { choice($0.name, id: $0.id.uuidString) }
+                }
+            }
+            SettingsDivider()
+            SettingsRow(title: "Auto-tag", subtitle: tagSubtitle) {
+                GlassToggle(isOn: $autoTag)
+                    .disabled(!canTag)
+                    .accessibilityLabel("Auto-tag new saves")
+            }
+        }
+        .onAppear { providerName = AIClient.resolveDefault() == nil ? nil : defaultProviderName }
+        .task(id: library?.id) {
+            targetID = UserDefaults.standard.string(forKey: NewSaves.collectionKey(for: library?.id))
+        }
+    }
+
+    private var defaultProviderName: String {
+        AIProviderStore().defaultProviderID.flatMap(AIProvider.provider(id:)).map(ProviderBrand.shortName) ?? "AI"
+    }
+
+    private func choice(_ name: String, id: String?) -> some View {
+        Button {
+            targetID = id
+            UserDefaults.standard.set(id, forKey: NewSaves.collectionKey(for: library?.id))
+        } label: {
+            if id == target?.id.uuidString { Label(name, systemImage: "checkmark") } else { Text(name) }
+        }
+    }
+}
+
 // MARK: - AI Providers
 
 /// Per-feature switches for AI. Read where each feature is offered.
@@ -1080,42 +1258,46 @@ struct AIProvidersSettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
             VStack(alignment: .leading, spacing: 9) {
                 SettingsSectionLabel("Provider")
-                FlowLayout(spacing: 8) {
+                    .padding(.leading, 2)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(providers) { provider in
-                        ProviderPill(
+                        ProviderTile(
                             provider: provider,
                             isSelected: provider.id == selected?.id,
-                            isConnected: isConnected(provider)
+                            isConnected: isConnected(provider),
+                            isDefault: provider.id == store.defaultProviderID
                         ) {
-                            withAnimation(MagpieTheme.uiMotion) { selectedID = provider.id }
+                            selectedID = provider.id
                             Task { await store.refreshModelsIfNeeded(provider) }
                         }
                     }
                 }
+
+                if let provider = selected {
+                    ProviderDetailCard(provider: provider, store: store)
+                        .id(provider.id)
+                        .padding(.top, 3)
+                }
             }
 
-            if let provider = selected {
-                ProviderDetailCard(provider: provider, store: store)
-                    .id(provider.id)
-            }
-
-            VStack(alignment: .leading, spacing: 9) {
-                SettingsSectionLabel(defaultName.map { "Use \($0) for" } ?? "AI features")
-                SettingsGroup {
-                    SettingsRow(icon: "wand.and.sparkles", title: "Generate variation", subtitle: "New takes on any image") {
-                        GlassToggle(isOn: $variationOn)
-                    }
-                    SettingsDivider()
-                    SettingsRow(icon: "tag", title: "Vision auto-tag", subtitle: "Tags from what's in the picture") {
-                        GlassToggle(isOn: $autoTagOn)
-                    }
-                    SettingsDivider()
-                    SettingsRow(icon: "pencil", title: "Sharpen brief", subtitle: "Polish the export goal") {
-                        GlassToggle(isOn: $briefOn)
-                    }
+            SettingsSection(
+                "AI features",
+                footer: defaultName.map { "These use \($0), your default provider." }
+                    ?? "Set a default provider above to use these."
+            ) {
+                SettingsRow(title: "Generate variation", subtitle: "New takes on any image") {
+                    GlassToggle(isOn: $variationOn).accessibilityLabel("Generate variation")
+                }
+                SettingsDivider()
+                SettingsRow(title: "Vision auto-tag", subtitle: "Tags from what's in the picture") {
+                    GlassToggle(isOn: $autoTagOn).accessibilityLabel("Vision auto-tag")
+                }
+                SettingsDivider()
+                SettingsRow(title: "Sharpen brief", subtitle: "Polish the export goal") {
+                    GlassToggle(isOn: $briefOn).accessibilityLabel("Sharpen brief")
                 }
             }
         }
@@ -1130,7 +1312,7 @@ struct AIProvidersSettingsView: View {
     }
 }
 
-/// Colours and short labels for the provider pills.
+/// Short labels for the provider tiles.
 enum ProviderBrand {
     static func shortName(_ p: AIProvider) -> String {
         switch p.id {
@@ -1141,74 +1323,72 @@ enum ProviderBrand {
         default: return p.displayName
         }
     }
+}
 
-    static func letter(_ p: AIProvider) -> String {
-        switch p.id {
-        case "xai": return "x"
-        case "ollama": return "L"
-        case "openrouter": return "R"
-        case "claudecode": return ">_"
-        default: return String(p.displayName.prefix(1)).uppercased()
-        }
-    }
+/// A brand logo from the asset catalog (`Logos/`). Single-colour marks are
+/// template images, so they follow the theme's ink.
+private struct BrandLogo: View {
+    let name: String
+    var size: CGFloat = 20
 
-    /// (background, letter) colours.
-    static func colors(_ p: AIProvider) -> (Color, Color) {
-        func rgb(_ hex: UInt32) -> Color {
-            Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
-        }
-        switch p.id {
-        case "anthropic": return (rgb(0xD97757), .white)
-        case "claudecode": return (rgb(0x1F1E1D), rgb(0xD97757))
-        case "openai", "xai": return (rgb(0xF2F2F4), rgb(0x111111))
-        case "gemini": return (rgb(0x4285F4), .white)
-        case "openrouter": return (rgb(0x6D28D9), .white)
-        case "deepseek": return (rgb(0x4D6BFE), .white)
-        case "mistral": return (rgb(0xF97316), .white)
-        default: return (rgb(0x4A4A50), .white)
-        }
+    var body: some View {
+        Image("Logos/\(name)")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .foregroundStyle(SP.ink)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
-private struct ProviderPill: View {
+/// One cell of the provider picker. All cells share a size, so nine providers
+/// read as a tidy grid; the selected one gets a graphite ring, never blue.
+private struct ProviderTile: View {
     let provider: AIProvider
     let isSelected: Bool
     let isConnected: Bool
+    let isDefault: Bool
     let action: () -> Void
+    @State private var hovering = false
+
+    private var note: String? {
+        if isDefault { return "Default" }
+        if provider.id == "ollama" { return "Local" }
+        return nil
+    }
 
     var body: some View {
-        let (bg, fg) = ProviderBrand.colors(provider)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Button(action: action) {
             HStack(spacing: 8) {
-                Text(ProviderBrand.letter(provider))
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(fg)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(bg))
-                    .overlay(Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5))
+                BrandLogo(name: provider.id)
                 Text(ProviderBrand.shortName(provider))
-                    .font(.system(size: 13, weight: .semibold))
-                    .aquaSecondaryInk()
-                if provider.kind == .claudeCode {
-                    Text("subscription").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
-                } else if provider.id == "ollama" {
-                    Text("local").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(SP.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let note {
+                    Text(note).font(.system(size: 11)).foregroundStyle(isSelected ? SP.text2 : SP.muted).fixedSize()
                 }
-                if isConnected {
-                    AquaLED(color: Color(red: 0.2, green: 0.68, blue: 0.2), size: 8).padding(.leading, 2)
-                }
+                if isConnected { AquaLED(color: SP.green, size: 8, glow: false) }
             }
-            .padding(.leading, 5)
-            .padding(.trailing, 13)
-            .frame(height: 32)
+            .padding(.leading, 9)
+            .padding(.trailing, 11)
+            .frame(height: 38)
             .background {
-                // Selected provider sinks in (grey), never blue.
-                if isSelected { AquaPressed(shape: Capsule()) } else { AquaSecondary(shape: Capsule()) }
+                AquaGroupBox(cornerRadius: 9)
+                    .overlay(shape.fill(MagpieTheme.fg(isSelected ? 0.05 : hovering ? 0.03 : 0)))
+                    .overlay {
+                        if isSelected { shape.strokeBorder(MagpieTheme.gray(0.62), lineWidth: 2) }
+                    }
             }
-            .contentShape(Capsule())
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .help(isConnected ? "\(provider.displayName) · connected" : provider.displayName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -1227,38 +1407,60 @@ private struct ProviderDetailCard: View {
     private var isTesting: Bool { if case .testing = store.result(for: provider) { return true }; return false }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 9) {
-                    if provider.kind == .claudeCode { claudeCodeInfo }
-                    else if provider.kind.needsKey { keyField } else { baseURLField }
+        SettingsGroup {
+            HStack(spacing: 12) {
+                BrandLogo(name: provider.id, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.displayName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(SP.ink)
+                        .lineLimit(1)
+                    status
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 9) {
-                    SettingsSectionLabel("Model")
-                    modelField
-                }
-                .frame(width: 238)
-            }
-
-            HStack(spacing: 8) {
-                statusPill
-                Spacer(minLength: 8)
-                GhostPillButton(title: "Test connection") { Task { await store.test(provider) } }
+                GhostPillButton(title: "Test") { Task { await store.test(provider) } }
                     .disabled(!store.isConfigured(provider) || isTesting)
-                    .opacity(store.isConfigured(provider) ? 1 : 0.45)
-                GelPillButton(title: isDefault ? "Default" : "Set as default", icon: isDefault ? "checkmark" : nil) {
-                    store.defaultProviderID = isDefault ? nil : provider.id
+                    .help("Check the connection and load models")
+                if isDefault {
+                    // A state, not an action: stays quiet.
+                    GhostPillButton(title: "Default", icon: "checkmark") { store.defaultProviderID = nil }
+                        .help("This provider powers AI features. Click to unset.")
+                } else {
+                    GelPillButton(title: "Set as default") { store.defaultProviderID = provider.id }
+                        .disabled(!store.isConfigured(provider))
+                        .help("Use this provider for AI features")
                 }
-                .disabled(!store.isConfigured(provider))
-                .opacity(store.isConfigured(provider) ? 1 : 0.45)
-                .help(isDefault ? "This provider powers AI features. Click to unset." : "Use this provider for AI features")
             }
+            .padding(.horizontal, SettingsMetrics.rowInset)
+            .padding(.vertical, 12)
+
+            SettingsDivider()
+
+            VStack(alignment: .leading, spacing: 12) {
+                if provider.kind == .claudeCode {
+                    claudeCodeInfo
+                } else if provider.kind.needsKey {
+                    formRow("API key") { keyField }
+                } else {
+                    formRow("Server URL") { baseURLField }
+                }
+                formRow("Model") { modelField }
+            }
+            .padding(SettingsMetrics.rowInset)
         }
-        .padding(18)
-        .background(AquaGroupBox())
         .onAppear { editingKey = !store.hasKey(provider) }
+    }
+
+    /// Label column + control, so every field starts and ends on the same line.
+    private func formRow<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(SP.text2)
+                .frame(width: 76, alignment: .leading)
+            field()
+        }
     }
 
     private func pillField(focused: Bool = false) -> some View {
@@ -1274,30 +1476,10 @@ private struct ProviderDetailCard: View {
     }
 
     @ViewBuilder private var keyField: some View {
-        HStack {
-            SettingsSectionLabel("API key")
-            Spacer()
-            Group {
-                if store.hasKey(provider) && !editingKey {
-                    Button("Remove") { store.setAPIKey("", for: provider); editingKey = true }
-                        .foregroundStyle(MagpieTheme.adaptive(light: Color(red: 0.80, green: 0.18, blue: 0.16), dark: Color(red: 1, green: 0.45, blue: 0.42)))
-                } else if store.hasKey(provider) {
-                    Button("Cancel") { editingKey = false; keyDraft = "" }
-                        .foregroundStyle(SP.muted)
-                } else {
-                    Link("Get a key ↗", destination: URL(string: provider.docsURL)!)
-                        .foregroundStyle(SP.blue)
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 11.5, weight: .medium))
-        }
-
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if store.hasKey(provider) && !editingKey {
                 Text(showKey ? store.apiKey(for: provider) : maskedKey)
                     .font(.system(size: 12.5, design: .monospaced))
-                    .tracking(0.5)
                     .foregroundStyle(MagpieTheme.gray(0.87))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1315,39 +1497,39 @@ private struct ProviderDetailCard: View {
                 .focused($keyFocused)
                 .overlay(alignment: .leading) {
                     if keyDraft.isEmpty {
-                        Text(keyPlaceholder).font(.system(size: 13.5)).foregroundStyle(SP.muted).allowsHitTesting(false)
+                        Text(keyPlaceholder).font(.system(size: 13)).foregroundStyle(SP.muted)
+                            .lineLimit(1).allowsHitTesting(false)
                     }
                 }
                 .onSubmit(saveKey)
-
-                if !keyDraft.isEmpty {
-                    Button(action: saveKey) {
-                        Text("Save")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(MagpieTheme.accentGlassInk)
-                            .aquaInk()
-                            .padding(.horizontal, 11)
-                            .frame(height: 21)
-                            .background(AquaGel(shape: Capsule()))
-                    }
-                    .buttonStyle(.microAnimated)
-                }
             }
 
             Button { showKey.toggle() } label: {
                 Image(systemName: showKey ? "eye.slash" : "eye")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .foregroundStyle(SP.muted)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(showKey ? "Hide key" : "Show key")
+            .accessibilityLabel(showKey ? "Hide key" : "Show key")
         }
-        .padding(.leading, 11)
-        .padding(.trailing, 6)
-        .frame(height: 32)
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: SettingsMetrics.control)
         .background(pillField(focused: keyFocused))
+
+        // The field's one next step, always in the same place.
+        if !keyDraft.isEmpty {
+            GhostPillButton(title: "Save key", action: saveKey)
+        } else if store.hasKey(provider) && !editingKey {
+            GhostPillButton(title: "Remove") { store.setAPIKey("", for: provider); editingKey = true }
+        } else if store.hasKey(provider) {
+            GhostPillButton(title: "Cancel") { editingKey = false; keyDraft = "" }
+        } else if let url = URL(string: provider.docsURL) {
+            GhostPillButton(title: "Get a key", icon: "arrow.up.right") { NSWorkspace.shared.open(url) }
+        }
     }
 
     private var keyPlaceholder: String {
@@ -1366,25 +1548,21 @@ private struct ProviderDetailCard: View {
     /// Claude Code has no key: it uses the account the user signed in with in
     /// the `claude` CLI. Explain that instead of showing a key field.
     @ViewBuilder private var claudeCodeInfo: some View {
-        HStack {
-            SettingsSectionLabel("Sign-in")
-            Spacer()
-            Text("Experimental")
-                .font(.system(size: 10.5, weight: .semibold))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Uses your Claude Pro or Max sign-in. No API key.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(SP.ink)
+                SettingsBadge(text: "Experimental")
+            }
+            Text("Needs the `claude` CLI (see CLI Agents). Calls count toward your Claude Code usage and take a few seconds each. Can't generate images.")
+                .font(.system(size: 12))
                 .foregroundStyle(SP.muted)
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(Capsule().fill(MagpieTheme.fg(0.06)))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        Text("Uses the Claude Pro/Max account you're signed in to in Claude Code — no API key. " +
-             "Needs the `claude` CLI installed (Settings → CLI Agents). Calls count toward your " +
-             "Claude Code usage and take a few seconds each. Can't generate images.")
-            .font(.system(size: 12))
-            .foregroundStyle(SP.text2)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private var baseURLField: some View {
-        SettingsSectionLabel("Server URL")
+    private var baseURLField: some View {
         TextField("", text: Binding(
             get: { store.baseURL(for: provider) },
             set: { store.setBaseURL($0, for: provider) }
@@ -1392,9 +1570,10 @@ private struct ProviderDetailCard: View {
         .textFieldStyle(.plain)
         .font(.system(size: 12.5, design: .monospaced))
         .foregroundStyle(MagpieTheme.gray(0.87))
-        .padding(.horizontal, 11)
-        .frame(height: 32)
-        .background(pillField())
+        .focused($keyFocused)
+        .padding(.horizontal, 10)
+        .frame(height: SettingsMetrics.control)
+        .background(pillField(focused: keyFocused))
     }
 
     @ViewBuilder private var modelField: some View {
@@ -1419,7 +1598,7 @@ private struct ProviderDetailCard: View {
                     : models.isEmpty
                         ? (store.isConfigured(provider) ? "Test to load models" : "Add a key first")
                         : current,
-                height: 30,
+                height: SettingsMetrics.control,
                 expand: true,
                 isLoading: isTesting && models.isEmpty
             )
@@ -1431,19 +1610,20 @@ private struct ProviderDetailCard: View {
         .disabled(models.isEmpty)
     }
 
-    @ViewBuilder private var statusPill: some View {
+    @ViewBuilder private var status: some View {
         switch store.result(for: provider) {
         case .testing:
-            StatusPill(text: "Testing…", tint: SP.text2, dot: Color(red: 0.95, green: 0.6, blue: 0.05), fill: MagpieTheme.fg(0.06))
+            StatusLine(text: "Testing…", tint: SP.muted, dot: Color(red: 0.95, green: 0.6, blue: 0.05))
         case .success:
-            StatusPill(text: store.latency(for: provider).map { "Connected · \($0) ms" } ?? "Connected")
+            StatusLine(text: store.latency(for: provider).map { "Connected · \($0) ms" } ?? "Connected")
         case .failure(let message):
-            StatusPill(text: message, tint: MagpieTheme.adaptive(light: Color(red: 0.75, green: 0.4, blue: 0.05), dark: Color(red: 1, green: 0.7, blue: 0.4)), dot: .orange, fill: Color.orange.opacity(0.14))
+            StatusLine(text: message, tint: MagpieTheme.adaptive(light: Color(red: 0.75, green: 0.4, blue: 0.05), dark: Color(red: 1, green: 0.7, blue: 0.4)), dot: .orange)
                 .help(message)
-                .frame(maxWidth: 260, alignment: .leading)
         case .idle:
-            if store.isConfigured(provider), !store.discoveredModels(for: provider).isEmpty {
-                StatusPill(text: provider.kind.needsKey ? "Key saved" : "Ready", tint: SP.text2, dot: SP.muted, fill: MagpieTheme.fg(0.06))
+            if store.isConfigured(provider) {
+                StatusLine(text: provider.kind.needsKey ? "Key saved" : "Not tested yet", tint: SP.muted, dot: SP.muted)
+            } else {
+                StatusLine(text: "Not connected", tint: SP.muted, dot: SP.faint)
             }
         }
     }
@@ -1456,35 +1636,22 @@ struct CLIAgentsSettingsView: View {
     @AppStorage("ai.defaultCLIAgent") private var defaultAgentID = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
             MCPServerCard()
 
-            VStack(alignment: .leading, spacing: 9) {
-                HStack {
-                    SettingsSectionLabel("Found on this Mac")
-                    Spacer()
-                    Button { detector.detectAll() } label: {
-                        Label("Re-scan", systemImage: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(SP.muted)
+            SettingsSection("Agents on this Mac",
+                            footer: "The default agent is pre-selected when you export a build pack.") {
+                GhostPillButton(title: "Scan again", icon: "arrow.clockwise") { detector.detectAll() }
+            } content: {
+                ForEach(Array(CLIAgent.all.enumerated()), id: \.element.id) { index, agent in
+                    if index > 0 { SettingsDivider() }
+                    CLIAgentRow(
+                        agent: agent,
+                        status: detector.status(for: agent),
+                        isDefault: defaultAgentID == agent.id,
+                        onSetDefault: { defaultAgentID = (defaultAgentID == agent.id ? "" : agent.id) }
+                    )
                 }
-                SettingsGroup {
-                    ForEach(Array(CLIAgent.all.enumerated()), id: \.element.id) { index, agent in
-                        if index > 0 { SettingsDivider() }
-                        CLIAgentRow(
-                            agent: agent,
-                            status: detector.status(for: agent),
-                            isDefault: defaultAgentID == agent.id,
-                            onSetDefault: { defaultAgentID = (defaultAgentID == agent.id ? "" : agent.id) }
-                        )
-                    }
-                }
-                Text("The default agent is pre-selected when you export a build pack.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(SP.faint)
-                    .padding(.leading, 2)
             }
         }
         .onAppear { if detector.statuses.isEmpty { detector.detectAll() } }
@@ -1500,40 +1667,31 @@ private struct CLIAgentRow: View {
 
     private var isMissing: Bool { if case .notFound = status { return true }; return false }
 
-    private var avatarColors: (Color, Color) {
+    private var logo: String {
         switch agent.id {
-        case "claude": return (Color(red: 217/255, green: 119/255, blue: 87/255), .white)
-        case "codex": return (Color(red: 242/255, green: 242/255, blue: 244/255), Color(white: 0.07))
-        case "gemini", "antigravity": return (Color(red: 66/255, green: 133/255, blue: 244/255), .white)
-        default: return (Color(red: 47/255, green: 47/255, blue: 52/255), .white)
+        case "claude": return "claudecode"
+        case "gemini": return "geminicli"
+        default: return agent.id
         }
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(String(agent.displayName.prefix(1)))
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(avatarColors.1)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(avatarColors.0))
-                .overlay(Circle().strokeBorder(agent.id == "codex" ? MagpieTheme.fg(0.10) : Color.white.opacity(0.2), lineWidth: agent.id == "claude" ? 0 : 0.5))
+            BrandLogo(name: logo, size: 28)
+                .opacity(isMissing ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(agent.displayName).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
-                    if agent.isLegacy {
-                        Text("Legacy").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(SP.muted)
-                            .padding(.horizontal, 6).frame(height: 18)
-                            .background(Capsule().fill(MagpieTheme.fg(0.06)))
-                    }
+                HStack(spacing: 8) {
+                    Text(agent.displayName).font(.system(size: 13, weight: .medium)).foregroundStyle(SP.ink).lineLimit(1)
+                    if agent.isLegacy { SettingsBadge(text: "Legacy") }
                 }
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted).lineLimit(1)
             }
-            .opacity(isMissing ? 0.55 : 1)
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, SettingsMetrics.rowInset)
+        .padding(.vertical, 10)
+        .frame(minHeight: 54)
     }
 
     private var subtitle: String {
@@ -1547,21 +1705,17 @@ private struct CLIAgentRow: View {
     @ViewBuilder private var trailing: some View {
         switch status {
         case .installed:
-            if isDefault {
-                Button(action: onSetDefault) { StatusPill(text: "Default") }
-                    .buttonStyle(.plain)
-                    .help("Default agent for build packs. Click to unset.")
-            } else {
-                GhostPillButton(title: "Set as default", height: 32, action: onSetDefault)
-            }
+            GhostPillButton(title: isDefault ? "Default" : "Set as default",
+                            icon: isDefault ? "checkmark" : nil, action: onSetDefault)
+                .help(isDefault ? "Default agent for build packs. Click to unset." : "Pre-select this agent for build packs")
         case .detecting, .unknown:
             ProgressView().controlSize(.small)
         case .notFound:
-            HStack(spacing: 10) {
-                Link("Docs", destination: URL(string: agent.docsURL)!)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(SP.muted)
-                GhostPillButton(title: copied ? "Copied" : "Copy install", height: 32, icon: copied ? "checkmark" : "doc.on.doc") {
+            HStack(spacing: 8) {
+                if let url = URL(string: agent.docsURL) {
+                    GhostPillButton(title: "Docs", icon: "arrow.up.right") { NSWorkspace.shared.open(url) }
+                }
+                GhostPillButton(title: copied ? "Copied" : "Copy install", icon: copied ? "checkmark" : "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(agent.installCommand, forType: .string)
                     withAnimation(MagpieTheme.uiMotion) { copied = true }
@@ -1611,100 +1765,119 @@ private struct MCPServerCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "server.rack")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(SP.fill))
+        SettingsSection("MCP server") {
+            HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Magpie MCP server").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(SP.ink)
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted)
+                    Text("Share your library with agents")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(SP.ink)
+                    if enabled && manager.isRunning {
+                        StatusLine(text: subtitle)
+                    } else {
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(SP.muted)
+                    }
                 }
-                Spacer()
-                if enabled && manager.isRunning { StatusPill(text: "Running") }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 GlassToggle(isOn: $enabled)
+                    .accessibilityLabel("MCP server")
             }
+            .padding(.horizontal, SettingsMetrics.rowInset)
+            .padding(.vertical, 10)
+            .frame(minHeight: 54)
 
             if enabled {
-                if let err = manager.lastError {
-                    Text(err)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(MagpieTheme.adaptive(light: Color(red: 0.80, green: 0.18, blue: 0.16), dark: Color(red: 1, green: 0.45, blue: 0.42)))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                ZStack(alignment: .topTrailing) {
-                    Text(highlighted(jsonConfig))
-                        .font(.system(size: 12, design: .monospaced))
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .padding(.trailing, 60)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MagpieTheme.adaptive(light: Color.black.opacity(0.05), dark: Color.black.opacity(0.28))))
-                    GhostPillButton(title: copied == "json" ? "Copied" : "Copy", height: 26, icon: copied == "json" ? "checkmark" : "doc.on.doc") {
-                        copy(jsonConfig, id: "json")
-                    }
-                    .padding(8)
-                }
-
-                HStack(spacing: 8) {
-                    GhostPillButton(title: copied == "cmd" ? "Copied" : "Copy Claude Code command", height: 32,
-                                    icon: copied == "cmd" ? "checkmark" : "terminal") { copy(claudeCommand, id: "cmd") }
-                    GhostPillButton(title: copied == "token" ? "Copied" : "Copy token", height: 32,
-                                    icon: copied == "token" ? "checkmark" : "key") { copy(token, id: "token") }
-                    Spacer()
-                    Button {
-                        withAnimation(MagpieTheme.uiMotion) { showAdvanced.toggle() }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("Port & permissions")
-                            Image(systemName: "chevron.down").rotationEffect(.degrees(showAdvanced ? 180 : 0))
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(SP.muted)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if showAdvanced {
-                    VStack(spacing: 0) {
-                        SettingsRow(icon: "number", title: "Port", subtitle: "Restarts the server when changed") {
-                            TextField("4319", value: $port, format: .number.grouping(.never))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 12.5, design: .monospaced))
-                                .foregroundStyle(MagpieTheme.gray(0.87))
-                                .multilineTextAlignment(.center)
-                                .frame(width: 64, height: 26)
-                                .aquaField()
-                                .onChange(of: port) { _, _ in manager.restart() }
-                        }
-                        permission(.browse, $capBrowse)
-                        permission(.create, $capCreate)
-                        permission(.add, $capAdd)
-                        permission(.edit, $capEdit)
-                        permission(.export, $capExport)
-                    }
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(MagpieTheme.adaptive(light: Color.black.opacity(0.035), dark: Color.black.opacity(0.18))))
-                    .transition(.opacity)
-                }
+                SettingsDivider()
+                connection
+                SettingsDivider()
+                advancedToggle
+                if showAdvanced { advanced }
             }
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
         .animation(MagpieTheme.uiMotion, value: enabled)
         .onChange(of: enabled) { _, newValue in manager.apply(enabled: newValue) }
+    }
+
+    /// Ready-to-paste config and the copy actions.
+    private var connection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let err = manager.lastError {
+                Text(err)
+                    .font(.system(size: 12))
+                    .foregroundStyle(MagpieTheme.adaptive(light: Color(red: 0.80, green: 0.18, blue: 0.16), dark: Color(red: 1, green: 0.45, blue: 0.42)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text(highlighted(jsonConfig))
+                .font(.system(size: 12, design: .monospaced))
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(MagpieTheme.adaptive(light: Color.black.opacity(0.04), dark: Color.black.opacity(0.28))))
+
+            FlowLayout(spacing: 8) {
+                copyButton("Copy Claude Code command", icon: "terminal", text: claudeCommand, id: "cmd")
+                copyButton("Copy JSON", icon: "doc.on.doc", text: jsonConfig, id: "json")
+                copyButton("Copy token", icon: "key", text: token, id: "token")
+            }
+        }
+        .padding(SettingsMetrics.rowInset)
+    }
+
+    private func copyButton(_ title: String, icon: String, text: String, id: String) -> some View {
+        GhostPillButton(title: copied == id ? "Copied" : title,
+                        icon: copied == id ? "checkmark" : icon) { copy(text, id: id) }
+    }
+
+    /// The whole row opens the port and permission rows below it.
+    private var advancedToggle: some View {
+        Button {
+            withAnimation(MagpieTheme.uiMotion) { showAdvanced.toggle() }
+        } label: {
+            HStack {
+                Text("Port and permissions")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(SP.ink)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(SP.muted)
+                    .rotationEffect(.degrees(showAdvanced ? 90 : 0))
+            }
+            .padding(.horizontal, SettingsMetrics.rowInset)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showAdvanced ? "Expanded" : "Collapsed")
+    }
+
+    private var advanced: some View {
+        VStack(spacing: 0) {
+            SettingsDivider()
+            SettingsRow(title: "Port", subtitle: "Restarts the server when changed") {
+                TextField("4319", value: $port, format: .number.grouping(.never))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundStyle(MagpieTheme.gray(0.87))
+                    .multilineTextAlignment(.center)
+                    .frame(width: 64, height: SettingsMetrics.control)
+                    .aquaField()
+                    .onChange(of: port) { _, _ in manager.restart() }
+            }
+            permission(.browse, $capBrowse)
+            permission(.create, $capCreate)
+            permission(.add, $capAdd)
+            permission(.edit, $capEdit)
+            permission(.export, $capExport)
+        }
+        .transition(.opacity)
     }
 
     private func permission(_ capability: MCPCapability, _ isOn: Binding<Bool>) -> some View {
         VStack(spacing: 0) {
             SettingsDivider()
-            SettingsRow(icon: "checkmark.shield", title: capability.title, subtitle: capability.subtitle) {
-                GlassToggle(isOn: isOn)
+            SettingsRow(title: capability.title, subtitle: capability.subtitle) {
+                GlassToggle(isOn: isOn).accessibilityLabel(capability.title)
             }
         }
     }
@@ -1761,39 +1934,152 @@ private struct MCPServerCard: View {
 // MARK: - About
 
 struct AboutSettingsView: View {
-    private var version: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
-        return "Version \(v) (\(b))"
-    }
+    @AppStorage(UpdateChecker.autoKey) private var autoCheck = true
+    @State private var notes = ReleaseNotes.load(version: UpdateChecker.currentVersion)
+    private var updates: UpdateChecker { .shared }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                header
+
+                if let notes {
+                    SettingsSection("What's new in \(notes.version)") {
+                        AboutLink(title: "All release notes", url: UpdateChecker.releasesPage)
+                    } content: {
+                        ForEach(notes.highlights) { item in
+                            if item.id > 0 { SettingsDivider() }
+                            highlight(item)
+                        }
+                    }
+                }
+
+                SettingsSection("Updates") {
+                    SettingsRow(title: "Check automatically", subtitle: "Once a day, when Magpie opens") {
+                        GlassToggle(isOn: $autoCheck)
+                            .accessibilityLabel("Check for updates automatically")
+                    }
+                }
+
+                HStack(spacing: 22) {
+                    AboutLink(title: "GitHub", url: UpdateChecker.repository)
+                    AboutLink(title: "Report a problem", url: reportURL)
+                    AboutLink(title: "Acknowledgements", url: UpdateChecker.acknowledgements)
+                    Spacer(minLength: 0)
+                    Text("© 2026 Magpie").font(.system(size: 12)).foregroundStyle(SP.muted)
+                }
+                .padding(.horizontal, 2)
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 26)
+            .padding(.bottom, 26)
+        }
+        .scrollIndicators(.never)
+    }
+
+    private var header: some View {
+        HStack(spacing: 18) {
             Image("BrandIcon")
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 96, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
                 .elevation(.mid)
-                .padding(.top, 18)
-            Text("Magpie")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(SP.ink)
-                .padding(.top, 18)
-            Text(version)
-                .font(.system(size: 13))
-                .foregroundStyle(SP.muted)
-                .padding(.top, 4)
-            Text("Collect references. Hand them to your agents.")
-                .font(.system(size: 14))
-                .foregroundStyle(MagpieTheme.gray(0.85))
-                .padding(.top, 18)
-            Spacer(minLength: 150)
-            Text("© 2026 Magpie")
-                .font(.system(size: 11.5))
-                .foregroundStyle(SP.faint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Magpie")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(SP.ink)
+                    Text(UpdateChecker.currentVersion)
+                        .font(.system(size: 13))
+                        .foregroundStyle(SP.muted)
+                        .textSelection(.enabled)
+                }
+                Text("Collect references. Hand them to your agents.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(SP.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                updateStatus
+                    .frame(minHeight: 16)
+                    .padding(.top, 3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            updateButton
         }
-        .frame(maxWidth: .infinity, minHeight: 548)
+    }
+
+    private func highlight(_ item: ReleaseNotes.Highlight) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(SP.ink)
+            if !item.detail.isEmpty {
+                Text(item.detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(SP.muted)
+                    .lineLimit(2)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, SettingsMetrics.rowInset)
+        .padding(.vertical, 9)
+    }
+
+    /// A new GitHub issue with the versions filled in; the user sees and edits it
+    /// in the browser before anything is sent.
+    private var reportURL: URL {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let body = "**What happened?**\n\n\n**Steps to see it**\n\n\n---\nMagpie \(UpdateChecker.currentVersion) · macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+        return UpdateChecker.repository.appending(path: "issues/new").appending(queryItems: [URLQueryItem(name: "body", value: body)])
+    }
+
+    @ViewBuilder private var updateButton: some View {
+        if case .available(let version, let page) = updates.state {
+            GelPillButton(title: "Download \(version)", icon: "arrow.down") { NSWorkspace.shared.open(page) }
+        } else {
+            GelPillButton(title: "Check for updates") { Task { await updates.check() } }
+                .disabled(updates.state == .checking)
+        }
+    }
+
+    @ViewBuilder private var updateStatus: some View {
+        switch updates.state {
+        case .checking:
+            StatusLine(text: "Checking…", tint: SP.muted, dot: Color(red: 0.95, green: 0.6, blue: 0.05))
+        case .upToDate:
+            StatusLine(text: "You're up to date", tint: SP.muted)
+        case .available:
+            StatusLine(text: "A new version is ready to download", tint: SP.muted, dot: SP.storageImages)
+        case .failed:
+            StatusLine(text: "Couldn't reach GitHub. Try again in a moment.", tint: SP.muted, dot: .orange)
+        case .idle:
+            if let date = updates.lastCheck {
+                Text("Last checked \(date.formatted(.relative(presentation: .named)))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SP.muted)
+            }
+        }
+    }
+}
+
+/// Quiet footer link that brightens and underlines under the pointer.
+private struct AboutLink: View {
+    let title: String
+    let url: URL
+    @State private var hovering = false
+
+    var body: some View {
+        Link(destination: url) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(hovering ? SP.ink : SP.text2)
+                .underline(hovering)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

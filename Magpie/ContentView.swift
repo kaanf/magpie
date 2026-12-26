@@ -79,11 +79,18 @@ enum MagpieTheme {
     //   • menuMotion    — floating menus & popovers (open + close)
     //   • pulse         — gentle continuous loop (drag-drop target ring)
     //   • fade          — image / screenshot crossfades
-    static let microMotion = Animation.spring(response: 0.30, dampingFraction: 0.86)
-    static let uiMotion = Animation.spring(response: 0.34, dampingFraction: 0.90)
-    static let overlayMotion = Animation.spring(response: 0.42, dampingFraction: 0.90)
-    static let menuMotion = Animation.spring(response: 0.26, dampingFraction: 0.92)
-    static let pulse = Animation.easeInOut(duration: 0.95).repeatForever(autoreverses: true)
+    // With Reduce Motion (Settings → Appearance, or macOS) they all snap.
+    static var microMotion: Animation { motion(response: 0.30, damping: 0.86) }
+    static var uiMotion: Animation { motion(response: 0.34, damping: 0.90) }
+    static var overlayMotion: Animation { motion(response: 0.42, damping: 0.90) }
+    static var menuMotion: Animation { motion(response: 0.26, damping: 0.92) }
+    static var pulse: Animation {
+        // Never repeat a snapped animation: it would strobe.
+        MotionPreference.isReduced ? fade : .easeInOut(duration: 0.95).repeatForever(autoreverses: true)
+    }
+    private static func motion(response: Double, damping: Double) -> Animation {
+        MotionPreference.isReduced ? .linear(duration: 0.01) : .spring(response: response, dampingFraction: damping)
+    }
     static let fade = Animation.easeOut(duration: 0.18)
 
     // Viewer / inspector surfaces. Dark: neutral charcoal (no teal/blue tint);
@@ -704,12 +711,14 @@ struct ContentView: View {
             if !UserDefaults.standard.bool(forKey: "debugPinch") { ScrollBench.start() }
             #endif
             LibraryManager.ensureActive(context: modelContext)
+            DispatchQueue.main.async { MagpieApp.presentStoreIssue() }
             #if DEBUG || SCROLLBENCH
             DebugSeed.seedIfRequested(context: modelContext)
             // A test store must never receive Safari saves or MCP writes meant
             // for the real library: don't open the local ports at all.
             if DebugSeed.storeDirectory != nil { return }
             #endif
+            TrashCleaner.runAtLaunch(context: modelContext)
             HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()
             // Bring up the local MCP server if the user has enabled it (Settings → MCP Server).
@@ -718,6 +727,7 @@ struct ContentView: View {
             // Local bridge for the Safari extension (right-click → Save to Magpie).
             BrowserExtensionBridge.shared.configure(container: modelContext.container)
             BrowserExtensionBridge.shared.startIfEnabled()
+            Task { await UpdateChecker.shared.checkAtLaunch() }
         }
         .onChange(of: screenshotHotKeyEnabled) { _, _ in configureScreenshotHotKey() }
         .onChange(of: screenshotHotKeyCode) { _, _ in configureScreenshotHotKey() }

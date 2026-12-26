@@ -99,7 +99,7 @@ your library stays on your mac, in `~/Library/Application Support/MagpieAssets/`
 
 ## license
 
-mit, see [LICENSE](LICENSE). magpie started from the [manather](https://github.com/Manath-iq/Manather) codebase and includes its code, © 2026 Manath-iq.
+mit, see [LICENSE](LICENSE). magpie started from the [manather](https://github.com/Manath-iq/Manather) codebase and includes its code, © 2026 Manath-iq. ai provider logos come from [lobe icons](https://github.com/lobehub/lobe-icons) (mit); the logos themselves belong to their owners.
 
 ---
 

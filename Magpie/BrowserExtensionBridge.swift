@@ -216,7 +216,7 @@ final class BrowserExtensionBridge {
         case "undo":
             let ids = Set((r.ids ?? [r.id].compactMap { $0 }).compactMap(UUID.init(uuidString:)))
             let assets = ((try? ctx.fetch(FetchDescriptor<AssetItem>())) ?? []).filter { ids.contains($0.id) }
-            for asset in assets { asset.isTrash = true }
+            for asset in assets { asset.isTrash = true; TrashCleaner.noteTrashed(asset.id) }
             try? ctx.save()
             return ["ok": true, "removed": assets.count]
 

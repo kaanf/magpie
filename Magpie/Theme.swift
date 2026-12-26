@@ -91,7 +91,7 @@ enum ThemeTransition {
     static let duration: TimeInterval = 0.18
 
     static func run(_ change: () -> Void) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+        guard !MotionPreference.isReduced,
               let window = NSApp.keyWindow ?? NSApp.mainWindow,
               let content = window.contentView,
               let container = content.superview,

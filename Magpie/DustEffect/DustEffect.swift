@@ -73,7 +73,7 @@ final class DustEffect {
     private var overlay: DustOverlayView?
 
     private var isEnabled: Bool {
-        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && DustRenderer.shared != nil
+        MotionPreference.dustEnabled && DustRenderer.shared != nil
     }
 
     /// Snapshot the hovered card `id` as it is on screen now. Call right

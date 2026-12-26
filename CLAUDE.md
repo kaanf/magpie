@@ -230,6 +230,9 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   макета пока не сделаны (нет данных для Activity).
 
 ### Данные
+- База не открылась → файлы НЕ удаляются, а переносятся в `Application Support/Magpie/Backups/<дата>/`
+  (`MagpieApp.backUpStore`), приложение стартует с пустой библиотекой и показывает предупреждение
+  (`presentStoreIssue`). Не удалось перенести → работа в памяти, файлы не трогаем.
 - SwiftData, модель `AssetItem` (один файл = один ассет, плоская модель)
 - Группировка: `collectionName: String?` (одно значение на ассет, НЕ many-to-many).
   Поле `spaceName` (бывшие «Проекты») оставлено в модели, но в UI не используется:
@@ -306,11 +309,22 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   (`showSettings` + `settingsOverlay` в `GalleryGridView.swift`; контент —
   `SettingsView.swift`). Затемнённый фон, закрытие по клику вне / ✕ / Esc
   (Esc — локальный `NSEvent`-монитор на keyCode 53, как в `BoardView`).
-- Вкладки (левый сайдбар): **General**, **Libraries**, **AI Providers**,
+- **Вёрстка** (единая для всех вкладок): сайдбар 200 pt во всю высоту со светофором сверху,
+  отдельной полосы заголовка нет; заголовок страницы закреплён, контент скроллится под ним.
+  Карточка до 860×640 и сжимается вместе с окном. Каждый блок — `SettingsSection` (подпись +
+  действия справа + группа + сноска), строка — `SettingsRow` БЕЗ иконок. Все контролы высотой
+  `SettingsMetrics.control` (28). Статус — `StatusLine` (LED + текст), не капсула.
+- Вкладки (левый сайдбар): **General**, **Appearance**, **Libraries**, **AI Providers**,
   **CLI Agents**, **About**.
   - **General** — разделы Content (Import from ~/.claude, Load Demo), Storage
     (очистка кеша — НЕ здесь, а в Libraries → карточка хранилища: «Clear cache», `AppCache.clear()` = тамбнейлы + WebKit-кеш, куки/логины остаются; после очистки размер пересчитывается), Global Screenshot Hotkey. Тумблера темы здесь НЕТ — он
     живёт кнопкой sun/moon рядом с шестерёнкой в тулбаре (не дублировать).
+  - **Appearance** (`AppearanceSettingsView`) — тема, плотность сетки, размер интерфейса (`uiZoom`),
+    Reduce motion (System/On/Off) и пыль. Проверять движение ТОЛЬКО через `MotionPreference.isReduced`,
+    не через `NSWorkspace`; кривые `MagpieTheme.*Motion` сами становятся мгновенными.
+  - В **Libraries** также: «New saves» (`NewSaves`: коллекция по умолчанию на библиотеку, авто-теги
+    по одному; только сохранения внутри приложения) и «Trash» (`TrashCleaner`: автоочистка при запуске,
+    по умолчанию Never; даты — в UserDefaults, НЕ в модели, чтобы не менять схему БД).
   - **Libraries** (`LibrariesSettingsView`, самодостаточна: свой `@Query<Library>`
     + `modelContext`) — список всех библиотек (активная помечена «ACTIVE» +
     счётчик), на каждой: Switch / Export (.zip) / Rename (инлайн) / Delete (с
@@ -544,7 +558,8 @@ API умеет лишь операции с библиотекой (не про�
   `.adaptive(light:dark:)`, `.panel`, `viewer*`. Белый оставляем только поверх
   картинок/акцента; скримы и тени — чёрные в обеих темах.
 - **Переключатели — только Aqua** (`GlassToggle` в `SettingsView.swift`): вкл. —
-  синий гель `AquaGel`, выкл. — вдавленный серый жёлоб, ручка — белая «жемчужина».
+  синий гель от края до края (`onTrack`, НЕ `AquaGel`: его белый блик с отступом выглядел
+  как незаполненный переключатель), выкл. — вдавленный серый жёлоб, ручка — белая «жемчужина».
   Для `Toggle` с подписью — `.toggleStyle(.aqua)` / `.aquaCompact`. Никаких `.switch`.
 - **Дизайн-система «Golden Gate × Aqua»** (макет — Cape → Magpie → страница «Golden Gate × Aqua»;
   код — `AquaKit.swift` + `AquaGel`/`AquaSecondary` в `ContentView.swift`). Скелет Golden Gate
@@ -552,10 +567,12 @@ API умеет лишь операции с библиотекой (не про�
   6 поля · 9 меню · 10 группы · 12 карточки · 16 окна), материалы Aqua — ТОЛЬКО на контролах:
   - главное действие — синий гель `AquaGel` (`GelPillButton`, `.sheetPrimaryFace`, 1–2 на экран);
   - второстепенное — линза `AquaSecondary` + `.aquaSecondaryInk()` (`GhostPillButton`, Cancel, «+ New …»);
-  - выбранное — вдавленный серый `AquaPressed`, НЕ синий (сегменты, провайдер, открытая кнопка View);
+  - выбранное — НЕ синее: сегменты — тёмный графит `AquaPressedSegment` (как в доке), кнопка View —
+    вдавленный серый `AquaPressed`, провайдер — графитовая обводка;
+  - логотипы AI — `Assets.xcassets/Logos` (PNG из `@lobehub/icons-static-png`, MIT; не SVG — CoreSVG рисует часть из них неправильно), вью `BrandLogo`;
   - поля ввода — `AquaFieldBezel` / `.aquaField(focused:)` / `.aquaSearchField`, `SheetFieldBackground`;
   - `AquaSegmented` (за ним `GlassSegmented`, `ViewPanelSegments`), `AquaPopUpLabel` (серый торец,
-    не синий — решение владельца), `AquaStepper`, `AquaBead` (цвета), `AquaLED` (`StatusPill`),
+    не синий — решение владельца), `AquaStepper`, `AquaBead` (цвета), `AquaLED` (`StatusLine`),
     `EtchedDivider`, `AquaGroupBox` (`SettingsGroup`), `AquaTrafficLights` (окно настроек);
   - синяя полоса `AquaHighlightBar` — только строки меню и сайдбар настроек (одобренное исключение).
   - диалоги — `.aquaSheet` (`AquaSheet.swift`), НЕ системный `.sheet`: лист выезжает из-под тулбара
@@ -596,6 +613,9 @@ Magpie/
 ├── ContentView.swift            — корневой вью, тема (MagpieTheme), кривые анимации, UI-зум, AquaGel/AquaSecondary
 ├── AquaKit.swift                — контролы «Golden Gate × Aqua» (поля, сегменты, pop-up, степпер, LED, меню-подсветка)
 ├── AquaSheet.swift              — Aqua-диалоги (`.aquaSheet`): выезжают из-под нижнего края тулбара, затемнение, Esc; закрытие — `@Environment(\.sheetDismiss)`
+├── ReleaseNotes.swift           — «What's new» на экране About: берёт пункты версии из CHANGELOG.md (он лежит в бандле); жирное начало пункта = заголовок
+├── UpdateChecker.swift          — проверка новой версии по GitHub Releases (только сообщает и открывает страницу, сам не ставит)
+├── Preferences.swift            — настройки вне окна: движение, куда падают новые сохранения, автоочистка корзины
 ├── AssetItem.swift              — SwiftData-модель ассета + AssetType
 ├── AssetCollection.swift        — SwiftData-модель коллекции (реальный объект)
 ├── NewCollectionSheet.swift     — диалог создания коллекции (название)

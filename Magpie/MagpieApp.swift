@@ -39,21 +39,20 @@ struct MagpieApp: App {
         do {
             return try makeContainer()
         } catch {
-            // The on-disk database couldn't be opened — usually because the data
-            // model changed since it was last written, or the store got corrupted.
-            // Instead of crashing on every launch (which would lock the user out
-            // of the app entirely), move the old store aside and start fresh.
-            print("ModelContainer failed to open (\(error)). Resetting local store.")
-            MagpieApp.resetStore(for: modelConfiguration)
-
-            do {
-                return try makeContainer()
-            } catch {
-                // Last resort: keep the app usable this session with an in-memory store.
-                print("Reset did not help (\(error)). Falling back to in-memory store.")
-                let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-                return try! ModelContainer(for: schema, configurations: [memoryConfig])
+            // The on-disk database couldn't be opened: an older app version, a
+            // failed migration, a full disk, a damaged file. Never delete it.
+            // Move it to a dated backup, start fresh so the app still opens, and
+            // tell the user where the backup is (`presentStoreIssue`).
+            print("ModelContainer failed to open (\(error)).")
+            if let backup = MagpieApp.backUpStore(at: modelConfiguration.url) {
+                MagpieApp.storeIssue = .movedToBackup(backup)
+                if let container = try? makeContainer() { return container }
             }
+            // The store couldn't be moved, or a new one can't be written either:
+            // leave the files alone and run from memory for this session.
+            MagpieApp.storeIssue = .inMemory(backup: MagpieApp.storeIssue?.backup)
+            let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            return try! ModelContainer(for: schema, configurations: [memoryConfig])
         }
     }()
 
@@ -68,14 +67,70 @@ struct MagpieApp: App {
         return dir.appendingPathComponent("Magpie.store")
     }()
 
-    /// Deletes the SwiftData store files so a fresh, compatible store can be created.
-    private static func resetStore(for configuration: ModelConfiguration) {
-        let storeURL = configuration.url
+    // MARK: Database that won't open
+
+    private enum StoreIssue {
+        case movedToBackup(URL)
+        /// Nothing is saved this session. `backup` is set if the old store was moved.
+        case inMemory(backup: URL?)
+
+        var backup: URL? {
+            switch self {
+            case .movedToBackup(let url): return url
+            case .inMemory(let url): return url
+            }
+        }
+    }
+
+    private static var storeIssue: StoreIssue?
+
+    /// Moves the store and its SQLite companions (recent changes can live only in
+    /// `-wal`) to `Backups/<date>/` beside it. All or nothing: on any failure the
+    /// files go back where they were. Returns the backup folder.
+    private static func backUpStore(at storeURL: URL) -> URL? {
         let fileManager = FileManager.default
-        // SwiftData/SQLite keeps companion files alongside the main store.
-        for suffix in ["", "-shm", "-wal"] {
-            let url = URL(fileURLWithPath: storeURL.path + suffix)
-            try? fileManager.removeItem(at: url)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let folder = storeURL.deletingLastPathComponent()
+            .appendingPathComponent("Backups", isDirectory: true)
+            .appendingPathComponent(formatter.string(from: Date()), isDirectory: true)
+
+        var moved: [(from: URL, to: URL)] = []
+        do {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            for suffix in ["", "-wal", "-shm"] {
+                let source = URL(fileURLWithPath: storeURL.path + suffix)
+                guard fileManager.fileExists(atPath: source.path) else { continue }
+                let target = folder.appendingPathComponent(source.lastPathComponent)
+                try fileManager.moveItem(at: source, to: target)
+                moved.append((source, target))
+            }
+            return moved.isEmpty ? nil : folder
+        } catch {
+            print("Couldn't back up the store (\(error)).")
+            for (source, target) in moved.reversed() { try? fileManager.moveItem(at: target, to: source) }
+            return nil
+        }
+    }
+
+    /// Tells the user, once, that their library didn't open and where it is.
+    static func presentStoreIssue() {
+        guard let issue = storeIssue else { return }
+        storeIssue = nil
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Magpie couldn't open your library"
+        switch issue {
+        case .movedToBackup:
+            alert.informativeText = "Nothing was deleted. Your library's database was moved to a backup folder, and Magpie started with an empty library. Your images and videos are still on this Mac."
+        case .inMemory:
+            alert.informativeText = "Nothing was deleted, but Magpie can't write its database right now. Anything you add will be lost when you quit. Check that your disk has free space, then reopen Magpie."
+        }
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: issue.backup == nil ? "Show Database" : "Show Backup")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([issue.backup ?? storeURL])
         }
     }
 

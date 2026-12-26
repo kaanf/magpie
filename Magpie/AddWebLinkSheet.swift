@@ -101,6 +101,7 @@ struct AddWebLinkSheet: View {
                     sourceURL: url.absoluteString,
                     typeRaw: "webLink"
                 )
+                NewSaves.prepare(asset, in: modelContext)
                 modelContext.insert(asset)
                 isFetching = false
                 dismiss()

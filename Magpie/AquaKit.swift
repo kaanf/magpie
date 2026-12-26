@@ -132,8 +132,24 @@ struct EtchedDivider: View {
 
 // MARK: - Segmented control
 
+/// The selected segment's face: dark graphite pushed into the control, the same
+/// look as the Library/Collections/Boards dock. White text goes on it.
+struct AquaPressedSegment: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        Rectangle().fill(
+            LinearGradient(
+                colors: [Color(white: dark ? 0.06 : 0.34), Color(white: dark ? 0.13 : 0.50)],
+                startPoint: .top, endPoint: .bottom)
+            .shadow(.inner(color: .black.opacity(dark ? 0.6 : 0.4), radius: 2, y: 1.5))
+        )
+    }
+}
+
 /// Aqua segmented control: one lens capsule split by etched dividers; the
-/// selected segment is pressed in (grey, never blue).
+/// selected segment is pressed in (graphite, never blue).
 struct AquaSegmented: View {
     let labels: [String]
     let selectedIndex: Int?
@@ -153,16 +169,13 @@ struct AquaSegmented: View {
                         .opacity(i == selectedIndex || i - 1 == selectedIndex ? 0 : 1)
                 }
                 Button { onSelect(i) } label: {
-                    Text(labels[i])
-                        .font(.system(size: fontSize, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .aquaSecondaryInk()
+                    segmentLabel(i)
                         .padding(.horizontal, 13)
                         .frame(maxWidth: fill ? .infinity : nil)
                         .frame(height: height)
                         .background {
-                            if i == selectedIndex { AquaPressed(shape: Rectangle()) }
+                            // Runs over the hidden dividers on both sides.
+                            if i == selectedIndex { AquaPressedSegment().padding(.horizontal, -2) }
                         }
                         .contentShape(Rectangle())
                 }
@@ -170,10 +183,25 @@ struct AquaSegmented: View {
                 .focusable(false)
             }
         }
+        // Pin the height: the dividers stretch to whatever is offered, which made
+        // the control taller than the selected segment's fill.
+        .frame(height: height)
         .clipShape(Capsule())
         .background(AquaSecondary(shape: Capsule()))
         .overlay(Capsule().strokeBorder(Color.black.opacity(colorScheme == .dark ? 0.55 : 0.28), lineWidth: 0.5))
         .animation(MagpieTheme.microMotion, value: selectedIndex)
+    }
+
+    @ViewBuilder private func segmentLabel(_ i: Int) -> some View {
+        let text = Text(labels[i])
+            .font(.system(size: fontSize, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+        if i == selectedIndex {
+            text.foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 0, y: -0.5)
+        } else {
+            text.aquaSecondaryInk()
+        }
     }
 }
 

@@ -79,7 +79,7 @@ enum HeroMotion {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "debugHeroOff") { return false }
         #endif
-        return !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return !MotionPreference.isReduced
     }
 
     /// The transition's spring for one property.

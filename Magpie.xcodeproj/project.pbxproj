@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0A5AFE082FD2212200408B48 /* MagpieSafariExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0A5AFE212FD2212200408B48 /* CHANGELOG.md in Resources */ = {isa = PBXBuildFile; fileRef = 0A5AFE202FD2212200408B48 /* CHANGELOG.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +38,7 @@
 /* Begin PBXFileReference section */
 		0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MagpieSafariExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		073754622FD2212200408B48 /* Magpie.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Magpie.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0A5AFE202FD2212200408B48 /* CHANGELOG.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CHANGELOG.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -87,6 +89,7 @@
 		073754592FD2212200408B48 = {
 			isa = PBXGroup;
 			children = (
+				0A5AFE202FD2212200408B48 /* CHANGELOG.md */,
 				073754642FD2212200408B48 /* Magpie */,
 				0A5AFE022FD2212200408B48 /* MagpieSafariExtension */,
 				073754632FD2212200408B48 /* Products */,
@@ -194,6 +197,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0A5AFE212FD2212200408B48 /* CHANGELOG.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

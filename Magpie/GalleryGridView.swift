@@ -1104,6 +1104,7 @@ struct GalleryGridView: View {
                 onImportClaude: { ClaudeImporter.importAll(into: modelContext).summary },
                 onDismiss: { closeSettings() }
             )
+            .padding(24)   // keeps the card inside small windows
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
     }
@@ -2082,6 +2083,7 @@ struct GalleryGridView: View {
         }
         Task { @MainActor in
             asset.isTrash = true
+            TrashCleaner.noteTrashed(asset.id)
         }
     }
 
@@ -2292,6 +2294,7 @@ struct GalleryGridView: View {
             selectedAsset = nil
         }
         asset.isTrash = false
+        TrashCleaner.noteRestored(asset.id)
     }
 
     private func copyPrompt(_ asset: AssetItem) {

@@ -699,7 +699,7 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     private func applyListChange(from old: VirtualMasonryLayout, to new: VirtualMasonryLayout) -> Bool {
         guard frozen == nil, pinch == nil, !pinchReleasing,
               old.columnCount == new.columnCount, abs(old.key.width - new.key.width) < 1,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+              !MotionPreference.isReduced else { return false }
         let oldIDs = Set(old.items.map(\.id))
         let newIDs = Set(new.items.map(\.id))
         let kept = oldIDs.intersection(newIDs)
