@@ -84,42 +84,7 @@ final class GalleryDerivedCache {
         return filtered
     }
 
-    // MARK: - Masonry columns
-
-    private struct MasonryKey: Equatable {
-        var items: Int       // fingerprint of ids + aspect ratios, in order
-        var columns: Int
-    }
-
-    private var masonryKey: MasonryKey?
-    private var masonry: [[AssetItem]] = []
-
-    /// Shortest-column-first split, memoized on (item order + aspect ratios,
-    /// column count). A window resize that keeps the column count is free.
-    func masonry(_ items: [AssetItem], columns count: Int) -> [[AssetItem]] {
-        var hasher = Hasher()
-        hasher.combine(items.count)
-        for item in items {
-            hasher.combine(item.id)
-            hasher.combine(item.layoutAspectRatio)
-        }
-        let key = MasonryKey(items: hasher.finalize(), columns: count)
-        if key == masonryKey { return masonry }
-
-        var columns = Array(repeating: [AssetItem](), count: count)
-        var heights = Array(repeating: CGFloat(0), count: count)
-        for item in items {
-            var minIndex = 0
-            for i in 1..<count where heights[i] < heights[minIndex] { minIndex = i }
-            columns[minIndex].append(item)
-            heights[minIndex] += 1.0 / item.layoutAspectRatio
-        }
-        masonry = columns
-        masonryKey = key
-        return columns
-    }
-
-    // MARK: - Virtual masonry layout (experimental, see VIRTUAL_MASONRY_SPEC.md)
+    // MARK: - Virtual masonry layout (see VIRTUAL_MASONRY_SPEC.md)
 
     private var virtualLayout: VirtualMasonryLayout?
 

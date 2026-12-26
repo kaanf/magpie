@@ -101,9 +101,6 @@ struct GalleryGridView: View {
     // re-filters every asset of every library).
     @State private var selectedCategory: SidebarCategory = .all
     @AppStorage(GridDensity.key) private var columnCount: Double = 4
-    /// Experimental virtual grid (VIRTUAL_MASONRY_SPEC.md). Hidden: set with
-    /// `defaults write` or `--args -virtualGrid YES`.
-    @AppStorage("virtualGrid") private var virtualGrid = false
     @State private var isImporting = false
 
     /// The rendered theme (source of truth: ThemeStore, applied at the root).
@@ -117,10 +114,6 @@ struct GalleryGridView: View {
     @State private var settingsTab: SettingsTab = .general
     /// Whether the toolbar "View" panel (category · color · columns · sort) is open.
     @State private var showViewPanel = false
-    /// Column count when the current trackpad pinch began.
-    @State private var pinchStartColumns: Double?
-    /// Lets a card glide between columns when the column count changes.
-    @Namespace private var gridNamespace
     @State private var sortOrder: SortOrder = .mostRecent
     @FocusState private var isSearchFocused: Bool
     @State private var assetToDelete: AssetItem? = nil
@@ -294,16 +287,6 @@ struct GalleryGridView: View {
         case .nameZA:
             return filtered.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedDescending }
         }
-    }
-
-    /// Distributes items across columns for masonry layout (shortest column first).
-    /// Memoized: only recomputed when the items or the column count change.
-    private func distributeToColumns(_ items: [AssetItem], availableWidth: CGFloat) -> [[AssetItem]] {
-        // The column grid stays at 2–6 (the virtual grid can go denser).
-        let baseCount = min(6, max(1, Int(columnCount)))
-        // Target about 160pt minimum width per column to prevent squishing
-        let maxColumnsForWidth = max(1, Int(availableWidth / 160))
-        return derived.masonry(items, columns: min(baseCount, maxColumnsForWidth))
     }
 
     var body: some View {
@@ -1589,13 +1572,12 @@ struct GalleryGridView: View {
         .foregroundStyle(ink)
     }
 
-    /// Column counts the user can pick. The virtual grid shrinks cards further
-    /// (its gaps tighten with density); the column grid stops at 6.
-    private var columnLimits: ClosedRange<Int> { virtualGrid ? 2...12 : 2...6 }
+    /// Column counts the user can pick (gaps tighten with density).
+    private var columnLimits: ClosedRange<Int> { 2...12 }
 
     private func setColumns(_ value: Int) {
         let limits = columnLimits
-        withAnimation(virtualGrid ? VirtualMasonryMotion.settle : MagpieTheme.uiMotion) {
+        withAnimation(VirtualMasonryMotion.settle) {
             columnCount = Double(min(limits.upperBound, max(limits.lowerBound, value)))
         }
     }
@@ -1611,23 +1593,6 @@ struct GalleryGridView: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .help(help)
-    }
-
-    /// Trackpad pinch on the grid changes the column count: spreading the
-    /// fingers makes cards bigger (fewer columns), pinching makes them smaller.
-    /// One column per ~30 % of pinch, with a light haptic tick on each step.
-    private var pinchToResize: some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                let start = pinchStartColumns ?? columnCount
-                if pinchStartColumns == nil { pinchStartColumns = start }
-                let steps = (log(max(value.magnification, 0.01)) / log(1.3)).rounded()
-                let target = min(6, max(2, start - steps))
-                guard target != columnCount else { return }
-                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                withAnimation(MagpieTheme.uiMotion) { columnCount = target }
-            }
-            .onEnded { _ in pinchStartColumns = nil }
     }
 
     // MARK: - Masonry Grid
@@ -1648,19 +1613,9 @@ struct GalleryGridView: View {
         return CGFloat(ImageCache.bucket(for: longestPx))
     }
 
-    /// Library / collection grid. The hidden `virtualGrid` default switches to
-    /// the experimental one-canvas grid (VIRTUAL_MASONRY_SPEC.md) while the two
-    /// are measured side by side.
-    @ViewBuilder
+    /// Library / collection grid: one virtualized canvas (VirtualMasonryGrid).
+    /// Pinch is handled inside the grid (live scale + anchored relayout).
     private func masonryGrid(_ items: [AssetItem], showsCollectionRow: Bool = true) -> some View {
-        if virtualGrid {
-            virtualMasonryGrid(items, showsCollectionRow: showsCollectionRow)
-        } else {
-            columnMasonryGrid(items, showsCollectionRow: showsCollectionRow)
-        }
-    }
-
-    private func virtualMasonryGrid(_ items: [AssetItem], showsCollectionRow: Bool) -> some View {
         // `width` is the measured content width (without the 28 pt margins).
         VirtualMasonryGrid(makeLayout: { width in
             let columns = min(max(1, Int(columnCount)), VirtualMasonryLayout.maxColumns(width: width))
@@ -1693,7 +1648,9 @@ struct GalleryGridView: View {
             )
             .equatable()
         }
-        // Same single right-click catcher as the column grid (see there).
+        // One right-click catcher for the whole grid instead of one per card:
+        // each per-card catcher was an embedded AppKit view the window
+        // re-measured on every scroll frame. The hovered card is the target.
         .onRightClick(in: .named("gallerySpace")) { point in
             guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
             // Snapshot the card before the menu covers it (dust on delete).
@@ -1703,87 +1660,6 @@ struct GalleryGridView: View {
             }
         }
         .scrollTopFade()
-        // Pinch is handled inside the grid (live scale + anchored relayout).
-    }
-
-    private func columnMasonryGrid(_ items: [AssetItem], showsCollectionRow: Bool) -> some View {
-        GeometryReader { geometry in
-            let spacing: CGFloat = 16
-            let columns = distributeToColumns(items, availableWidth: geometry.size.width)
-
-            // Calculate column width in points (28 pt side margins)
-            let colWidth = max(100, (geometry.size.width - CGFloat(columns.count - 1) * spacing - 56) / CGFloat(columns.count))
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                // Collection stack cards (only on "All", no filters/search)
-                if AppFeatures.libraryCollectionRow && showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
-                    && debouncedSearch.isEmpty {
-                    collectionStackRow
-                }
-
-                HStack(alignment: .top, spacing: spacing) {
-                    ForEach(0..<columns.count, id: \.self) { colIndex in
-                        LazyVStack(spacing: spacing) {
-                            ForEach(columns[colIndex]) { asset in
-                                AssetCardView(
-                                    asset: asset,
-                                    isSelected: selectedAsset?.id == asset.id,
-                                    isTrashView: isTrashView,
-                                    maxImageSize: thumbnailMaxSize(colWidth: colWidth, aspectRatio: asset.aspectRatio),
-                                    onSelect: {
-                                        // Animation is driven once by ContentView's
-                                        // .animation(value: selectedAsset != nil).
-                                        selectedAsset = asset
-                                    },
-                                    onHoverChange: { hovering in
-                                        if hovering {
-                                            hoveredCard.asset = asset
-                                        } else if hoveredCard.asset === asset {
-                                            hoveredCard.asset = nil
-                                        }
-                                    }
-                                )
-                                .equatable() // skip cards whose inputs didn't change
-                                // When the column count changes, a card that lands
-                                // in another column is a new view there. Matching
-                                // it by id makes it glide from its old spot to the
-                                // new one instead of fading out and in (the blink).
-                                .matchedGeometryEffect(id: asset.id, in: gridNamespace)
-                                .transition(.asymmetric(
-                                    insertion: .opacity.combined(with: .scale(scale: 0.94)),
-                                    removal: .opacity.combined(with: .scale(scale: 0.96))
-                                ))
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                }
-                .padding(.horizontal, 28)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
-            }
-            // One right-click catcher for the whole grid instead of one per
-            // card. Each per-card catcher was an embedded AppKit view, and the
-            // window re-measured all of them (with their rounded shapes) on
-            // every scroll event and frame — measured at ~30% of main-thread
-            // time while scrolling. The hovered card tells us the target.
-            .onRightClick(in: .named("gallerySpace")) { point in
-                // Skip a stale hover (the card was removed while under the pointer).
-                guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
-                // Snapshot the card before the menu covers it (dust on delete).
-                DustEffect.shared.capture(assetID: asset.id)
-                withAnimation(MagpieTheme.menuMotion) {
-                    contextTarget = ContextTarget(asset: asset, point: point)
-                }
-            }
-            .scrollTopFade()
-            #if DEBUG
-            .debugInitialScroll()
-            #endif
-        }
-        .simultaneousGesture(pinchToResize)
     }
 
     // MARK: - Collection Stack Cards (library header row)
@@ -2634,24 +2510,3 @@ extension View {
     }
 }
 
-#if DEBUG
-/// Screenshot hook: `--args -debugScrollY 300` starts the library scrolled.
-private struct DebugInitialScroll: ViewModifier {
-    @State private var position = ScrollPosition(edge: .top)
-
-    func body(content: Content) -> some View {
-        content
-            .scrollPosition($position)
-            .task {
-                let y = UserDefaults.standard.double(forKey: "debugScrollY")
-                guard y > 0 else { return }
-                try? await Task.sleep(for: .milliseconds(600))
-                position.scrollTo(y: y)
-            }
-    }
-}
-
-extension View {
-    func debugInitialScroll() -> some View { modifier(DebugInitialScroll()) }
-}
-#endif

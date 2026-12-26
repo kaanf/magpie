@@ -195,7 +195,7 @@ final class DustEffect {
 /// dust of one or more cards. A macOS host for the original dust pipeline:
 /// it drives DustEffectShaders.metal (grains), DustFluidSimulation (the air
 /// that carries them) and loki.metal (random numbers) unchanged, the way
-/// DustEffectLayer.swift (iOS reference, not compiled) does.
+/// the iOS reference DustEffectLayer did.
 final class DustOverlayView: NSView {
     private final class Item {
         /// Card rect in overlay points, top-left origin.

@@ -2,17 +2,13 @@
 //  VirtualMasonryGrid.swift
 //  Magpie
 //
-//  Experimental "one table" masonry grid (see VIRTUAL_MASONRY_SPEC.md).
+//  The library's "one table" masonry grid (see VIRTUAL_MASONRY_SPEC.md).
 //
 //  Instead of one LazyVStack per column, every card's frame is computed up
 //  front (`VirtualMasonryLayout`) and only the cards near the viewport are
 //  drawn, each placed by offset inside a single canvas. A card keeps the same
 //  identity whatever column it lands in, so a column-count change moves cards
 //  instead of recreating them.
-//
-//  Turned on with the hidden `virtualGrid` default
-//  (`defaults write <bundle id> virtualGrid -bool YES`, or launch with
-//  `--args -virtualGrid YES`). The old grid stays the default until measured.
 //
 
 import SwiftUI
@@ -839,7 +835,7 @@ struct VirtualMasonryGrid<Header: View, Card: View>: View {
 
     #if DEBUG || SCROLLBENCH
     /// Scripted pinch through the real handlers, for frame-by-frame checks:
-    /// `--args -virtualGrid YES -debugPinch YES`. Pinches out and releases,
+    /// `--args -debugPinch YES`. Pinches out and releases,
     /// then pinches in and releases — at the middle of the grid.
     private func runDebugPinch() async {
         guard UserDefaults.standard.bool(forKey: "debugPinch") else { return }

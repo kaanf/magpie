@@ -49,12 +49,12 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   Бейдж на кнопке = число настроек не по умолчанию. Не дробить обратно на
   отдельные иконки — владелец счёл это перегруженным.
 - Клик вне поля поиска снимает фокус (локальный `NSEvent`-монитор в `GallerySearchField`)
-- Смена числа колонок без «мигания»: карточки матчатся `matchedGeometryEffect(id: asset.id,
-  in: gridNamespace)` и переезжают между колонками; `CachedImageView` при пересоздании
-  сразу (без fade) показывает любой закешированный размер, даже меньший, и тихо
-  догружает чёткий (`loadUpgrade`). Проверка: `--args -debugOpenMenu columns`.
-- Пинч на трекпаде по сетке меняет число колонок (`pinchToResize`, шаг ≈30 %, хаптик)
-  В виртуальной сетке (`virtualGrid`) пинч свой, как в Atlas: пока пальцы двигаются —
+- Сетка библиотеки и коллекций — ОДНА: виртуальная masonry «единый стол»
+  (`VirtualMasonryGrid.swift`, `GalleryGridView.masonryGrid`). Старая колоночная сетка
+  (LazyVStack на колонку, `matchedGeometryEffect`, `pinchToResize`) и флаг `virtualGrid`
+  удалены. Карточка сохраняет идентичность в любой колонке; `CachedImageView` сразу
+  показывает любой закешированный размер и тихо догружает чёткий (`loadUpgrade`).
+- Пинч на трекпаде, как в Atlas: пока пальцы двигаются —
   раскладка НЕ меняется, только GPU-масштаб холста от точки пинча; когда пальцы
   отпущены — ближайшее число колонок (2–12), карточки переезжают одним движением,
   карточка под пальцами остаётся на той же высоте; пружина 0.32 с без отскока
@@ -91,10 +91,11 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 - **Удаление «в пыль»** (как щелчок Таноса): Move to Trash / Delete Permanently из
   правого клика — карточка рассыпается на песчинки (1 на point), их уносит
   симуляция воздуха (stable fluids). Шейдеры и симуляция взяты из референса
-  БЕЗ изменений (`DustEffectShaders.metal`, `DustFluidShaders.metal`,
-  `DustFluidSimulation.swift`, `loki*.metal`; лицензией занимается владелец);
-  macOS-хост — `DustEffect.swift` (`DustOverlayView` повторяет iOS-шный
-  `DustEffectLayer.swift` из корня, который не компилируется). Снимок карточки —
+  БЕЗ изменений (папка `Magpie/DustEffect/`: `DustFluidSimulation.swift`,
+  `Shaders/DustEffectShaders.metal`, `Shaders/DustFluidShaders.metal`,
+  `Shaders/loki*.metal`; лицензией занимается владелец); macOS-хост —
+  `DustEffect/DustEffect.swift` (`DustOverlayView` повторяет iOS-шный
+  `DustEffectLayer` из референса; сам файл удалён). Снимок карточки —
   в момент открытия меню (`DustEffect.capture`), кадр — только у карточки под
   курсором (`CardFrameProbe`, НЕ вешать ридеры геометрии на каждую карточку).
   Из открытого просмотра (⌘⌫) — без пыли. Reduce Motion → без эффекта. Проверка:
@@ -368,9 +369,8 @@ API умеет лишь операции с библиотекой (не про�
       (использует git-identity пользователя, иначе нейтральный фолбэк). На будущее: `gh repo create`.
 - [ ] Шаблоны проектов («лендинг», «телеграм-бот» — преднаполненные паки)
 - [ ] Quick Look (Space), Spotlight-индексация
-- [ ] Виртуализированная masonry-сетка «единый стол» (карточки не пересоздаются при смене
-      колонок) — **первая версия сделана за флагом `virtualGrid`** (по умолчанию старая сетка);
-      результаты замеров и оставшиеся проверки — в `VIRTUAL_MASONRY_SPEC.md`
+- [x] Виртуализированная masonry-сетка «единый стол» — **сетка по умолчанию для всех**,
+      старая удалена; замеры и оставшиеся идеи — в `VIRTUAL_MASONRY_SPEC.md`
 - [ ] Умные предложения коллекций (группировка Unsorted, «подходит к коллекции») —
       спецификация в `SMART_COLLECTIONS_SPEC.md`, дизайн — Cape, кадр 11
 
@@ -441,15 +441,17 @@ Magpie/
 ├── AssetDetailView.swift        — полноэкранный просмотр + навигация
 ├── InspectorView.swift          — правая панель метаданных (промпт, теги, chips)
 ├── CachedImageView.swift        — async-загрузка изображений с кешем
-├── VirtualMasonryGrid.swift     — экспериментальная виртуальная masonry-сетка («единый стол»),
-│                                   включается скрытым флагом `virtualGrid` (см. VIRTUAL_MASONRY_SPEC.md)
+├── VirtualMasonryGrid.swift     — masonry-сетка библиотеки («единый стол»): пинч, FLIP,
+│                                   анимация добавления/удаления (см. VIRTUAL_MASONRY_SPEC.md)
 ├── DebugSeed.swift              — только DEBUG/SCROLLBENCH: тестовая БД (`MAGPIE_STORE_DIR`) +
 │                                   наполнение (`MAGPIE_SEED_ASSETS`) для замеров на большой библиотеке
 ├── FileManagerHelper.swift      — файлы, ImageCache, DominantColorExtractor
 ├── ColorIndex.swift             — 7 цветовых корзин, классификация, последовательная индексация
 ├── CustomContextMenu.swift      — правый клик: ловец + тёмное меню (AssetContextMenuView)
-├── DustEffect.swift             — эффект «рассыпаться в пыль»: снимок карточки + Metal-оверлей
-├── DustEffectShaders.metal, DustFluid*.{swift,metal}, loki*.metal — шейдеры/симуляция пыли (из референса)
+├── DustEffect/                  — эффект «рассыпаться в пыль»
+│   ├── DustEffect.swift         — снимок карточки + Metal-оверлей (macOS-хост)
+│   ├── DustFluidSimulation.swift — симуляция воздуха (из референса)
+│   └── Shaders/                 — DustEffectShaders, DustFluidShaders, loki*.metal (из референса)
 ├── MicroAnimationButtonStyle.swift — стиль кнопок с микро-анимацией нажатия
 ├── ContextPackExporter.swift    — экспорт коллекции в build pack (двухуровневый бриф)
 ├── ExportGoalSheet.swift        — окно ввода цели проекта перед экспортом

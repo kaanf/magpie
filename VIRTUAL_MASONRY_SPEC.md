@@ -362,3 +362,10 @@ Kalan işler:
 - [ ] Gerçek trackpad ile elle deneme (senaryo testi jest tanıyıcıyı atlıyor)
 - [ ] Alt köşede zoom kapsülü (kaydırıcı + "×1.2" göstergesi)
 - [ ] Küçük kartlarda köşe yuvarlaklığı (12 pt yoğun grid'de ağır duruyor) — tasarım kararı
+
+## Durum (2026-12-26)
+
+Sanal ızgara herkes için varsayılan oldu; eski sütun ızgarası (LazyVStack,
+`pinchToResize`, `distributeToColumns`) ve `virtualGrid` bayrağı kaldırıldı.
+Test bayrakları artık `-virtualGrid` gerektirmez (`-debugPinch YES`,
+`-debugListChange YES`).
