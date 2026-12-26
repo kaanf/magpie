@@ -320,7 +320,7 @@ struct BoardItemView: View {
                             .multilineTextAlignment(swiftAlignment)
                             .frame(maxWidth: .infinity, alignment: frameAlignment)
                     }
-                    .scrollIndicators(.automatic)
+                    .scrollIndicators(.never)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Text(displayText)

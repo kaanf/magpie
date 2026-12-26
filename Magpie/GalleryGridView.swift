@@ -299,7 +299,8 @@ struct GalleryGridView: View {
     /// Distributes items across columns for masonry layout (shortest column first).
     /// Memoized: only recomputed when the items or the column count change.
     private func distributeToColumns(_ items: [AssetItem], availableWidth: CGFloat) -> [[AssetItem]] {
-        let baseCount = max(1, Int(columnCount))
+        // The column grid stays at 2–6 (the virtual grid can go denser).
+        let baseCount = min(6, max(1, Int(columnCount)))
         // Target about 160pt minimum width per column to prevent squishing
         let maxColumnsForWidth = max(1, Int(availableWidth / 160))
         return derived.masonry(items, columns: min(baseCount, maxColumnsForWidth))
@@ -472,7 +473,29 @@ struct GalleryGridView: View {
                 isSearchFocused = false
                 (NSApp.keyWindow ?? NSApp.mainWindow)?.makeFirstResponder(nil)
             }
+            #if DEBUG || SCROLLBENCH
+            // Scripted list changes for the grid's insert/delete motion:
+            // `--args -debugListChange YES` trashes a card, restores it, repeats.
+            if UserDefaults.standard.bool(forKey: "debugListChange") {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    for index in [1, 4] {
+                        guard visibleAssets.indices.contains(index) else { break }
+                        let asset = visibleAssets[index]
+                        asset.isTrash = true
+                        try? await Task.sleep(for: .seconds(1.5))
+                        asset.isTrash = false
+                        try? await Task.sleep(for: .seconds(1.5))
+                    }
+                }
+            }
+            #endif
             #if DEBUG
+            if UserDefaults.standard.bool(forKey: "debugDust") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    DustEffect.shared.debugDissolve(rect: CGRect(x: 28, y: 120, width: 320, height: 360))
+                }
+            }
             // Screenshot hook: `open Magpie.app --args -debugOpenMenu asset|collection|add|library|detail`
             switch UserDefaults.standard.string(forKey: "debugOpenMenu") {
             case "asset":
@@ -581,6 +604,8 @@ struct GalleryGridView: View {
                 
                 Button("") {
                     if let asset = selectedAsset {
+                        // Removed from the open viewer, not the grid: no dust.
+                        DustEffect.shared.discard()
                         if isTrashView {
                             assetToDelete = asset
                             showDeleteConfirmation = true
@@ -1549,7 +1574,7 @@ struct GalleryGridView: View {
         let ink = isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255)
         let columns = Int(columnCount)
         return HStack(spacing: 2) {
-            stepperButton("minus", enabled: columns > 2, help: "Fewer columns") { setColumns(columns - 1) }
+            stepperButton("minus", enabled: columns > columnLimits.lowerBound, help: "Fewer columns") { setColumns(columns - 1) }
             HStack(spacing: 5) {
                 Image(systemName: "square.grid.2x2")
                     .font(.system(size: 11, weight: .medium))
@@ -1559,14 +1584,19 @@ struct GalleryGridView: View {
             }
             .foregroundStyle(ink)
             .frame(minWidth: 40)
-            stepperButton("plus", enabled: columns < 6, help: "More columns") { setColumns(columns + 1) }
+            stepperButton("plus", enabled: columns < columnLimits.upperBound, help: "More columns") { setColumns(columns + 1) }
         }
         .foregroundStyle(ink)
     }
 
+    /// Column counts the user can pick. The virtual grid shrinks cards further
+    /// (its gaps tighten with density); the column grid stops at 6.
+    private var columnLimits: ClosedRange<Int> { virtualGrid ? 2...12 : 2...6 }
+
     private func setColumns(_ value: Int) {
-        withAnimation(MagpieTheme.uiMotion) {
-            columnCount = Double(min(6, max(2, value)))
+        let limits = columnLimits
+        withAnimation(virtualGrid ? VirtualMasonryMotion.settle : MagpieTheme.uiMotion) {
+            columnCount = Double(min(limits.upperBound, max(limits.lowerBound, value)))
         }
     }
 
@@ -1633,11 +1663,15 @@ struct GalleryGridView: View {
     private func virtualMasonryGrid(_ items: [AssetItem], showsCollectionRow: Bool) -> some View {
         // `width` is the measured content width (without the 28 pt margins).
         VirtualMasonryGrid(makeLayout: { width in
-            // Same column rule as distributeToColumns: about 160 pt minimum per column.
-            let columns = min(max(1, Int(columnCount)), max(1, Int((width + 56) / 160)))
-            return derived.virtualLayout(items, columns: columns, width: width, spacing: 16)
-        }) {
-            if showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
+            let columns = min(max(1, Int(columnCount)), VirtualMasonryLayout.maxColumns(width: width))
+            return derived.virtualLayout(
+                items, columns: columns, width: width,
+                spacing: VirtualMasonryLayout.spacing(forColumns: columns)
+            )
+        }, columnRange: columnLimits, onPinchColumns: { columnCount = Double($0) },
+           pinchEnabled: selectedAsset == nil && !showSettings && contextTarget == nil
+               && cardMenu == nil && !showViewPanel && !showAddMenu) {
+            if AppFeatures.libraryCollectionRow && showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
                 && debouncedSearch.isEmpty {
                 collectionStackRow
             }
@@ -1662,12 +1696,14 @@ struct GalleryGridView: View {
         // Same single right-click catcher as the column grid (see there).
         .onRightClick(in: .named("gallerySpace")) { point in
             guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
+            // Snapshot the card before the menu covers it (dust on delete).
+            DustEffect.shared.capture(assetID: asset.id)
             withAnimation(MagpieTheme.menuMotion) {
                 contextTarget = ContextTarget(asset: asset, point: point)
             }
         }
         .scrollTopFade()
-        .simultaneousGesture(pinchToResize)
+        // Pinch is handled inside the grid (live scale + anchored relayout).
     }
 
     private func columnMasonryGrid(_ items: [AssetItem], showsCollectionRow: Bool) -> some View {
@@ -1681,7 +1717,7 @@ struct GalleryGridView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                 // Collection stack cards (only on "All", no filters/search)
-                if showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
+                if AppFeatures.libraryCollectionRow && showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
                     && debouncedSearch.isEmpty {
                     collectionStackRow
                 }
@@ -1736,6 +1772,8 @@ struct GalleryGridView: View {
             .onRightClick(in: .named("gallerySpace")) { point in
                 // Skip a stale hover (the card was removed while under the pointer).
                 guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
+                // Snapshot the card before the menu covers it (dust on delete).
+                DustEffect.shared.capture(assetID: asset.id)
                 withAnimation(MagpieTheme.menuMotion) {
                     contextTarget = ContextTarget(asset: asset, point: point)
                 }
@@ -1995,6 +2033,8 @@ struct GalleryGridView: View {
     }
 
     private func moveAssetToTrash(_ asset: AssetItem) {
+        // Crumbles into dust if its card was captured by the right-click menu.
+        DustEffect.shared.dissolve(assetID: asset.id)
         if selectedAsset?.id == asset.id {
             withAnimation(MagpieTheme.overlayMotion) {
                 selectedAsset = nil
@@ -2047,7 +2087,14 @@ struct GalleryGridView: View {
                 onRevealInFinder: target.asset.relativeFilePath.isEmpty ? nil : { revealInFinder(target.asset) },
                 onDuplicate: { duplicateAsset(target.asset) },
                 onExport: target.asset.relativeFilePath.isEmpty ? nil : { exportAsset(target.asset) },
-                onTrash: { moveAssetToTrash(target.asset) },
+                onTrash: {
+                    // Close the menu at once: the card's dust plays right where
+                    // it was, and must not tangle with a fading menu.
+                    var instant = Transaction()
+                    instant.disablesAnimations = true
+                    withTransaction(instant) { contextTarget = nil }
+                    moveAssetToTrash(target.asset)
+                },
                 onRestore: { restoreAsset(target.asset) },
                 onDeletePermanently: {
                     assetToDelete = target.asset
@@ -2268,6 +2315,8 @@ struct GalleryGridView: View {
     private func deleteAssetPermanently(_ asset: AssetItem) {
         let filePath = asset.relativeFilePath
         let id = asset.id
+
+        DustEffect.shared.dissolve(assetID: id)
 
         // Mark soft-deleted immediately so the card disappears while animation plays
         asset.isDeleted = true

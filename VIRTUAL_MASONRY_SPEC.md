@@ -254,3 +254,111 @@ Kalan işler (varsayılan yapmadan önce):
 - [ ] Açılış süresi ölçümü (2.000 asset)
 - [ ] Çok sayıda farklı resimli gerçek bir kütüphanede kaydırma (test kütüphanesinde
       36 resim tekrar ettiği için küçük resim önbelleği işi kolaylaştırıyor)
+
+## Pinch zoom, Atlas tarzı (2026-12-25)
+
+Referans: Atlas'ın ekran kaydı (kare kare ölçüldü). Orada zoom kesintisiz, imlecin
+altındaki içerik yerinde kalıyor, kartlar yeni yerlerine uçuyor, oturma ~0,3 sn ve
+zıplamasız; yeni giren kart önce renkli kutu olarak geliyor.
+
+Sanal grid'de (sadece `virtualGrid` açıkken) yapılanlar:
+- **Önce ölçek, bırakınca dizilme (Atlas'taki gibi):** Parmaklar hareket ederken
+  dizilim hiç değişmiyor; tuval sadece `scaleEffect` ile pinch noktasından
+  büyüyüp küçülüyor (yerleşim hesabı yok, parmağı 1:1 takip). Küçülünce ekrana
+  giren ek kartlar da çiziliyor (`pinchVisibleRange`). Parmak kalkınca pinch'lenen
+  kart genişliğine en yakın sütun sayısı (log ölçekte) uygulanıyor ve kartlar tek
+  hareketle yeni yerlerine kayıyor. Ölçek aynı animasyonda 1'e döndüğü için
+  kartlar çizildikleri yerden yola çıkıyor, zıplama yok.
+- **Parmak altı sabit:** Bırakınca kaydırma konumu, parmakların altındaki kart
+  (ölçek hesaba katılarak, kart içindeki oranıyla) aynı yükseklikte kalacak
+  şekilde ayarlanıyor. Yatayda kart yeni sütununa gidiyor (Atlas'ta da öyle).
+- **Animasyon:** `VirtualMasonryMotion.settle` = `.spring(duration: 0.32, bounce: 0)`,
+  canlı pinch = kısa `interactiveSpring` (yeni animasyonla hız korunarak birleşiyor).
+  Uçlarda lastik efekti.
+- **Yoğunluk:** 2–12 sütun (sütun en az 80 pt). Boşluk sütun sayısıyla daralıyor:
+  ≤4 → 16, 5–6 → 12, 7+ → 8 pt (`VirtualMasonryLayout.spacing(forColumns:)`).
+  Eski grid 2–6'da kalıyor.
+- **Yer tutucu:** Küçük resim yüklenene kadar resmin baskın rengi (`dominantColorsHex`)
+  gösteriliyor, spinner yok (`CachedImageView.placeholderTint`).
+
+Test: `--args -virtualGrid YES -debugPinch YES` (DEBUG ya da SCROLLBENCH) gerçek
+pinch kodundan geçen bir senaryo oynatır: uzaklaş, bekle, bırak; sonra yaklaş,
+bekle, bırak. `screencapture -V 9 -R<pencere>` ile kaydedilip kare kare bakılır. Ayrı bundle
+id'li kopya + `MAGPIE_STORE_DIR` ile çalıştır (yoksa gerçek sütun ayarı değişir).
+
+### FLIP + gölge (2026-12-25, ikinci tur)
+
+Kullanıcı geri bildirimi: çok uzaklaşınca çökme, hareket Atlas kadar akıcı değil,
+performans zayıf. Bulgular ve düzeltmeler:
+- **Çökme:** trackpad uçta büyütme oranını 0 bildirebiliyor → ölçek 0 → sonsuz →
+  `Int(...)` çöküyordu (`index(near:)`). Oran 0,05'e sınırlandı, ek korumalar eklendi.
+- **FLIP:** Önceden sütun değişiminde her kartın çerçevesi (boyut + konum) her
+  karede animasyonla değişiyor, yani 100+ kart her karede yeniden yerleşiyordu.
+  Atlas'ta kartlar son boyutlarında çiziliyor, sadece dönüşümle (transform) kayıyor.
+  Artık öyle: kartlar yeni çerçevelerinde bir kez yerleşiyor, `FlipEffect`
+  (GeometryEffect) onları ekrandaki eski yerlerine büküyor ve `flipProgress` 0 → 1
+  animasyonuyla bırakıyor. Kaydırma konumu da tek karede, animasyonsuz ayarlanıyor
+  (ekran o karede aynen önceki gibi görünüyor). Sadece önce ya da sonra ekranda olan
+  kartlar harekete katılıyor.
+- **Gölge:** Kart başına `.elevation(.low)` gölgesi, büyütülmüş tuvalde her kare
+  yeniden çiziliyordu. Gölgeli/gölgesiz ölçüm: yaklaşma pinch'i ort. 52 ms → 16,7 ms.
+  Önce sadece hareket sırasında kapatıldı; sonra kullanıcının kararıyla kütüphane
+  kartlarında gölge tamamen kaldırıldı (hover dahil). Not: ortam değişkeni
+  `.equatable()` kartlara ulaşmıyor, böyle bir bilgi parametreyle geçirilmeli.
+
+Ölçüm (Release, 300 asset, uygulama içi display-link sayacı, `PINCH …` satırları):
+
+| Aşama | Önce | Sonra |
+|---|---|---|
+| Uzaklaşma pinch'i | 16,7 ms ort. | 16,7 ms ort., en kötü 16,7 |
+| Yaklaşma pinch'i | 52 ms ort. (47/48 kare geç) | 16,7 ms ort., en kötü 24–30 |
+| Bırakınca dizilme | — | kayma boyunca 16,7 ms |
+
+### Takılan zoom + pencere sürükleme alanı (2026-12-25, üçüncü tur)
+
+- **Zoom takılı kalıyordu** (hızlı art arda pinch sonrası tepki yok; sekme
+  değiştirince düzeliyordu). Pinch artık SwiftUI `MagnifyGesture` yerine AppKit
+  `NSEvent` magnify olaylarından okunuyor (`MagnifyMonitor`, began/changed/ended/
+  cancelled). Galeri `pinchEnabled` ile ızgaranın önde olmadığını bildiriyor
+  (görüntüleyici, ayarlar, menüler açıkken). "Bırakılıyor" durumu için bekçi:
+  150 ms içinde yeniden dizilme gelmezse her durumda kapanıyor; sütun değişimi
+  başka yoldan (genişlik değişimiyle) gelirse de kapanıyor.
+- **Yakınlaştırma ~50–67 ms/kare** (gölge kaldırıldıktan sonra da). Profil
+  (`sample`): zaman `NSWindow _resetDragMargins` → `_regionForOpaqueDescendants` →
+  SwiftUI `platformGlobalWindowDragPreventionPath` → `shape_union` içinde. AppKit
+  her karede pencerenin sürüklenebilir alanını, tıklanabilir tüm view'ların
+  şekillerini birleştirerek yeniden hesaplıyor; büyüyen tuval başlık çubuğunun
+  altına girince ~200 yuvarlak kart birleştiriliyordu. Çözüm: hareket sırasında
+  tuvalde `.allowsHitTesting(false)`. Sonuç: yakınlaştırma 16,7 ms/kare.
+  (Uzaklaşmanın hep hızlı olması bundandı: küçülen tuval başlık çubuğundan uzaklaşıyor.)
+
+- **Yakınlaşınca kart ekrandan kayboluyordu** (küçük kütüphane). Uzaklaşmış
+  ızgara pencereye sığınca kaydırma çubuğu kayboluyor, yakınlaşınca geri gelip
+  içeriği ~17 pt daraltıyordu → kod bunu pencere boyutu değişimi sandı, kartı
+  parmak altında tutmadı. Çözüm: kaydırma çubuğu tamamen kaldırıldı
+  (`.scrollIndicators(.never)`, sahibin kararı). Ayrıca büyüyen ızgara bir kare
+  önce boş alanla uzatılıyor (`extentFloor`): kaydırma eski, kısa içeriğe göre
+  0'a kırpılmasın. Test: `-debugPinch YES -debugPinchAnchor YES` (`PINCH anchor
+  want y=… got y=…`).
+
+- **Ekleme/silme animasyonu.** Aynı sütun ve genişlikte liste değişince
+  (çöpe atma, geri yükleme, yeni asset, sıralama) `applyListChange` aynı FLIP'i
+  kullanır: kalan kartlar boşluğu kayarak doldurur, yeni kart %94'ten büyüyüp
+  belirir, silinen kart hemen kalkar (üstünde toz efekti oynar). 24'ten fazla
+  kart değişirse (kategori, arama) animasyonsuz geçer. Reduce Motion açıkken
+  animasyon yok. Test: `-debugListChange YES`.
+
+| Aşama (300 asset, Release) | Önce | Sonra |
+|---|---|---|
+| Uzaklaşma pinch'i | 16,7 ms | 16,7 ms |
+| Yaklaşma pinch'i | 52–67 ms | 16,7 ms |
+| Bırakınca kayma | — | 16,7 ms (ilk hazırlık karesi hariç) |
+
+Kalan tek uzun kare (~55 ms) bırakma anındaki hazırlık karesi: ekran o karede
+değişmiyor, hareket ~0,05 sn geç başlıyor. Bir de uzaklaşmadan sonra, hareket
+bittiğinde (dondurma kalkınca çok sayıda kart eklenirken) ~60 ms'lik bir kare var.
+
+Kalan işler:
+- [ ] Gerçek trackpad ile elle deneme (senaryo testi jest tanıyıcıyı atlıyor)
+- [ ] Alt köşede zoom kapsülü (kaydırıcı + "×1.2" göstergesi)
+- [ ] Küçük kartlarda köşe yuvarlaklığı (12 pt yoğun grid'de ağır duruyor) — tasarım kararı

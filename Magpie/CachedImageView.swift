@@ -13,6 +13,9 @@ struct CachedImageView: View {
     /// How the image fills its frame. `.fit` (default) keeps the whole image
     /// visible; `.fill` crops it to the frame — used for square collection tiles.
     var contentMode: ContentMode = .fit
+    /// While loading, fill with this color (the image's dominant color) instead
+    /// of a spinner, so a card that scrolls or zooms into view is never empty.
+    var placeholderTint: Color? = nil
 
     @State private var image: NSImage?
     @State private var loadedPath: String? // which path the displayed image belongs to
@@ -32,6 +35,8 @@ struct CachedImageView: View {
                     .frame(maxWidth: contentMode == .fit ? .infinity : nil)
             } else if hasFailed {
                 fallbackPlaceholder
+            } else if let placeholderTint {
+                Rectangle().fill(placeholderTint)
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)

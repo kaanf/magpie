@@ -56,9 +56,16 @@ struct AssetCardView: View {
             .overlay(cardBorder)
             .overlay(hoverOverlay)
             .scaleEffect(isHovered ? 1.02 : 1.0)
-            .elevation(isHovered ? .mid : .low)
+            // No card shadow: a blurred shadow per card is re-rendered every
+            // frame while the grid zooms or re-arranges (~35 ms a frame with a
+            // dense grid on screen). The hairline border separates cards.
             .animation(MagpieTheme.microMotion, value: isHovered)
             .animation(MagpieTheme.uiMotion, value: isSelected)
+            // Window frame of the hovered card only, for the dust effect on
+            // delete (DustEffect.swift). One reader at a time, not per card.
+            .background {
+                if isHovered { CardFrameProbe(id: asset.id) }
+            }
             .onHover { hovering in
                 isHovered = hovering
                 onHoverChange(hovering)
@@ -88,11 +95,11 @@ struct AssetCardView: View {
         Group {
             switch asset.assetType {
             case .image:
-                CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize)
+                CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
                 
             case .gif:
                 ZStack(alignment: .topLeading) {
-                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize)
+                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
                     
                     // GIF Badge
                     Text("GIF")
@@ -109,7 +116,7 @@ struct AssetCardView: View {
                 
             case .video:
                 ZStack(alignment: .bottomTrailing) {
-                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize)
+                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: maxImageSize, placeholderTint: placeholderTint)
                     
                     // Video Play Icon overlay
                     Image(systemName: "play.circle.fill")
@@ -133,6 +140,14 @@ struct AssetCardView: View {
             }
         }
         .modifier(MediaSlot(ratio: mediaAspectRatio))
+    }
+
+    /// The image's dominant color (from import / color backfill), shown while
+    /// the thumbnail loads. nil when not indexed yet → the usual spinner.
+    private var placeholderTint: Color? {
+        guard let hex = asset.dominantColorsHex?.first,
+              let rgb = ColorIndex.parseHex(hex) else { return nil }
+        return Color(red: rgb.r, green: rgb.g, blue: rgb.b).opacity(0.85)
     }
 
     /// Stored width ÷ height for media cards, nil when unknown or not media.
@@ -169,7 +184,8 @@ struct AssetCardView: View {
                 CachedImageView(
                     relativePath: asset.relativeFilePath,
                     maxSize: maxImageSize,
-                    contentMode: .fill
+                    contentMode: .fill,
+                    placeholderTint: placeholderTint
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

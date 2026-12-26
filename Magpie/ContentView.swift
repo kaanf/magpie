@@ -506,7 +506,9 @@ struct ContentView: View {
         .magpieColorScheme()
         .onAppear {
             #if SCROLLBENCH
-            ScrollBench.start()
+            // The scripted pinch (`-debugPinch YES`) is measured by screen
+            // recording instead; the scroll bench would fight it.
+            if !UserDefaults.standard.bool(forKey: "debugPinch") { ScrollBench.start() }
             #endif
             LibraryManager.ensureActive(context: modelContext)
             #if DEBUG || SCROLLBENCH

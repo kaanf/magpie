@@ -85,6 +85,9 @@ struct MagpieApp: App {
                 // Narrowest window where the centred tabs keep their labels
                 // and the filter row still fits.
                 .frame(minWidth: 720, minHeight: 480)
+                // No scroll bars anywhere in the app (owner's call). Set once
+                // here: every scroll view and sheet below inherits it.
+                .scrollIndicators(.never)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)

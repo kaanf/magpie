@@ -14,6 +14,9 @@ enum AppFeatures {
     /// GIFs, videos and web links, and nothing new of those types can be added.
     /// Existing items stay in the store untouched.
     static let textAssets = false
+    /// Row of collection cards ("New collection" + stacks) above the library
+    /// grid. Off for now (owner's call); collections stay on their own tab.
+    static let libraryCollectionRow = false
 }
 
 enum AssetType: String, Codable {
