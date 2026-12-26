@@ -302,6 +302,9 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   формы, компоненты, Do/Don't, CSS-токены). Хранится на коллекции
   (`AssetCollection.designLanguage` / `designLanguageDate`), при экспорте пишется
   как `design.md` (+ шаг в ▶ Start, поле `designLanguage` в manifest; MCP-экспорт тоже).
+  Окно — двухпанельное (до 860×600, сжимается с окном): слева разделы документа (по `##`),
+  справа одна страница; `StyleGuidePage` рисует по содержимому (цвета — карточки, «**Метка:** текст» —
+  строки, Do/Don't — две колонки, токены — код с копированием). Синий гель — только Create/Done.
   Мульти-картиночный вызов — `AIClient.visionChat(images:)`.
 
 ### Настройки — окно (Settings)
@@ -619,8 +622,9 @@ Magpie/
 ├── AssetItem.swift              — SwiftData-модель ассета + AssetType
 ├── AssetCollection.swift        — SwiftData-модель коллекции (реальный объект)
 ├── NewCollectionSheet.swift     — диалог создания коллекции (название)
-├── CollectionFolderCard.swift   — карточка коллекции: «веер» квадратных превью,
-│                                   расходится при наведении (hover spread)
+├── CollectionFolderCard.swift   — карточка коллекции: папка из тонированного «акрила»
+│                                   (оттенок — из цветов ассетов, `CollectionPalette`), внутри до 3 отпечатков;
+│                                   при наведении карман откидывается, отпечатки поднимаются. Матовая, НЕ гель
 ├── GalleryGridView.swift        — главный экран: тулбар, masonry, фильтры, импорт, контекст-меню
 ├── AssetCardView.swift          — карточка ассета (все типы)
 ├── AssetDetailView.swift        — полноэкранный просмотр + навигация

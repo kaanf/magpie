@@ -3,9 +3,9 @@
 //  Magpie
 //
 //  Cards for the Collections and Boards tabs, following the Cape "03 ·
-//  Collections" and "04 · Boards" frames: a page header, white rounded cards
-//  (two-print stack + type badges for collections, a mini dotted canvas for
-//  boards) and a dashed "New …" card at the end.
+//  Collections" and "04 · Boards" frames: a page header, tinted acrylic folders
+//  for collections, white cards with a mini dotted canvas for boards, and a
+//  dashed "New …" card at the end.
 //
 
 import SwiftUI
@@ -61,7 +61,7 @@ struct PageHeader: View {
     }
 }
 
-/// Dashed "+ New collection" / "+ New board" card.
+/// Dashed "+ New board" card.
 struct NewItemCard: View {
     let title: String
     let height: CGFloat
@@ -91,6 +91,10 @@ struct NewItemCard: View {
 
 // MARK: - Collection card
 
+/// A folder made of tinted acrylic: the collection's latest saves stand inside
+/// as prints, and the folder takes its hue from the colors of those saves.
+/// On hover the front pocket tips open and the prints rise and fan out.
+/// Satin, not glossy: the Aqua gel stays reserved for primary buttons.
 struct CollectionFolderCard: View {
     let title: String
     let count: Int
@@ -99,93 +103,277 @@ struct CollectionFolderCard: View {
     var isMenuTarget = false
     var isUnassigned = false
 
-    static let height: CGFloat = 256
+    @State private var isHovered = false
 
-    /// Alternate the tilt of the back print per collection, like the design.
-    private var backTilt: Double {
-        var hasher = Hasher()
-        hasher.combine(title)
-        return hasher.finalize() % 2 == 0 ? 6 : -6
-    }
+    static let height: CGFloat = 256
+    /// Room above the folder for the prints that stick out.
+    static let folderTop: CGFloat = 34
+    static let pocketHeight: CGFloat = 122
+
+    private var isOpen: Bool { isHovered || isMenuTarget }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            stack
-                .frame(height: 170)
+        let palette = CollectionPalette(items: items, neutral: isUnassigned)
+        let prints = Array(items.lazy.filter { !$0.relativeFilePath.isEmpty }.prefix(3))
 
-            HStack(alignment: .bottom, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(PageCardStyle.title(isDarkMode))
-                        .lineLimit(1)
-                    Text("\(count) \(count == 1 ? "save" : "saves")")
-                        .font(.system(size: 13))
+        ZStack(alignment: .bottom) {
+            back(palette)
+                .padding(.top, Self.folderTop)
+
+            GeometryReader { geo in
+                // Back to front, so the newest save is in front.
+                ForEach(Array(prints.enumerated().reversed()), id: \.element.id) { index, item in
+                    print(item, index: index, of: prints.count, in: geo.size)
+                }
+            }
+
+            pocket(palette)
+        }
+        .frame(height: Self.height)
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .animation(MagpieTheme.uiMotion, value: isOpen)
+    }
+
+    // MARK: Back panel
+
+    private func back(_ palette: CollectionPalette) -> some View {
+        let shape = FolderShape()
+        return shape
+            .fill(LinearGradient(colors: palette.back(isDarkMode), startPoint: .top, endPoint: .bottom))
+            .overlay(
+                shape.stroke(
+                    LinearGradient(colors: [.white.opacity(isDarkMode ? 0.28 : 0.75), .white.opacity(0)],
+                                   startPoint: .top, endPoint: .center),
+                    lineWidth: 1
+                )
+            )
+            .elevation(.low)
+            .background(
+                // Blue ring while this card's right-click menu is open.
+                shape.stroke(MagpieTheme.accent, lineWidth: 6)
+                    .opacity(isMenuTarget ? 1 : 0)
+            )
+    }
+
+    // MARK: Prints
+
+    private func print(_ item: AssetItem, index: Int, of total: Int, in size: CGSize) -> some View {
+        let box = Self.printSize(aspect: item.aspectRatio, maxWidth: size.width * 0.56)
+        let pose = Self.pose(index: index, total: total, open: isOpen)
+        return CachedImageView(relativePath: item.relativeFilePath, maxSize: 400, contentMode: .fill,
+                               placeholderTint: MagpieTheme.fg(0.12))
+            .frame(width: box.width - 8, height: box.height - 8)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .padding(4)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isDarkMode ? Color(white: 0.9) : .white)
+            )
+            .elevation(.mid)
+            .rotationEffect(.degrees(pose.angle), anchor: .bottom)
+            .position(x: size.width * (0.5 + pose.x), y: pose.top + box.height / 2)
+    }
+
+    /// The print's real proportions, kept within a range that fits the folder.
+    private static func printSize(aspect: CGFloat, maxWidth: CGFloat) -> CGSize {
+        let ratio = aspect.isFinite && aspect > 0 ? min(1.5, max(0.8, aspect)) : 1
+        let width = min(maxWidth, 165 * ratio)
+        // Tall enough that its lower edge always stays hidden in the pocket.
+        return CGSize(width: width, height: max(165, width / ratio))
+    }
+
+    /// Where print `index` stands: horizontal shift (share of the width), top
+    /// edge and tilt. One print stands alone, two lean apart, three fan out.
+    private static func pose(index: Int, total: Int, open: Bool) -> (x: CGFloat, top: CGFloat, angle: Double) {
+        let side: CGFloat = total == 1 ? 0
+            : total == 2 ? (index == 0 ? -1 : 1)
+            : [0, -1, 1][index]
+        let spread: CGFloat = open ? 0.19 : 0.15
+        let rest: CGFloat = side == 0 ? 20 : 28
+        return (side * spread, open ? rest - 14 : rest, Double(side) * (open ? 8 : 5))
+    }
+
+    // MARK: Front pocket
+
+    private func pocket(_ palette: CollectionPalette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 3) {
+            Spacer(minLength: 0)
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(palette.ink(isDarkMode))
+                .lineLimit(1)
+            HStack(spacing: 8) {
+                Text(count == 0 ? "Empty" : "\(count) \(count == 1 ? "save" : "saves")")
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.ink(isDarkMode).opacity(0.75))
+                Spacer(minLength: 4)
+                HStack(spacing: 5) {
+                    ForEach(Array(palette.beads.enumerated()), id: \.offset) { _, color in
+                        AquaBead(color: color, size: 13)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+        // Etched into the acrylic: a light line under the letters.
+        .shadow(color: isDarkMode ? .black.opacity(0.35) : .white.opacity(0.6), radius: 0, y: 1)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.pocketHeight)
+        .background(
+            ZStack {
+                // Clear at the lip, so the prints show through; solid under the text.
+                shape.fill(LinearGradient(stops: palette.front(isDarkMode), startPoint: .top, endPoint: .bottom))
+                // Soft light falling on the upper half.
+                shape.fill(LinearGradient(colors: [.white.opacity(isDarkMode ? 0.12 : 0.4), .white.opacity(0)],
+                                          startPoint: .top, endPoint: .center))
+                // Lit lip at the top, thin shade along the bottom.
+                shape.strokeBorder(
+                    LinearGradient(stops: [
+                        .init(color: .white.opacity(isDarkMode ? 0.42 : 0.95), location: 0),
+                        .init(color: .white.opacity(isDarkMode ? 0.08 : 0.25), location: 0.4),
+                        .init(color: .black.opacity(isDarkMode ? 0.3 : 0.1), location: 1),
+                    ], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1
+                )
+            }
+            .compositingGroup()
+            .elevation(.mid)
+        )
+        .rotation3DEffect(.degrees(isOpen ? -20 : 0), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.35)
+    }
+}
+
+/// Folder silhouette: rounded body with a tab on the upper left.
+struct FolderShape: Shape {
+    var radius: CGFloat = 16
+    var tabHeight: CGFloat = 16
+
+    func path(in rect: CGRect) -> Path {
+        let tabEnd = rect.minX + rect.width * 0.36
+        let slope: CGFloat = 12
+        let shoulder = rect.minY + tabHeight
+        let tabRadius: CGFloat = 12
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY),
+                 tangent2End: CGPoint(x: tabEnd, y: rect.minY), radius: tabRadius)
+        p.addLine(to: CGPoint(x: tabEnd - slope, y: rect.minY))
+        p.addCurve(to: CGPoint(x: tabEnd + slope, y: shoulder),
+                   control1: CGPoint(x: tabEnd, y: rect.minY),
+                   control2: CGPoint(x: tabEnd, y: shoulder))
+        p.addArc(tangent1End: CGPoint(x: rect.maxX, y: shoulder),
+                 tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: radius)
+        p.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY),
+                 tangent2End: CGPoint(x: rect.minX, y: rect.maxY), radius: radius)
+        p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY),
+                 tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: radius)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The folder's colors, derived from the saves inside. Only the hue comes from
+/// the images; brightness is fixed per theme, so the title is always readable.
+struct CollectionPalette {
+    private let hue: Double
+    /// 0 = silver / graphite, 1 = full tint.
+    private let strength: Double
+    let beads: [Color]
+
+    init(items: [AssetItem], neutral: Bool) {
+        // The newest saves are enough, and keep this cheap on large collections.
+        let colors = items.prefix(8)
+            .flatMap { ($0.dominantColorsHex ?? []).prefix(4) }
+            .compactMap(Self.parse)
+
+        // Vote for a hue in 12 buckets, vivid colors counting more.
+        var buckets = [(weight: Double, color: NSColor, best: Double)](repeating: (0, .gray, 0), count: 12)
+        for color in colors {
+            let vividness = Double(color.saturationComponent * color.brightnessComponent)
+            guard vividness > 0.12 else { continue }
+            let index = min(11, Int(color.hueComponent * 12))
+            buckets[index].weight += vividness
+            if vividness > buckets[index].best {
+                buckets[index].best = vividness
+                buckets[index].color = color
+            }
+        }
+        let ranked = buckets.filter { $0.weight > 0 }.sorted { $0.weight > $1.weight }
+        beads = ranked.prefix(3).map { Color(nsColor: $0.color) }
+        if !neutral, let top = ranked.first {
+            hue = Double(top.color.hueComponent)
+            strength = min(1, 0.45 + top.best * 0.7)
+        } else {
+            hue = 0
+            strength = 0
+        }
+    }
+
+    func back(_ dark: Bool) -> [Color] {
+        dark ? [tone(0.52, 0.42), tone(0.56, 0.28)] : [tone(0.40, 0.84), tone(0.44, 0.74)]
+    }
+
+    func front(_ dark: Bool) -> [Gradient.Stop] {
+        let top = dark ? tone(0.46, 0.36) : tone(0.22, 0.95)
+        let bottom = dark ? tone(0.52, 0.25) : tone(0.28, 0.91)
+        return [
+            .init(color: top.opacity(0.74), location: 0),
+            .init(color: top.opacity(0.95), location: 0.45),
+            .init(color: bottom, location: 1),
+        ]
+    }
+
+    func ink(_ dark: Bool) -> Color { dark ? tone(0.06, 0.98) : tone(0.65, 0.20) }
+
+    private func tone(_ saturation: Double, _ brightness: Double) -> Color {
+        Color(hue: hue, saturation: saturation * strength, brightness: brightness)
+    }
+
+    private static func parse(_ string: String) -> NSColor? {
+        let hex = string.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+        return NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255,
+                       green: CGFloat(value >> 8 & 0xFF) / 255,
+                       blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// "New collection": the same folder as a dashed outline with a clear Aqua
+/// lens, which is where the first saves will go.
+struct NewCollectionCard: View {
+    let isDarkMode: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        FolderShape()
+            .fill(MagpieTheme.fg(isHovered ? 0.05 : 0.02))
+            .overlay(
+                FolderShape().stroke(MagpieTheme.fg(isHovered ? 0.34 : 0.2),
+                                     style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            )
+            .overlay {
+                VStack(spacing: 12) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .aquaSecondaryInk()
+                        .frame(width: 40, height: 40)
+                        .background(AquaSecondary(shape: Circle()))
+                    Text("New collection")
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(PageCardStyle.muted(isDarkMode))
                 }
-                Spacer(minLength: 4)
-                HStack(spacing: 4) {
-                    ForEach(Self.typeBadges(items), id: \.self) { badge in
-                        Text(badge)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(isDarkMode ? Color.white.opacity(0.55) : Color(white: 0.4))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(isDarkMode ? Color.white.opacity(0.08) : Color(white: 0.94))
-                            )
-                    }
-                }
-                .padding(.bottom, 2)
+                .padding(.top, 16)
             }
-            .padding(.top, 16)
-        }
-        .padding(16)
-        .frame(height: Self.height)
-        .pageCard(radius: 18, isDarkMode: isDarkMode, isMenuTarget: isMenuTarget)
-        .opacity(isUnassigned ? 0.75 : 1)
-    }
-
-    @ViewBuilder
-    private var stack: some View {
-        let previews = items.filter { !$0.relativeFilePath.isEmpty }.prefix(2)
-        if isUnassigned || previews.isEmpty {
-            Image(systemName: "folder")
-                .font(.system(size: 50, weight: .ultraLight))
-                .foregroundStyle(isDarkMode ? Color.white.opacity(0.3) : Color(white: 0.73))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            GeometryReader { geo in
-                let w = geo.size.width
-                ZStack(alignment: .topLeading) {
-                    if previews.count > 1 {
-                        printTile(previews[previews.startIndex + 1], width: w * 0.75, height: 120)
-                            .rotationEffect(.degrees(backTilt))
-                            .offset(x: w * 0.17, y: 6)
-                    }
-                    printTile(previews[previews.startIndex], width: w * 0.84, height: 136)
-                        .offset(x: w * 0.06, y: 30)
-                }
-            }
-        }
-    }
-
-    private func printTile(_ item: AssetItem, width: CGFloat, height: CGFloat) -> some View {
-        CachedImageView(relativePath: item.relativeFilePath, maxSize: 400, contentMode: .fill)
-            .frame(width: width, height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .elevation(.low)
-    }
-
-    /// Short type labels for what the collection holds, in a fixed order.
-    static func typeBadges(_ items: [AssetItem]) -> [String] {
-        let order: [(AssetType, String)] = [
-            (.image, "IMG"), (.gif, "GIF"), (.video, "VIDEO"), (.webLink, "LINK"),
-            (.codeSnippet, "CODE"), (.skill, "SKILL"), (.mcpServer, "MCP"),
-        ]
-        let present = Set(items.map(\.assetType))
-        return order.filter { present.contains($0.0) }.prefix(3).map(\.1)
+            .padding(.top, CollectionFolderCard.folderTop)
+            .frame(height: CollectionFolderCard.height)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .animation(MagpieTheme.microMotion, value: isHovered)
     }
 }
 

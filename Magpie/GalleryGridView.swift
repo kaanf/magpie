@@ -1300,7 +1300,7 @@ struct GalleryGridView: View {
         let unassigned = groups.unassigned
         let showUnassigned = !unassigned.isEmpty && (query.isEmpty || "Unassigned".localizedCaseInsensitiveContains(query))
         let saves = assets.reduce(0) { $1.isTrash ? $0 : $0 + 1 }
-        let columns = [GridItem(.adaptive(minimum: 230), spacing: 20)]
+        let columns = [GridItem(.adaptive(minimum: 230), spacing: 24)]
 
         return VStack(spacing: 0) {
             PageHeader(
@@ -1322,7 +1322,6 @@ struct GalleryGridView: View {
                             CollectionFolderCard(title: name, count: items.count, items: items,
                                                  isDarkMode: isDarkMode,
                                                  isMenuTarget: isMenuTarget(collection: name))
-                                .hoverLift()
                         }
                         .buttonStyle(.plain)
                         .onRightClick(in: .named("gallerySpace")) { point in
@@ -1339,7 +1338,6 @@ struct GalleryGridView: View {
                         } label: {
                             CollectionFolderCard(title: "Unassigned", count: unassigned.count, items: unassigned,
                                                  isDarkMode: isDarkMode, isUnassigned: true)
-                                .hoverLift()
                         }
                         .buttonStyle(.plain)
                     }
@@ -1348,8 +1346,7 @@ struct GalleryGridView: View {
                     Button {
                         showNewCollectionSheet = true
                     } label: {
-                        NewItemCard(title: "New collection", height: CollectionFolderCard.height,
-                                    radius: 18, isDarkMode: isDarkMode)
+                        NewCollectionCard(isDarkMode: isDarkMode)
                     }
                     .buttonStyle(.plain)
                 }
