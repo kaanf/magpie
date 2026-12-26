@@ -10,7 +10,7 @@ import SwiftData
 
 struct AddCodeSnippetSheet: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
 
     @State private var title = ""
     @State private var selectedLanguage = "Swift"
@@ -28,22 +28,28 @@ struct AddCodeSnippetSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 SheetFieldLabel("Title")
                 TextField("Snippet Title", text: $title)
-                    .sheetField()
+                    .sheetField(focused: isTitleFocused)
                     .focused($isTitleFocused)
             }
 
             // Language picker
             VStack(alignment: .leading, spacing: 6) {
                 SheetFieldLabel("Language")
-                Picker("", selection: $selectedLanguage) {
+                Menu {
                     ForEach(languages, id: \.self) { lang in
-                        Text(lang).tag(lang)
+                        Button {
+                            selectedLanguage = lang
+                        } label: {
+                            if lang == selectedLanguage { Label(lang, systemImage: "checkmark") } else { Text(lang) }
+                        }
                     }
+                } label: {
+                    AquaPopUpLabel(title: selectedLanguage, minWidth: 150)
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .tint(MagpieTheme.accent)
-                .controlSize(.regular)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
             }
 
             // Code TextEditor
@@ -56,7 +62,7 @@ struct AddCodeSnippetSheet: View {
                     .focused($isEditorFocused)
                     .padding(8)
                     .frame(height: 180)
-                    .background(SheetFieldBackground())
+                    .background(SheetFieldBackground(focused: isEditorFocused))
                     .contentShape(Rectangle())
                     .onTapGesture { isEditorFocused = true }
             }

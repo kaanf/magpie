@@ -11,7 +11,7 @@ import SwiftData
 
 struct AddSkillSheet: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
 
     @State private var name = ""
     @State private var markdown = ""
@@ -30,7 +30,7 @@ struct AddSkillSheet: View {
 
             SheetFieldLabel("Skill Name")
             TextField("e.g. pixel-perfect-landing, api-error-handling", text: $name)
-                .sheetField()
+                .sheetField(focused: isNameFocused)
                 .focused($isNameFocused)
 
             SheetFieldLabel("Instructions (Markdown)")
@@ -41,7 +41,7 @@ struct AddSkillSheet: View {
                 .focused($isEditorFocused)
                 .padding(8)
                 .frame(height: 200)
-                .background(SheetFieldBackground())
+                .background(SheetFieldBackground(focused: isEditorFocused))
                 .overlay(alignment: .topLeading) {
                     if markdown.isEmpty {
                         Text("# When to use\n# Steps\n# Examples")

@@ -71,7 +71,7 @@ struct BoardView: View {
             if let item = selectedItem, item.kind == .note || item.kind == .text {
                 BoardTextToolbar(item: item, onBeginChange: { pushUndo() })
                     // Below the title row (row top + 38 pt + gap).
-                    .padding(.top, (WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4) + 38 + 14)
+                    .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 14)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
@@ -99,7 +99,7 @@ struct BoardView: View {
             // Left tool palette.
             BoardToolbar(vm: vm, onUndo: undo, onRedo: redo, onExport: exportPNG)
                 .padding(.leading, 20)
-                .padding(.top, (WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4) + 38 + 30)
+                .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 30)
         }
         .overlay(alignment: .trailing) {
             if vm.showLibraryPanel {
@@ -551,7 +551,8 @@ struct BoardView: View {
         }
         .frame(height: 38)
         .padding(.horizontal, 20)
-        .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
+        .padding(.leading, WindowChrome.shared.lightsInset)
+        .padding(.top, WindowChrome.shared.toolbarRowTop)
     }
 }
 

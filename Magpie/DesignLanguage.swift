@@ -189,7 +189,7 @@ struct DesignLanguageSheet: View {
     let collection: AssetCollection
     let assets: [AssetItem]
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var isGenerating = false
     @State private var errorText: String?
@@ -226,34 +226,17 @@ struct DesignLanguageSheet: View {
 
             footer
         }
-        .padding(20)
-        .frame(width: 640)
-        .frame(maxHeight: 720)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(MagpieTheme.paper)
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MagpieTheme.hairline, lineWidth: 1))
-        )
-        .magpieColorScheme()
+        .frame(maxHeight: 680)
+        .sheetCard(width: 640)
     }
 
     // MARK: Parts
 
     private var header: some View {
-        VStack(spacing: 3) {
-            HStack(spacing: 8) {
-                Image(systemName: "swatchpalette")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.accent)
-                Text("Design Language")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-            }
-            Text("“\(collection.name)”" + (collection.designLanguageDate.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(MagpieTheme.mutedInk)
-        }
-        .frame(maxWidth: .infinity)
+        SheetHeader(
+            title: "Design Language",
+            subtitle: "“\(collection.name)”" + (collection.designLanguageDate.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
+        )
     }
 
     private var emptyState: some View {
@@ -340,10 +323,9 @@ struct DesignLanguageSheet: View {
         }
     }
 
+    /// Read-only Aqua inset well around the generated style guide.
     private var fieldBackground: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.03))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(MagpieTheme.hairline, lineWidth: 1))
+        AquaFieldBezel(shape: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     // MARK: Actions

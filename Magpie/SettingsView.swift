@@ -39,6 +39,17 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Fill of the glossy source-list tile.
+    var tileColor: Color {
+        switch self {
+        case .general:   return Color(red: 0.52, green: 0.52, blue: 0.56)
+        case .libraries: return Color(red: 0.96, green: 0.55, blue: 0.13)
+        case .providers: return Color(red: 0.62, green: 0.35, blue: 0.96)
+        case .cli:       return Color(red: 0.2, green: 0.2, blue: 0.23)
+        case .about:     return Color(red: 0.3, green: 0.68, blue: 0.24)
+        }
+    }
+
     var icon: String {
         switch self {
         case .general:   return "gearshape"
@@ -90,13 +101,12 @@ struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
+            .background(AquaGroupBox())
     }
 }
 
 struct SettingsDivider: View {
-    var body: some View { Rectangle().fill(MagpieTheme.fg(0.07)).frame(height: 0.5) }
+    var body: some View { EtchedDivider().padding(.horizontal, 14) }
 }
 
 /// Icon circle + title/subtitle + trailing control.
@@ -220,25 +230,13 @@ struct GlassSegmented<Value: Hashable>: View {
     let options: [(String, Value)]
     @Binding var selection: Value?
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options.indices, id: \.self) { i in
-                let (label, value) = options[i]
-                let on = selection == value
-                Button { withAnimation(MagpieTheme.uiMotion) { selection = value } } label: {
-                    Text(label)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(on ? MagpieTheme.fg(1) : MagpieTheme.gray(0.6))
-                        .padding(.horizontal, 13)
-                        .frame(height: 28)
-                        .background(Capsule().fill(on ? MagpieTheme.fg(0.12) : .clear))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+        AquaSegmented(
+            labels: options.map(\.0),
+            selectedIndex: options.firstIndex { $0.1 == selection },
+            height: 26
+        ) { i in
+            withAnimation(MagpieTheme.uiMotion) { selection = options[i].1 }
         }
-        .padding(3)
-        .background(Capsule().fill(MagpieTheme.fg(0.06)))
-        .overlay(Capsule().strokeBorder(SP.stroke, lineWidth: 0.5))
     }
 }
 
@@ -253,11 +251,10 @@ struct GhostPillButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
                 Text(title).font(.system(size: height < 34 ? 12.5 : 13, weight: .semibold))
             }
-            .foregroundStyle(MagpieTheme.gray(0.87))
+            .aquaSecondaryInk()
             .padding(.horizontal, height < 34 ? 13 : 15)
             .frame(height: height)
-            .background(Capsule().fill(MagpieTheme.fg(0.08)))
-            .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.10), lineWidth: 0.5))
+            .background(AquaSecondaryCapsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.microAnimated)
@@ -291,14 +288,18 @@ struct StatusPill: View {
     var dot: Color = SP.green
     var fill: Color = SP.green.opacity(0.12)
     var body: some View {
+        // Glossy LED + label on a quiet lens capsule (`fill` kept for callers).
         HStack(spacing: 7) {
-            Circle().fill(dot).frame(width: 7, height: 7)
-                .background(Circle().fill(dot.opacity(0.2)).frame(width: 13, height: 13))
-            Text(text).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(tint).lineLimit(1)
+            AquaLED(color: dot, size: 10)
+            Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint).lineLimit(1)
         }
-        .padding(.leading, 10).padding(.trailing, 12)
-        .frame(height: 30)
-        .background(Capsule().fill(fill))
+        .padding(.leading, 8).padding(.trailing, 11)
+        .frame(height: 26)
+        .background(
+            Capsule()
+                .fill(MagpieTheme.adaptive(light: Color(white: 0.97), dark: Color.white.opacity(0.06)))
+                .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5))
+        )
     }
 }
 
@@ -331,23 +332,22 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Rectangle().fill(SP.stroke).frame(width: 0.5)
-            content
+        // Golden Gate window: a real title bar with gumdrop controls, an
+        // edge-to-edge source list, calm opaque surfaces and a 16 pt corner.
+        VStack(spacing: 0) {
+            titleBar
+            HStack(spacing: 0) {
+                sidebar
+                Rectangle().fill(MagpieTheme.fg(0.14)).frame(width: 0.5)
+                content
+            }
         }
         .frame(width: 900, height: 600)
-        .background(
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                MagpieTheme.adaptive(light: Color(white: 0.985).opacity(0.9),
-                                     dark: Color(red: 28/255, green: 28/255, blue: 32/255).opacity(0.88))
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(MagpieTheme.adaptive(light: Color(white: 0.98), dark: Color(red: 30/255, green: 30/255, blue: 33/255)))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(MagpieTheme.fg(0.2), lineWidth: 0.5)
         )
         .elevation(.high)
         .onExitCommand { onDismiss() }
@@ -367,13 +367,39 @@ struct SettingsView: View {
         }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            SettingsSectionLabel("Settings")
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
+    /// Discrete title bar: traffic lights (close is live) + the page title.
+    private var titleBar: some View {
+        ZStack {
+            Text(tab.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(SP.text2)
+            HStack {
+                AquaTrafficLights(onClose: onDismiss)
+                    .fixedSize()
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+        }
+        .frame(height: 42)
+        .frame(maxWidth: .infinity)
+        .background(
+            LinearGradient(
+                colors: [
+                    MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(white: 0.2)),
+                    MagpieTheme.adaptive(light: Color(white: 0.94), dark: Color(white: 0.155)),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(MagpieTheme.fg(0.16)).frame(height: 0.5)
+        }
+    }
 
+    /// Edge-to-edge source list; the selected row is the classic Aqua blue bar
+    /// (the one place besides menus where selection is blue).
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 1) {
             ForEach(SettingsTab.allCases) { item in
                 tabButton(item)
             }
@@ -388,36 +414,34 @@ struct SettingsView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(SP.faint)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 20)
-        .frame(width: 224)
+        .padding(.vertical, 12)
+        .frame(width: 220)
         .frame(maxHeight: .infinity)
-        .background(MagpieTheme.fg(0.025))
+        .background(MagpieTheme.adaptive(light: Color(red: 0.933, green: 0.937, blue: 0.945), dark: Color(white: 0.16)))
     }
 
     private func tabButton(_ item: SettingsTab) -> some View {
         let on = tab == item
         return Button {
-            withAnimation(MagpieTheme.uiMotion) { tab = item }
+            tab = item
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: item.icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(on ? MagpieTheme.fg(1) : MagpieTheme.adaptive(light: Color(red: 110/255, green: 110/255, blue: 116/255), dark: Color(red: 138/255, green: 138/255, blue: 144/255)))
-                    .frame(width: 18)
+                SourceListTile(icon: item.icon, color: item.tileColor)
                 Text(item.title)
-                    .font(.system(size: 13.5, weight: on ? .semibold : .medium))
-                    .foregroundStyle(on ? MagpieTheme.fg(1) : SP.text2)
+                    .font(.system(size: 13, weight: on ? .semibold : .regular))
+                    .foregroundStyle(on ? Color.white : SP.ink)
+                    .shadow(color: on ? MagpieTheme.aquaNavy.opacity(0.4) : .clear, radius: 0, y: -0.5)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Capsule().fill(on ? MagpieTheme.fg(0.10) : .clear))
-            .contentShape(Capsule())
+            .padding(.horizontal, 16)
+            .frame(height: 30)
+            .background { if on { AquaHighlightBar(shape: Rectangle()) } }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false)
     }
 
     private var content: some View {
@@ -434,7 +458,6 @@ struct SettingsView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(SP.muted)
                         }
-                        .padding(.trailing, 44)
                     }
 
                     switch tab {
@@ -455,19 +478,6 @@ struct SettingsView: View {
                 .padding(.vertical, 24)
             }
             .scrollIndicators(.never)
-
-            Button { onDismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(MagpieTheme.gray(0.73))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(MagpieTheme.fg(0.08)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.microAnimated)
-            .padding(.top, 24)
-            .padding(.trailing, 28)
-            .help("Close")
         }
     }
 }
@@ -728,6 +738,9 @@ struct LibrariesSettingsView: View {
                         .focused($renameFocused)
                         .onSubmit { commitRename(library) }
                         .onExitCommand { renamingID = nil }
+                        .padding(.horizontal, 7)
+                        .frame(height: 26)
+                        .aquaField(focused: renameFocused)
                 } else {
                     HStack(spacing: 8) {
                         Text(library.name)
@@ -1170,26 +1183,28 @@ private struct ProviderPill: View {
                 Text(ProviderBrand.letter(provider))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(fg)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                     .background(Circle().fill(bg))
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5))
                 Text(ProviderBrand.shortName(provider))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isSelected ? MagpieTheme.gray(0.07) : MagpieTheme.adaptive(light: Color(white: 0.25), dark: Color(red: 207/255, green: 207/255, blue: 212/255)))
+                    .aquaSecondaryInk()
                 if provider.kind == .claudeCode {
                     Text("subscription").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
                 } else if provider.id == "ollama" {
                     Text("local").font(.system(size: 11, weight: .medium)).foregroundStyle(MagpieTheme.gray(0.43))
                 }
                 if isConnected {
-                    Circle().fill(SP.green).frame(width: 6, height: 6).padding(.leading, 2)
+                    AquaLED(color: Color(red: 0.2, green: 0.68, blue: 0.2), size: 8).padding(.leading, 2)
                 }
             }
-            .padding(.leading, 6)
+            .padding(.leading, 5)
             .padding(.trailing, 13)
-            .frame(height: 36)
-            .background(Capsule().fill(isSelected ? MagpieTheme.fg(0.94) : MagpieTheme.fg(0.06)))
-            .overlay(Capsule().strokeBorder(isSelected ? .clear : SP.stroke, lineWidth: 0.5))
-            .elevation(isSelected ? .low : nil)
+            .frame(height: 32)
+            .background {
+                // Selected provider sinks in (grey), never blue.
+                if isSelected { AquaPressed(shape: Capsule()) } else { AquaSecondary(shape: Capsule()) }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1242,13 +1257,12 @@ private struct ProviderDetailCard: View {
             }
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SP.card))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SP.stroke, lineWidth: 0.5))
+        .background(AquaGroupBox())
         .onAppear { editingKey = !store.hasKey(provider) }
     }
 
-    private func pillField() -> some View {
-        Capsule().fill(SP.fill).overlay(Capsule().strokeBorder(SP.stroke, lineWidth: 0.5))
+    private func pillField(focused: Bool = false) -> some View {
+        AquaFieldBezel(shape: RoundedRectangle(cornerRadius: 6, style: .continuous), focused: focused)
     }
 
     private var maskedKey: String {
@@ -1307,10 +1321,16 @@ private struct ProviderDetailCard: View {
                 .onSubmit(saveKey)
 
                 if !keyDraft.isEmpty {
-                    Button("Save", action: saveKey)
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(SP.blue)
+                    Button(action: saveKey) {
+                        Text("Save")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(MagpieTheme.accentGlassInk)
+                            .aquaInk()
+                            .padding(.horizontal, 11)
+                            .frame(height: 21)
+                            .background(AquaGel(shape: Capsule()))
+                    }
+                    .buttonStyle(.microAnimated)
                 }
             }
 
@@ -1324,9 +1344,10 @@ private struct ProviderDetailCard: View {
             .buttonStyle(.plain)
             .help(showKey ? "Hide key" : "Show key")
         }
-        .padding(.horizontal, 15)
-        .frame(height: 40)
-        .background(pillField())
+        .padding(.leading, 11)
+        .padding(.trailing, 6)
+        .frame(height: 32)
+        .background(pillField(focused: keyFocused))
     }
 
     private var keyPlaceholder: String {
@@ -1371,8 +1392,8 @@ private struct ProviderDetailCard: View {
         .textFieldStyle(.plain)
         .font(.system(size: 12.5, design: .monospaced))
         .foregroundStyle(MagpieTheme.gray(0.87))
-        .padding(.horizontal, 15)
-        .frame(height: 40)
+        .padding(.horizontal, 11)
+        .frame(height: 32)
         .background(pillField())
     }
 
@@ -1392,26 +1413,17 @@ private struct ProviderDetailCard: View {
                 Button("Reload models") { Task { await store.refreshModels(provider) } }
             }
         } label: {
-            HStack(spacing: 8) {
-                if isTesting && models.isEmpty {
-                    ProgressView().controlSize(.small)
-                    Text("Loading models…").foregroundStyle(SP.muted)
-                } else if models.isEmpty {
-                    Text(store.isConfigured(provider) ? "Test to load models" : "Add a key first").foregroundStyle(SP.muted)
-                } else {
-                    Text(current).foregroundStyle(MagpieTheme.gray(0.87))
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(SP.muted)
-            }
-            .font(.system(size: 13.5))
-            .lineLimit(1)
-            .padding(.horizontal, 15)
-            .frame(height: 40)
-            .background(pillField())
-            .contentShape(Capsule())
+            AquaPopUpLabel(
+                title: isTesting && models.isEmpty
+                    ? "Loading models…"
+                    : models.isEmpty
+                        ? (store.isConfigured(provider) ? "Test to load models" : "Add a key first")
+                        : current,
+                height: 30,
+                expand: true,
+                isLoading: isTesting && models.isEmpty
+            )
+            .opacity(models.isEmpty ? 0.6 : 1)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1422,7 +1434,7 @@ private struct ProviderDetailCard: View {
     @ViewBuilder private var statusPill: some View {
         switch store.result(for: provider) {
         case .testing:
-            StatusPill(text: "Testing…", tint: SP.text2, dot: SP.muted, fill: MagpieTheme.fg(0.06))
+            StatusPill(text: "Testing…", tint: SP.text2, dot: Color(red: 0.95, green: 0.6, blue: 0.05), fill: MagpieTheme.fg(0.06))
         case .success:
             StatusPill(text: store.latency(for: provider).map { "Connected · \($0) ms" } ?? "Connected")
         case .failure(let message):
@@ -1666,8 +1678,8 @@ private struct MCPServerCard: View {
                                 .font(.system(size: 12.5, design: .monospaced))
                                 .foregroundStyle(MagpieTheme.gray(0.87))
                                 .multilineTextAlignment(.center)
-                                .frame(width: 64, height: 30)
-                                .background(Capsule().fill(SP.fill))
+                                .frame(width: 64, height: 26)
+                                .aquaField()
                                 .onChange(of: port) { _, _ in manager.restart() }
                         }
                         permission(.browse, $capBrowse)
@@ -1782,5 +1794,30 @@ struct AboutSettingsView: View {
                 .foregroundStyle(SP.faint)
         }
         .frame(maxWidth: .infinity, minHeight: 548)
+    }
+}
+
+/// Small glossy app-style tile holding a white glyph (settings source list).
+private struct SourceListTile: View {
+    let icon: String
+    let color: Color
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        Image(systemName: icon)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 20, height: 20)
+            .background(
+                ZStack(alignment: .top) {
+                    shape.fill(LinearGradient(colors: [color.opacity(0.8), color], startPoint: .top, endPoint: .bottom))
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                        .frame(height: 9)
+                        .padding(.horizontal, 1.5)
+                        .padding(.top, 1)
+                    shape.strokeBorder(Color.black.opacity(0.22), lineWidth: 0.5)
+                }
+            )
     }
 }

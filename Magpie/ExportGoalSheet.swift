@@ -22,7 +22,7 @@ struct ExportGoalSheet: View {
     /// repo, once the user confirms. The caller opens the save panel and writes the pack.
     let onExport: (String, Bool) -> Void
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     private var isDarkMode: Bool { colorScheme == .dark }
     @AppStorage(AIFeatures.briefKey) private var briefAIEnabled = true
@@ -36,22 +36,7 @@ struct ExportGoalSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "shippingbox.and.arrow.backward")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.accent)
-                Text("Export “\(collectionName)”")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.bottom, 2)
-
-            Text("for \(target.menuLabel)")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(MagpieTheme.mutedInk)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.bottom, 2)
+            SheetHeader(title: "Export “\(collectionName)”", subtitle: "for \(target.menuLabel)")
 
             fieldLabel("What are you building?")
 
@@ -92,9 +77,12 @@ struct ExportGoalSheet: View {
                             Text("✦").font(.system(size: 12))
                         }
                         Text(isImproving ? "Improving…" : "Improve with AI")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundStyle(MagpieTheme.accent)
+                    .aquaSecondaryInk()
+                    .padding(.horizontal, 12)
+                    .frame(height: 24)
+                    .background(AquaSecondary(shape: Capsule()))
                 }
                 .buttonStyle(.microAnimated)
                 .disabled(isImproving)
@@ -141,60 +129,36 @@ struct ExportGoalSheet: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.microAnimated)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(MagpieTheme.ink.opacity(0.75))
+                    .aquaSecondaryInk()
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.06))
-                    )
+                    .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
 
-                Button("Export") {
+                Button {
                     let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
                     dismiss()
                     onExport(text, gitInit)
+                } label: {
+                    Text("Export")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .sheetPrimaryFace(enabled: true)
                 }
                 .buttonStyle(.microAnimated)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(MagpieTheme.accent)
-                )
             }
             .padding(.top, 2)
         }
-        .padding(20)
-        .frame(width: 460)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(MagpieTheme.paper)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(MagpieTheme.hairline, lineWidth: 1)
-                )
-        )
-        .magpieColorScheme()
+        .sheetCard(width: 460)
         .onAppear { isFocused = true }
     }
 
     private var fieldBackground: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(MagpieTheme.hairline, lineWidth: 1)
-            )
+        SheetFieldBackground(focused: isFocused)
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(MagpieTheme.mutedInk)
-            .textCase(.uppercase)
-            .tracking(0.7)
+        SheetFieldLabel(text)
     }
 
     /// Sends the current draft + a summary of the collection's materials to the

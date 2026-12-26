@@ -16,28 +16,20 @@ struct NewBoardSheet: View {
     let onCreate: (Board) -> Void
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     private var isDarkMode: Bool { colorScheme == .dark }
 
     @State private var title = ""
     @State private var details = ""
     @FocusState private var isFocused: Bool
+    @FocusState private var isDetailsFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "rectangle.3.group")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.accent)
-                Text("New Board")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.bottom, 4)
+            SheetHeader(title: "New Board", subtitle: "A canvas for arranging references, notes and shapes.")
 
-            fieldLabel("Board Name")
+            fieldLabel("Name")
             TextField("e.g. Landing, Logo, Color mood", text: $title)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -45,72 +37,49 @@ struct NewBoardSheet: View {
                 .focused($isFocused)
                 .onSubmit { create() }
                 .padding(8)
-                .background(fieldBackground)
+                .background(fieldBackground(focused: isFocused))
 
             fieldLabel("Description (optional)")
             TextEditor(text: $details)
                 .font(.system(size: 13))
                 .foregroundStyle(MagpieTheme.ink)
                 .scrollContentBackground(.hidden)
+                .focused($isDetailsFocused)
                 .padding(8)
                 .frame(height: 90)
-                .background(fieldBackground)
+                .background(fieldBackground(focused: isDetailsFocused))
 
             HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.microAnimated)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(MagpieTheme.ink.opacity(0.75))
+                    .aquaSecondaryInk()
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.06))
-                    )
+                    .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
 
-                Button("Create Board") { create() }
-                    .buttonStyle(.microAnimated)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(MagpieTheme.accent)
-                    )
+                Button { create() } label: {
+                    Text("Create Board")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .sheetPrimaryFace(enabled: true)
+                }
+                .buttonStyle(.microAnimated)
             }
             .padding(.top, 4)
         }
-        .padding(20)
-        .frame(width: 440)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(MagpieTheme.paper)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(MagpieTheme.hairline, lineWidth: 1)
-                )
-        )
-        .magpieColorScheme()
+        .sheetCard(width: 440)
         .onAppear { isFocused = true }
     }
 
-    private var fieldBackground: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(MagpieTheme.hairline, lineWidth: 1)
-            )
+    private func fieldBackground(focused: Bool) -> some View {
+        SheetFieldBackground(focused: focused)
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(MagpieTheme.mutedInk)
-            .textCase(.uppercase)
-            .tracking(0.7)
+        SheetFieldLabel(text)
     }
 
     private func create() {

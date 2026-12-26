@@ -38,8 +38,8 @@ extension View {
     }
 }
 
-/// "Collections / 6 collections · 48 saves" on the left, a glass "+ New …"
-/// pill on the right.
+/// "Collections / 6 collections · 48 saves" on the left, a secondary Aqua "+ New …"
+/// button on the right.
 struct PageHeader: View {
     let title: String
     let subtitle: String
@@ -66,11 +66,11 @@ struct PageHeader: View {
                     Text(actionTitle)
                         .font(.system(size: 14, weight: .semibold))
                 }
-                .foregroundStyle(PageCardStyle.title(isDarkMode))
+                .aquaSecondaryInk()
                 .padding(.leading, 13)
                 .padding(.trailing, 16)
                 .frame(height: 38)
-                .toolbarPill()
+                .background(AquaSecondaryCapsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(.microAnimated)

@@ -169,15 +169,15 @@ extension View {
     func menuPanelChrome(_ palette: MenuPalette = MenuPalette()) -> some View {
         self
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(palette.panel)
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(palette.stroke, lineWidth: 0.5)
             )
     }
@@ -187,9 +187,8 @@ extension View {
 private struct MenuDivider: View {
     let palette = MenuPalette()
     var body: some View {
-        Rectangle()
-            .fill(palette.divider)
-            .frame(height: 1)
+        // Etched, Aqua-style: dark line over a light one.
+        EtchedDivider()
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
     }
@@ -331,20 +330,21 @@ struct MenuRowLabel: View {
                     .font(.system(size: 11, weight: .bold))
             }
             if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(isHighlighted ? palette.detailHighlighted : palette.detail)
+                // Classic Aqua submenu arrow: a solid triangle.
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 8))
             }
         }
         .foregroundStyle(ink)
+        .shadow(color: isHighlighted ? MagpieTheme.aquaNavy.opacity(0.4) : .clear, radius: 0, y: -0.5)
         .padding(.horizontal, 9)
         .frame(height: 26)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isHighlighted
-                      ? (entry.isDestructive ? palette.destructiveHighlight : palette.highlight)
-                      : Color.clear)
-        )
+        .background {
+            // Glossy Aqua highlight bar (red for destructive rows).
+            if isHighlighted {
+                AquaHighlightBar(shape: RoundedRectangle(cornerRadius: 5, style: .continuous), destructive: entry.isDestructive)
+            }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -374,10 +374,7 @@ private struct NewCollectionMenuField: View {
                 .onExitCommand { isEditing = false }
                 .padding(.horizontal, 9)
                 .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(MagpieTheme.fg(0.08))
-                )
+                .aquaField(focused: focused)
                 .onAppear { DispatchQueue.main.async { focused = true } }
         } else {
             Button {

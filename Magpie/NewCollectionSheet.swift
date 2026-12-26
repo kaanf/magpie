@@ -16,7 +16,7 @@ struct NewCollectionSheet: View {
     let onCreate: (String) -> Void
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     private var isDarkMode: Bool { colorScheme == .dark }
 
@@ -33,18 +33,9 @@ struct NewCollectionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "folder.badge.plus")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.accent)
-                Text("New Collection")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.ink)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.bottom, 4)
+            SheetHeader(title: "New Collection", subtitle: "You can add saves to it now or later.")
 
-            fieldLabel("Collection Name")
+            fieldLabel("Name")
             TextField("e.g. Landing pages, Color mood, Buttons", text: $name)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -58,10 +49,6 @@ struct NewCollectionSheet: View {
                 Text("A collection with this name already exists.")
                     .font(.system(size: 11))
                     .foregroundStyle(Color(red: 0.90, green: 0.45, blue: 0.30))
-            } else {
-                Text("You can add saves to it now or later.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(MagpieTheme.mutedInk)
             }
 
             HStack(spacing: 12) {
@@ -69,39 +56,24 @@ struct NewCollectionSheet: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.microAnimated)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(MagpieTheme.ink.opacity(0.75))
+                    .aquaSecondaryInk()
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.06))
-                    )
+                    .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
 
-                Button("Create") { create() }
-                    .buttonStyle(.microAnimated)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(canCreate ? .white : MagpieTheme.mutedInk)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(canCreate ? MagpieTheme.accent : (isDarkMode ? Color.white.opacity(0.10) : Color.black.opacity(0.06)))
-                    )
-                    .disabled(!canCreate)
+                Button { create() } label: {
+                    Text("Create")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .sheetPrimaryFace(enabled: canCreate)
+                }
+                .buttonStyle(.microAnimated)
+                .disabled(!canCreate)
             }
             .padding(.top, 4)
         }
-        .padding(20)
-        .frame(width: 440)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(MagpieTheme.paper)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(MagpieTheme.hairline, lineWidth: 1)
-                )
-        )
-        .magpieColorScheme()
+        .sheetCard(width: 440)
         .onAppear { isFocused = true }
     }
 
@@ -110,20 +82,11 @@ struct NewCollectionSheet: View {
     }
 
     private var fieldBackground: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(MagpieTheme.hairline, lineWidth: 1)
-            )
+        SheetFieldBackground(focused: isFocused, invalid: isDuplicate)
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(MagpieTheme.mutedInk)
-            .textCase(.uppercase)
-            .tracking(0.7)
+        SheetFieldLabel(text)
     }
 
     private func create() {

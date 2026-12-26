@@ -11,7 +11,7 @@ import SwiftData
 
 struct AddMCPServerSheet: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
 
     @State private var name = ""
     @State private var command = ""
@@ -19,6 +19,8 @@ struct AddMCPServerSheet: View {
     @State private var notes = ""
     @FocusState private var isNameFocused: Bool
     @FocusState private var isEditorFocused: Bool
+    @FocusState private var isCommandFocused: Bool
+    @FocusState private var isNotesFocused: Bool
 
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty &&
@@ -31,12 +33,13 @@ struct AddMCPServerSheet: View {
 
             SheetFieldLabel("Name")
             TextField("e.g. filesystem, github, puppeteer", text: $name)
-                .sheetField()
+                .sheetField(focused: isNameFocused)
                 .focused($isNameFocused)
 
             SheetFieldLabel("Launch Command")
             TextField("npx -y @modelcontextprotocol/server-github", text: $command)
-                .sheetField()
+                .sheetField(focused: isCommandFocused)
+                .focused($isCommandFocused)
 
             SheetFieldLabel("Config JSON (optional)")
             TextEditor(text: $configJSON)
@@ -46,13 +49,14 @@ struct AddMCPServerSheet: View {
                 .focused($isEditorFocused)
                 .padding(8)
                 .frame(height: 120)
-                .background(SheetFieldBackground())
+                .background(SheetFieldBackground(focused: isEditorFocused))
                 .contentShape(Rectangle())
                 .onTapGesture { isEditorFocused = true }
 
             SheetFieldLabel("Notes (optional)")
             TextField("What this server is for", text: $notes)
-                .sheetField()
+                .sheetField(focused: isNotesFocused)
+                .focused($isNotesFocused)
 
             SheetFooter(
                 primaryTitle: "Save Server",

@@ -10,7 +10,7 @@ import SwiftData
 
 struct AddWebLinkSheet: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismiss) private var dismiss
 
     @Environment(\.colorScheme) private var colorScheme
     private var isDarkMode: Bool { colorScheme == .dark }
@@ -35,14 +35,7 @@ struct AddWebLinkSheet: View {
                 .focused($isFieldFocused)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isDarkMode ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .stroke(errorMessage.isEmpty ? MagpieTheme.hairline : Color.red.opacity(0.55), lineWidth: 1)
-                        )
-                )
+                .background(SheetFieldBackground(focused: isFieldFocused, invalid: !errorMessage.isEmpty))
                 .onChange(of: urlString) { _, _ in
                     errorMessage = ""
                 }

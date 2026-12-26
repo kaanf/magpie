@@ -66,9 +66,6 @@ enum MagpieTheme {
     /// Deep navy used for the gel's rim and the embossed shadow under its text.
     static let aquaNavy = Color(red: 3/255, green: 28/255, blue: 88/255)
 
-    /// Top inset that keeps content clear of the macOS window controls
-    /// (the red/yellow/green "traffic lights") on our hidden-title-bar window.
-    static let titleBarInset: CGFloat = 28
 
     // MARK: - Motion
     //
@@ -237,6 +234,100 @@ struct AquaGel<S: InsettableShape>: View {
     }
 }
 
+/// The secondary Aqua push button: the same lens as `AquaGel`, but clear
+/// instead of blue — the white/grey "non-default" button from classic
+/// Mac OS X dialogs (Cancel next to the blue OK). Grey rim · pale body that
+/// dips to grey in the middle · white gloss on the top half · soft white
+/// glow pooling at the bottom. In dark mode the same lens in graphite.
+/// Every secondary action uses it so it reads as a quieter sibling of the gel.
+struct AquaSecondary<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        GeometryReader { geo in
+            let h = geo.size.height
+            ZStack(alignment: .top) {
+                // Body: light top, greyest just below the middle, lifting again at the bottom.
+                shape.fill(LinearGradient(
+                    stops: dark
+                        ? [.init(color: Color(white: 0.34), location: 0),
+                           .init(color: Color(white: 0.22), location: 0.55),
+                           .init(color: Color(white: 0.27), location: 1)]
+                        : [.init(color: Color(white: 0.97), location: 0),
+                           .init(color: Color(white: 0.85), location: 0.55),
+                           .init(color: Color(white: 0.95), location: 1)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
+                // Caustic: light collecting at the bottom of the lens.
+                shape.fill(
+                    EllipticalGradient(
+                        colors: [Color.white.opacity(dark ? 0.16 : 0.95), Color.white.opacity(dark ? 0.04 : 0.3), .clear],
+                        center: .bottom,
+                        startRadiusFraction: 0,
+                        endRadiusFraction: 0.75
+                    )
+                )
+                // Inner shade under the top rim.
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.black.opacity(dark ? 0.35 : 0.14), .clear, Color.white.opacity(dark ? 0.12 : 0.7)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.5
+                )
+                .blur(radius: 0.8)
+                .clipShape(shape)
+                // Gloss: white reflection on the top half with a crisp lower edge.
+                Capsule()
+                    .fill(LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(dark ? 0.30 : 1.0), location: 0),
+                            .init(color: .white.opacity(dark ? 0.12 : 0.7), location: 0.45),
+                            .init(color: .white.opacity(dark ? 0.02 : 0.2), location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .frame(height: h * 0.47)
+                    .padding(.horizontal, max(4, h * 0.14))
+                    .padding(.top, 2)
+                // Rim: a soft grey edge.
+                shape.strokeBorder(Color.black.opacity(dark ? 0.55 : 0.26), lineWidth: 0.5)
+            }
+        }
+        .shadow(color: .black.opacity(dark ? 0.35 : 0.14), radius: 1.2, y: 1)
+    }
+}
+
+/// Secondary Aqua capsule (see `AquaSecondary`).
+struct AquaSecondaryCapsule: View {
+    var body: some View {
+        AquaSecondary(shape: Capsule())
+    }
+}
+
+extension View {
+    /// Text/glyph on the secondary Aqua button: dark grey with a white
+    /// emboss below in light mode, near-white with a dark drop in dark mode.
+    func aquaSecondaryInk() -> some View {
+        modifier(AquaSecondaryInk())
+    }
+}
+
+private struct AquaSecondaryInk: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        content
+            .foregroundStyle(dark ? Color(white: 0.92) : Color(white: 0.16))
+            .shadow(color: dark ? .black.opacity(0.6) : .white.opacity(0.85), radius: 0, y: dark ? -0.5 : 0.5)
+    }
+}
+
 extension View {
     /// Embossed white text/glyph on the Aqua gel (navy shade above, soft drop below).
     func aquaInk() -> some View {
@@ -367,24 +458,75 @@ struct LibraryAmbientBackground: View {
 final class WindowChrome {
     static let shared = WindowChrome()
 
-    /// In full screen there are no traffic lights, so the toolbar can sit higher.
+    /// In full screen there are no traffic lights, so the row needs no inset for them.
     fileprivate(set) var isFullScreen = false
+
+    // Golden Gate toolbar band: one 56 pt bar holding the traffic lights and
+    // the toolbar row side by side (design: Cape → "Golden Gate × Aqua" → 02).
+    static let bandHeight: CGFloat = 56
+    static let rowHeight: CGFloat = 38
+    /// Traffic lights' leading margin.
+    static let lightsLeading: CGFloat = 20
+
+    /// Top of every screen's 38 pt toolbar row (centred in the band).
+    var toolbarRowTop: CGFloat { (Self.bandHeight - Self.rowHeight) / 2 }
+    /// Extra leading room the row leaves for the traffic lights (after its
+    /// usual 20 pt padding). Zero in full screen, where there are none.
+    /// Height of the toolbar the window content starts under (Aqua sheets
+    /// drop from its lower edge).
+    var toolbarHeight: CGFloat { NativeToolbarExperiment.isOn ? 52 : Self.bandHeight }
+    var lightsInset: CGFloat { isFullScreen || NativeToolbarExperiment.isOn ? 0 : 66 }
 
     private var observers: [NSObjectProtocol] = []
 
     func observe(_ window: NSWindow) {
         // A window restored straight into full screen posts no notification.
         isFullScreen = window.styleMask.contains(.fullScreen)
+        layoutTrafficLights(window)
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
+        let relayout: (Notification) -> Void = { [weak self, weak window] _ in
+            guard let window else { return }
+            self?.layoutTrafficLights(window)
+        }
         observers = [
             center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
                 self?.isFullScreen = true
             },
-            center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+            center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 self?.isFullScreen = false
+                if let window { self?.layoutTrafficLights(window) }
             },
+            // AppKit puts the buttons back on resize/activation: re-apply.
+            center.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main, using: relayout),
+            center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main, using: relayout),
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main, using: relayout),
+            center.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main, using: relayout),
         ]
+    }
+
+    /// Centres the traffic lights vertically in the toolbar band (the same
+    /// technique Electron uses for `trafficLightPosition`): grow the titlebar
+    /// container to the band's height and place the three buttons inside it.
+    func layoutTrafficLights(_ window: NSWindow) {
+        guard !window.styleMask.contains(.fullScreen),
+              !NativeToolbarExperiment.isOn,
+              let close = window.standardWindowButton(.closeButton),
+              let mini = window.standardWindowButton(.miniaturizeButton),
+              let zoom = window.standardWindowButton(.zoomButton),
+              let container = close.superview?.superview else { return }
+        let height = Self.bandHeight
+        var frame = container.frame
+        frame.size.height = height
+        frame.origin.y = window.frame.height - height
+        container.frame = frame
+        let spacing = mini.frame.origin.x - close.frame.origin.x
+        for (i, button) in [close, mini, zoom].enumerated() {
+            var origin = button.frame.origin
+            origin.x = Self.lightsLeading + CGFloat(i) * (spacing > 0 ? spacing : 20)
+            origin.y = (height - button.frame.height) / 2
+            button.setFrameOrigin(origin)
+        }
     }
 }
 

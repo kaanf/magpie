@@ -41,7 +41,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 
 ### Библиотека (вкладка Library)
 - Masonry-сетка (Pinterest-style), колонки 2–6 через слайдер
-- **Тулбар — одна строка** (второй строки больше нет). Справа — БЕЗ капсулы-фона,
+- **Тулбар — одна строка** (второй строки больше нет) на **отдельной полосе** Golden Gate 56 pt (`ToolbarBand` в `GalleryGridView.swift`: непрозрачный градиент + линия снизу; без живого блюра). Светофор — НАСТОЯЩИЕ системные кнопки, по центру полосы в одной строке с тулбаром: `WindowChrome.layoutTrafficLights` увеличивает `NSTitlebarContainerView` до 56 pt и ставит кнопки (приём Electron `trafficLightPosition`), переприменяется на resize/key/screen/выход из full screen. НЕ NSToolbar/`.toolbar` (на Golden Gate даёт стеклянные капсулы и мешает кликам). Строка любого экрана: `WindowChrome.shared.toolbarRowTop` + `.padding(.leading, lightsInset)`. Поиск — точно по центру. В окне настроек — системные кнопки через `NSWindow.standardWindowButton(_:for:)` (`AquaTrafficLights`), не рисованные. «My Library» — `AquaPopUpLabel`, поиск — `.aquaSearchField`, разделители — `EtchedDivider`. Справа — БЕЗ капсулы-фона,
   как тулбар просмотра ассета (плоские иконки 14pt `gray(0.73)`, тонкие разделители
   `fg(0.12)`): «+ Add» │ кнопка **View** (`slider.horizontal.3`, только на вкладке Library) │
   тема, настройки. View открывает одну панель-поповер (`viewPanel`): Show
@@ -101,7 +101,17 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   главный поток укладывается (обновление ≤2 мс), остаточные хитчи — на
   стороне рендера/GPU; запись экрана сама добавляет пропуски кадров.
 - Поиск — плоская капсула (заливка `fg(0.06)`, без тени), расширяется при фокусе, подсказка ⌘F.
-  Вкладки Library/Collections/Boards — без подложки-трека, видна только активная капсула
+  Вкладки Library/Collections/Boards — НЕ в тулбаре, а в **плавающем доке внизу по центру**
+  (`navigationDock` → `LeopardSegmented` в `GalleryGridView.swift`): сегментированный
+  контрол в стиле Mac OS X Leopard (текстурный тулбар) — одна глянцевая капсула (светлая
+  тема — серебро, тёмная — графит), равные сегменты, гравированные разделители и подписи;
+  выбранный сегмент «вдавлен» (`LeopardPressedFill`: тёмный графит + внутренняя тень) —
+  ОДНА заливка на весь контрол, сдвигается `offset` по индексу и перекрывает соседние
+  разделители (НЕ `matchedGeometryEffect` — с ним заливка съезжала влево на каждом сегменте). **Графит, НЕ синий** — синий Aqua-гель только у «+ Add»
+  (решение владельца). Без живого блюра (пересчитывался бы на каждом кадре скролла). Контент оставляет снизу `dockClearance` (112).
+  **Затухание краёв постоянное** (`ScrollEdgeFade`, `.scrollEdgeFade()`): сверху 28 pt
+  прямо под тулбаром (НЕ включается по скроллу — решение владельца; в покое его занимает
+  верхний отступ контента), снизу 96 pt — карточки растворяются под доком.
 - Смена темы — кроссфейд снимка окна (`ThemeTransition` в `Theme.swift`, GPU, 0.18 с);
   менять тему только через `ThemeStore.shared.setMode` / `toggle()`
 - Меню Magpie: «About Magpie» и «Settings… ⌘,» открывают внутриоконные настройки
@@ -444,6 +454,25 @@ API умеет лишь операции с библиотекой (не про�
 - **Переключатели — только Aqua** (`GlassToggle` в `SettingsView.swift`): вкл. —
   синий гель `AquaGel`, выкл. — вдавленный серый жёлоб, ручка — белая «жемчужина».
   Для `Toggle` с подписью — `.toggleStyle(.aqua)` / `.aquaCompact`. Никаких `.switch`.
+- **Дизайн-система «Golden Gate × Aqua»** (макет — Cape → Magpie → страница «Golden Gate × Aqua»;
+  код — `AquaKit.swift` + `AquaGel`/`AquaSecondary` в `ContentView.swift`). Скелет Golden Gate
+  (macOS 27: сайдбар до края окна, настоящий тулбар, спокойные плоские поверхности, радиусы
+  6 поля · 9 меню · 10 группы · 12 карточки · 16 окна), материалы Aqua — ТОЛЬКО на контролах:
+  - главное действие — синий гель `AquaGel` (`GelPillButton`, `.sheetPrimaryFace`, 1–2 на экран);
+  - второстепенное — линза `AquaSecondary` + `.aquaSecondaryInk()` (`GhostPillButton`, Cancel, «+ New …»);
+  - выбранное — вдавленный серый `AquaPressed`, НЕ синий (сегменты, провайдер, открытая кнопка View);
+  - поля ввода — `AquaFieldBezel` / `.aquaField(focused:)` / `.aquaSearchField`, `SheetFieldBackground`;
+  - `AquaSegmented` (за ним `GlassSegmented`, `ViewPanelSegments`), `AquaPopUpLabel` (серый торец,
+    не синий — решение владельца), `AquaStepper`, `AquaBead` (цвета), `AquaLED` (`StatusPill`),
+    `EtchedDivider`, `AquaGroupBox` (`SettingsGroup`), `AquaTrafficLights` (окно настроек);
+  - синяя полоса `AquaHighlightBar` — только строки меню и сайдбар настроек (одобренное исключение).
+  - диалоги — `.aquaSheet` (`AquaSheet.swift`), НЕ системный `.sheet`: лист выезжает из-под тулбара
+    (верхние углы прямые, нижние 12), затемнение всегда во всё окно и только меняет прозрачность;
+    тело — `.sheetCard()`, заголовок — `SheetHeader(title:subtitle:)`, подписи — `SheetFieldLabel`.
+  - эксперимент: `-nativeToolbar YES` — системный тулбар macOS с нашими Aqua-контролами
+    (`sharedBackgroundVisibility(.hidden)`, macOS 26+); по умолчанию — своя полоса.
+  Пинстрайпы/брашед-метал за контентом не использовать. Следующий этап: просмотр ассета,
+  инспектор (поля/чипы), доски.
 - **Тени — только шкала `.elevation(.low|.mid|.high)`** (`Theme.swift`), никаких
   ad-hoc `.shadow`. В светлой теме тени очень слабые. Меню и панели с обводкой —
   без тени (инспектор, контекст-меню). Исключения: тень для читаемости текста
@@ -458,7 +487,9 @@ API умеет лишь операции с библиотекой (не про�
 ```
 Magpie/
 ├── MagpieApp.swift            — точка входа, ModelContainer (+ восстановление БД, зум-команды)
-├── ContentView.swift            — корневой вью, тема (MagpieTheme), кривые анимации, UI-зум
+├── ContentView.swift            — корневой вью, тема (MagpieTheme), кривые анимации, UI-зум, AquaGel/AquaSecondary
+├── AquaKit.swift                — контролы «Golden Gate × Aqua» (поля, сегменты, pop-up, степпер, LED, меню-подсветка)
+├── AquaSheet.swift              — Aqua-диалоги (`.aquaSheet`): выезжают из-под нижнего края тулбара, затемнение, Esc; закрытие — `@Environment(\.sheetDismiss)`
 ├── AssetItem.swift              — SwiftData-модель ассета + AssetType
 ├── AssetCollection.swift        — SwiftData-модель коллекции (реальный объект)
 ├── NewCollectionSheet.swift     — диалог создания коллекции (название)

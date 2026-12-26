@@ -330,8 +330,10 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     @ViewBuilder let header: () -> Header
 
     private static var contentSpace: String { "virtualMasonryContent" }
-    private static var topPadding: CGFloat { 8 }
-    private static var bottomPadding: CGFloat { 32 }
+    // Top: the content starts below the fixed top fade (`ScrollEdgeFade`).
+    // Bottom: clear of the floating navigation dock.
+    private static var topPadding: CGFloat { ScrollEdgeFade.topHeight }
+    private static var bottomPadding: CGFloat { GalleryGridView.dockClearance }
     private static var sidePadding: CGFloat { 28 }
 
     /// The layout currently on screen. Lags `layout` by one frame during a

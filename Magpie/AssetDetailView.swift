@@ -594,7 +594,8 @@ struct AssetDetailView: View {
         }
         .frame(height: 38)
         .padding(.horizontal, 20)
-        .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
+        .padding(.leading, WindowChrome.shared.lightsInset)
+        .padding(.top, WindowChrome.shared.toolbarRowTop)
         .padding(.bottom, 14)
         .background(
             // Scrim keeps toolbar icons readable over the ambient backdrop

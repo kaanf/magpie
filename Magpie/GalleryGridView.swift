@@ -331,8 +331,12 @@ struct GalleryGridView: View {
         let visibleAssets = filteredAssets
         return ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 0) {
-                // Top toolbar
-                topBar
+                // Top toolbar (or, in the experiment, macOS's own toolbar).
+                if NativeToolbarExperiment.isOn {
+                    nativeToolbarHost
+                } else {
+                    topBar
+                }
 
                 // Content
                 ZStack {
@@ -364,6 +368,7 @@ struct GalleryGridView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .overlay(alignment: .bottom) { navigationDock }
 
             if selectedAsset != nil {
                 AssetDetailView(
@@ -446,32 +451,32 @@ struct GalleryGridView: View {
         ) { result in
             handleFileImport(result: result)
         }
-        .sheet(isPresented: $showWebLinkSheet) {
+        .aquaSheet(isPresented: $showWebLinkSheet) {
             AddWebLinkSheet()
         }
-        .sheet(isPresented: $showCodeSnippetSheet) {
+        .aquaSheet(isPresented: $showCodeSnippetSheet) {
             AddCodeSnippetSheet()
         }
-        .sheet(isPresented: $showMCPServerSheet) {
+        .aquaSheet(isPresented: $showMCPServerSheet) {
             AddMCPServerSheet()
         }
-        .sheet(isPresented: $showSkillSheet) {
+        .aquaSheet(isPresented: $showSkillSheet) {
             AddSkillSheet()
         }
-        .sheet(isPresented: $showNewBoardSheet) {
+        .aquaSheet(isPresented: $showNewBoardSheet) {
             NewBoardSheet(projectName: "") { newBoard in
                 withAnimation(MagpieTheme.overlayMotion) { openBoard = newBoard }
             }
         }
-        .sheet(isPresented: $showNewCollectionSheet) {
+        .aquaSheet(isPresented: $showNewCollectionSheet) {
             NewCollectionSheet(existingNames: collectionNames) { _ in }
         }
-        .sheet(item: $designLanguageTarget) { target in
+        .aquaSheet(item: $designLanguageTarget) { target in
             if let collection = activeCollections.first(where: { $0.name == target.name }) {
                 DesignLanguageSheet(collection: collection, assets: assets(inCollection: target.name))
             }
         }
-        .sheet(item: $pendingExport) { pending in
+        .aquaSheet(item: $pendingExport) { pending in
             ExportGoalSheet(target: pending.target, collectionName: pending.name, assets: pending.assets) { goal, gitInit in
                 ContextPackExporter.export(
                     projectName: pending.name,
@@ -525,6 +530,7 @@ struct GalleryGridView: View {
                     cardMenu = .collection(name: name, point: CGPoint(x: 330, y: 230))
                 }
             case "add": showAddMenu = true
+            case "newCollection": selectedTab = .collections; showNewCollectionSheet = true
             case "library": showLibraryMenu = true
             case "collections": selectedTab = .collections
             case "boards": selectedTab = .spaces
@@ -642,38 +648,82 @@ struct GalleryGridView: View {
 
     private var topBar: some View {
         VStack(spacing: 0) {
-            // Row 1 sits under the traffic lights (as in Manather): library
-            // switcher + search on the left, tab capsule centred, app actions
-            // on the right. When the window gets narrow the tabs move right
-            // of the left group, then drop their labels — they never overlap.
-            // Tabs always centred; the search field is dropped when it can't
-            // sit beside them, and the tabs lose their labels only as a last
-            // resort. Decided in one layout pass (no measured @State).
+            // One row under the traffic lights: library switcher + search on
+            // the left, app actions on the right. The Library / Collections /
+            // Boards tabs live in the floating dock at the bottom of the window
+            // (`navigationDock`). The search field is dropped when the window is
+            // too narrow for it. Decided in one layout pass (no measured @State).
+            // Search sits in the exact centre: the two side groups get equal
+            // flexible widths.
             ViewThatFits(in: .horizontal) {
-                CenteredToolbarRow {
+                HStack(spacing: 12) {
                     HStack(spacing: 12) {
+                        lightsDivider
                         brandMark
-                        searchControl
                     }
-                    topSegmentedControl(compact: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    searchControl
                     appActions
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                CenteredToolbarRow {
+                HStack(spacing: 12) {
+                    lightsDivider
                     brandMark
-                    topSegmentedControl(compact: false)
-                    appActions
-                }
-                CenteredToolbarRow {
-                    brandMark
-                    topSegmentedControl(compact: true)
+                    Spacer(minLength: 16)
                     appActions
                 }
             }
             .frame(height: 38)
             .padding(.horizontal, 20)
-            .padding(.top, WindowChrome.shared.isFullScreen ? 18 : MagpieTheme.titleBarInset + 4)
-            .padding(.bottom, 14)
+            .padding(.leading, WindowChrome.shared.lightsInset)
+            .padding(.top, WindowChrome.shared.toolbarRowTop)
+            .padding(.bottom, WindowChrome.bandHeight - WindowChrome.rowHeight - WindowChrome.shared.toolbarRowTop)
         }
+        // Golden Gate discrete toolbar: a real bar from the window's top edge
+        // (traffic lights included) with a hairline under it. The content's
+        // fixed top fade starts right at its lower edge (see `scrollEdgeFade`).
+        .background(ToolbarBand().ignoresSafeArea(edges: .top))
+    }
+
+
+
+    /// Etched divider between the traffic lights and the library pop-up.
+    @ViewBuilder private var lightsDivider: some View {
+        if !WindowChrome.shared.isFullScreen {
+            EtchedDivider(vertical: true, length: 20)
+        }
+    }
+
+    // MARK: - Native toolbar experiment (`-nativeToolbar YES`)
+
+    /// Holds macOS's own toolbar + search field, and keeps the content clear
+    /// of it (the window content runs under the title bar).
+    private var nativeToolbarHost: some View {
+        Color.clear
+            .frame(height: 52)
+            .toolbar {
+                // macOS lays the bar out (lights, drag, overflow); every item
+                // drops the system glass capsule and draws our Aqua control.
+                ToolbarItem(placement: .navigation) {
+                    libraryMenu
+                }
+                .withoutToolbarGlass()
+                ToolbarItem(placement: .principal) {
+                    searchControl
+                }
+                .withoutToolbarGlass()
+                ToolbarItem(placement: .automatic) {
+                    appActions
+                }
+                .withoutToolbarGlass()
+            }
+            // Our band (top-lit gradient + hairline) instead of the
+            // system's toolbar material.
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .background(alignment: .bottom) {
+                ToolbarBand()
+                    .frame(height: 52)
+            }
     }
 
     // MARK: - Search (Manather's field, always open)
@@ -699,16 +749,8 @@ struct GalleryGridView: View {
         Button {
             withAnimation(MagpieTheme.menuMotion) { showLibraryMenu.toggle() }
         } label: {
-            HStack(spacing: 5) {
-                Text(currentLibraryName)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.3))
-            }
-            .contentShape(Rectangle())
+            // Aqua pop-up button: lens capsule + etched double-arrow cap.
+            AquaPopUpLabel(title: currentLibraryName, height: 28)
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -733,7 +775,7 @@ struct GalleryGridView: View {
             )
             // Hang just below the "My Library" capsule.
             .padding(.leading, 20)
-            .padding(.top, MagpieTheme.titleBarInset + 4 + 38 + 2)
+            .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 2)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topLeading)))
         }
         .onExitCommand { closeLibraryMenu() }
@@ -790,70 +832,23 @@ struct GalleryGridView: View {
         }
     }
 
-    private func topSegmentedControl(compact: Bool) -> some View {
-        HStack(spacing: 2) {
-            ForEach(MainTab.allCases) { tab in
-                let isSelected = selectedTab == tab
+    // MARK: - Navigation dock (bottom)
 
-                let textColor: Color = {
-                    if isSelected {
-                        return isDarkMode ? Color(white: 0.07) : Color.white
-                    } else {
-                        return isDarkMode ? Color.white.opacity(0.8) : Color(white: 0.07).opacity(0.85)
-                    }
-                }()
+    /// Room the scrolling content leaves under its last row so it can be
+    /// scrolled clear of the floating dock.
+    static let dockClearance: CGFloat = 112
 
-                Button {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        selectedTab = tab
-                    }
-                } label: {
-                    tabLabel(for: tab, compact: compact)
-                        .foregroundStyle(textColor)
-                        .padding(.horizontal, compact ? 13 : 15)
-                        .frame(height: 30)
-                        .background(
-                            // The active capsule is a single shared shape that
-                            // slides between tabs instead of popping in place.
-                            ZStack {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(isDarkMode ? Color.white.opacity(0.94) : Color(white: 0.07))
-                                        .elevation(.low)
-                                        .matchedGeometryEffect(id: "activeTabCapsule", in: animationNamespace)
-                                }
-                            }
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+    /// Floating dock at the bottom centre: Library / Collections / Boards,
+    /// drawn as a Leopard-style textured segmented control (`LeopardSegmented`).
+    /// Graphite, not blue: the Aqua blue gel stays reserved for "+ Add".
+    private var navigationDock: some View {
+        LeopardSegmented(
+            tabs: MainTab.allCases,
+            selection: selectedTab
+        ) { tab in
+            withAnimation(MagpieTheme.uiMotion) { selectedTab = tab }
         }
-        // No track behind the tabs: only the active capsule shows, like the
-        // flat toolbar icons beside it.
-        .padding(3)
-    }
-
-    @ViewBuilder
-    private func tabLabel(for tab: MainTab, compact: Bool) -> some View {
-        HStack(spacing: 7) {
-            switch tab {
-            case .library:
-                Image(systemName: "books.vertical.fill")
-                    .font(.system(size: 11, weight: .semibold))
-            case .collections:
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 11, weight: .semibold))
-            case .spaces:
-                Image(systemName: "rectangle.3.group.fill")
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            if !compact {
-                Text(tab.rawValue)
-                    .font(.system(size: 13, weight: .semibold))
-            }
-        }
-        .help(tab.rawValue)
+        .padding(.bottom, 22)
     }
 
     /// Right-hand group: Aqua "+ Add" │ View │ theme · settings. Plain icons
@@ -1022,7 +1017,7 @@ struct GalleryGridView: View {
             )
             // Hang under the toolbar capsule, right-aligned with it.
             .padding(.trailing, 20)
-            .padding(.top, MagpieTheme.titleBarInset + 4 + 38 + 2)
+            .padding(.top, WindowChrome.shared.toolbarRowTop + 38 + 2)
             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
         }
         .onExitCommand { closeAddMenu() }
@@ -1131,7 +1126,7 @@ struct GalleryGridView: View {
                 isDarkMode: isDarkMode
             ) { showNewCollectionSheet = true }
             .padding(.horizontal, 32)
-            .padding(.top, 10)
+            .padding(.top, 22)
 
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 20) {
@@ -1176,10 +1171,10 @@ struct GalleryGridView: View {
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 32)
-                .padding(.top, 28)
-                .padding(.bottom, 32)
+                .padding(.top, ScrollEdgeFade.topHeight)
+                .padding(.bottom, Self.dockClearance)
             }
-            .scrollTopFade()
+            .scrollEdgeFade()
         }
     }
 
@@ -1220,7 +1215,7 @@ struct GalleryGridView: View {
                 Spacer()
             }
             .padding(.horizontal, 24)
-            .padding(.top, 14)
+            .padding(.top, 24)
             .padding(.bottom, 6)
 
             // Title row + actions
@@ -1317,7 +1312,7 @@ struct GalleryGridView: View {
                 isDarkMode: isDarkMode
             ) { showNewBoardSheet = true }
             .padding(.horizontal, 32)
-            .padding(.top, 10)
+            .padding(.top, 22)
 
             GeometryReader { geo in
                 // Three columns like the design; two when the window is narrow.
@@ -1354,10 +1349,10 @@ struct GalleryGridView: View {
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 32)
-                    .padding(.top, 28)
-                    .padding(.bottom, 32)
+                    .padding(.top, ScrollEdgeFade.topHeight)
+                    .padding(.bottom, Self.dockClearance)
                 }
-                .scrollTopFade()
+                .scrollEdgeFade()
             }
         }
     }
@@ -1454,9 +1449,7 @@ struct GalleryGridView: View {
 
     /// Same hairline as the asset viewer's toolbar divider.
     private var pillDivider: some View {
-        RoundedRectangle(cornerRadius: 0.5)
-            .fill(MagpieTheme.fg(0.12))
-            .frame(width: 1, height: 16)
+        EtchedDivider(vertical: true, length: 18)
             .padding(.horizontal, 8)
     }
 
@@ -1478,17 +1471,19 @@ struct GalleryGridView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(MagpieTheme.gray(showViewPanel ? 0.9 : 0.73))
                 .frame(width: 28, height: 28)
-                .background(
-                    Circle().fill(Color.primary.opacity(showViewPanel ? 0.08 : 0))
-                )
+                .background {
+                    // Open panel = the button stays pressed in (grey, not blue).
+                    if showViewPanel { AquaPressed(shape: Circle()) }
+                }
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
+                        // Glossy Mail-style count badge.
                         Text("\(count)")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(minWidth: 13, minHeight: 13)
-                            .background(Circle().fill(MagpieTheme.accent))
-                            .offset(x: 2, y: -1)
+                            .frame(minWidth: 14, minHeight: 14)
+                            .background(AquaBead(color: Color(red: 0.89, green: 0.22, blue: 0.17), size: 14))
+                            .offset(x: 3, y: -2)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
@@ -1518,12 +1513,17 @@ struct GalleryGridView: View {
             }
 
             viewPanelSection("Color", trailing: activeColorFilter == nil ? nil : AnyView(
-                Button("Clear") {
+                Button {
                     withAnimation(MagpieTheme.uiMotion) { activeColorFilter = nil }
+                } label: {
+                    Text("Clear")
+                        .font(.system(size: 11, weight: .semibold))
+                        .aquaSecondaryInk()
+                        .padding(.horizontal, 9)
+                        .frame(height: 18)
+                        .background(AquaSecondary(shape: Capsule()))
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(MagpieTheme.accent)
+                .buttonStyle(.microAnimated)
             )) {
                 HStack(spacing: 0) {
                     ForEach(BaseColor.allCases) { base in
@@ -1556,8 +1556,6 @@ struct GalleryGridView: View {
                 }
                 Spacer()
                 columnStepper
-                    .padding(.horizontal, 2)
-                    .background(Capsule().fill(Color.primary.opacity(0.05)))
             }
         }
         .padding(16)
@@ -1587,23 +1585,24 @@ struct GalleryGridView: View {
         }
     }
 
+    /// Aqua number well + stepper.
     private var columnStepper: some View {
-        let ink = isDarkMode ? Color.white.opacity(0.7) : Color(red: 85/255, green: 85/255, blue: 90/255)
         let columns = Int(self.columns.count)
-        return HStack(spacing: 2) {
-            stepperButton("minus", enabled: columns > columnLimits.lowerBound, help: "Fewer columns") { setColumns(columns - 1) }
-            HStack(spacing: 5) {
-                Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 11, weight: .medium))
-                Text("\(columns)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .monospacedDigit()
-            }
-            .foregroundStyle(ink)
-            .frame(minWidth: 40)
-            stepperButton("plus", enabled: columns < columnLimits.upperBound, help: "More columns") { setColumns(columns + 1) }
+        return HStack(spacing: 5) {
+            Text("\(columns)")
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .frame(width: 40, height: 24)
+                .aquaField()
+            AquaStepper(
+                canIncrement: columns < columnLimits.upperBound,
+                canDecrement: columns > columnLimits.lowerBound,
+                height: 24,
+                onIncrement: { setColumns(columns + 1) },
+                onDecrement: { setColumns(columns - 1) }
+            )
+            .help("Columns")
         }
-        .foregroundStyle(ink)
     }
 
     /// Column counts the user can pick (gaps tighten with density).
@@ -1614,19 +1613,6 @@ struct GalleryGridView: View {
         withAnimation(VirtualMasonryMotion.settle) {
             columns.count = Double(min(limits.upperBound, max(limits.lowerBound, value)))
         }
-    }
-
-    private func stepperButton(_ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 26, height: 26)
-                .contentShape(Circle())
-                .opacity(enabled ? 1 : 0.3)
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .help(help)
     }
 
     // MARK: - Masonry Grid
@@ -1683,7 +1669,7 @@ struct GalleryGridView: View {
                 contextTarget = ContextTarget(asset: asset, point: point)
             }
         }
-        .scrollTopFade()
+        .scrollEdgeFade()
     }
 
     // MARK: - Collection Stack Cards (library header row)
@@ -2323,23 +2309,11 @@ struct GallerySearchField: View {
         .padding(.leading, 12)
         .padding(.trailing, 7)
         // Grows a little while typing, like Finder's search.
-        .frame(width: focused || !text.isEmpty ? 236 : 184, height: 32)
+        .frame(width: focused || !text.isEmpty ? 236 : 184, height: 28)
         .contentShape(Capsule())
         .onTapGesture { isFocused.wrappedValue = true }
-        // Flat, quiet field (no pill shadow) — matches the borderless toolbar.
-        .background(
-            Capsule().fill(MagpieTheme.fg(focused ? 0.09 : (isHovered ? 0.08 : 0.06)))
-        )
-        .overlay(
-            // Focus ring: a soft accent rim instead of the system blue box.
-            Capsule()
-                .strokeBorder(MagpieTheme.accent.opacity(focused ? (dark ? 0.7 : 0.55) : 0), lineWidth: 1.5)
-                .padding(-1)
-        )
-        .overlay(
-            Capsule()
-                .strokeBorder(Color.primary.opacity(isHovered && !focused ? 0.08 : 0), lineWidth: 1)
-        )
+        // Aqua search well: inset white capsule, blue glow while focused.
+        .aquaSearchField(focused: focused)
         .onHover { isHovered = $0 }
         .onChange(of: focused) { _, isNowFocused in
             if isNowFocused { startClickMonitor() } else { stopClickMonitor() }
@@ -2396,40 +2370,14 @@ struct ViewPanelSegments<Option: Hashable & Identifiable>: View {
     let label: (Option) -> String
     let onSelect: (Option) -> Void
 
-    @Namespace private var namespace
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options) { option in
-                let isSelected = option == selection
-                Button { onSelect(option) } label: {
-                    Text(label(option))
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 26)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
-                                    .elevation(.low)
-                                    .matchedGeometryEffect(id: "segment", in: namespace)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06))
-        )
-        .animation(MagpieTheme.uiMotion, value: selection)
+        AquaSegmented(
+            labels: options.map(label),
+            selectedIndex: options.firstIndex(of: selection),
+            height: 26,
+            fill: true,
+            fontSize: 11.5
+        ) { onSelect(options[$0]) }
     }
 }
 
@@ -2442,14 +2390,12 @@ struct ColorFilterSwatch: View {
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(base.swatch)
-                .frame(width: 14, height: 14)
+            AquaBead(color: base.swatch, size: 18)
                 .padding(3)
                 .overlay(
-                    // Selection ring with a small gap around the swatch.
+                    // Selection ring with a small gap around the bead (neutral).
                     Circle()
-                        .strokeBorder(Color.primary.opacity(isActive ? 0.75 : 0), lineWidth: 1.5)
+                        .strokeBorder(Color.primary.opacity(isActive ? 0.6 : 0), lineWidth: 1.5)
                 )
                 .scaleEffect(isHovered && !isActive ? 1.15 : 1.0)
                 .animation(MagpieTheme.microMotion, value: isHovered)
@@ -2463,74 +2409,278 @@ struct ColorFilterSwatch: View {
     }
 }
 
-/// Three-part toolbar row: leading group, centred middle, trailing group.
-/// Its ideal width is what it needs to keep the middle exactly centred, so
-/// `ViewThatFits` can fall back to a slimmer row instead of shifting it.
-struct CenteredToolbarRow: Layout {
-    var gap: CGFloat = 12
+// MARK: - Scroll edge fades
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        guard sizes.count == 3 else { return .zero }
-        let needed = 2 * (max(sizes[0].width, sizes[2].width) + gap) + sizes[1].width
-        let height = sizes.map(\.height).max() ?? 0
-        return CGSize(width: proposal.width.map { max($0, 0) } ?? needed, height: height)
-    }
+/// Fixed fades on a scroll view's top and bottom edges. The top one sits
+/// right under the toolbar and is always on (not switched on by scrolling):
+/// at rest the content's top padding fills it, so nothing looks faded; while
+/// scrolling, cards dissolve into the toolbar instead of being cut off. The
+/// bottom one lets cards dissolve behind the floating navigation dock. The
+/// gradient mask is composited on the GPU, so it adds no per-card work.
+struct ScrollEdgeFade: ViewModifier {
+    /// Content inside a faded scroll view starts this far down.
+    static let topHeight: CGFloat = 28
+    static let bottomHeight: CGFloat = 96
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 3 else { return }
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(sizes[0]))
-        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(sizes[1]))
-        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(sizes[2]))
-    }
-}
-
-
-// MARK: - Scroll top fade
-
-/// Fades content out over the top edge of a scroll view once it has been
-/// scrolled, so cards dissolve into the toolbar instead of being cut off.
-/// At rest (offset 0) nothing is faded. The gradient mask is composited on the
-/// GPU, so it adds no per-card work.
-struct ScrollTopFade: ViewModifier {
-    var height: CGFloat = 72
-    @State private var isScrolled = false
-
-    /// smoothstep(t) = t²(3 − 2t), sampled at 9 points.
-    private static let easedStops: [(location: CGFloat, alpha: Double)] = (0...8).map { i in
+    /// smoothstep(t) = t²(3 − 2t), sampled at 9 points, so the fade has no
+    /// visible start or end line.
+    private static let easedStops: [Gradient.Stop] = (0...8).map { i in
         let t = Double(i) / 8
-        return (CGFloat(t), t * t * (3 - 2 * t))
+        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: CGFloat(t))
     }
 
     func body(content: Content) -> some View {
-        content
-            .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top > 2
-            } action: { _, scrolled in
-                withAnimation(.easeOut(duration: 0.2)) { isScrolled = scrolled }
+        content.mask {
+            VStack(spacing: 0) {
+                LinearGradient(stops: Self.easedStops, startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.topHeight)
+                Rectangle()
+                LinearGradient(stops: Self.easedStops, startPoint: .bottom, endPoint: .top)
+                    .frame(height: Self.bottomHeight)
             }
-            .mask {
-                VStack(spacing: 0) {
-                    // Eased stops (smoothstep) instead of a linear ramp, so the
-                    // fade has no visible start or end line.
-                    LinearGradient(
-                        stops: Self.easedStops.map {
-                            .init(color: .black.opacity(isScrolled ? $0.alpha : 1), location: $0.location)
-                        },
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: height)
-                    Rectangle()
-                }
-            }
+        }
     }
 }
 
 extension View {
-    func scrollTopFade(height: CGFloat = 72) -> some View {
-        modifier(ScrollTopFade(height: height))
+    func scrollEdgeFade() -> some View {
+        modifier(ScrollEdgeFade())
     }
 }
 
+// MARK: - Toolbar band
+
+/// The library window's toolbar surface (Golden Gate): a calm top-lit
+/// gradient, opaque (no live blur), ending in a hairline with a light line
+/// under it so the bar reads as one piece of the window.
+private struct ToolbarBand: View {
+    var body: some View {
+        LinearGradient(
+            colors: [
+                MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(white: 0.2)),
+                MagpieTheme.adaptive(light: Color(white: 0.945), dark: Color(white: 0.15)),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                Rectangle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.14), dark: Color.black.opacity(0.6))).frame(height: 1)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Leopard segmented control (dock)
+
+/// The navigation dock as a Mac OS X Leopard textured segmented control:
+/// one glossy capsule split into equal segments by etched dividers; the
+/// selected segment is pressed in (`LeopardPressedFill`) and slides between
+/// segments. Labels are engraved: a 1 px light
+/// line under dark text, a 1 px dark line over light text.
+/// Light theme = silver track, dark theme = graphite track.
+private struct LeopardSegmented: View {
+    let tabs: [MainTab]
+    let selection: MainTab
+    let onSelect: (MainTab) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    static let segmentWidth: CGFloat = 132
+    static let dividerWidth: CGFloat = 2
+    static let height: CGFloat = 34
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let selected = tabs.firstIndex(of: selection) ?? 0
+        HStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                if index > 0 {
+                    // Dividers touching the pressed segment are hidden: its own
+                    // dark edges take their place.
+                    divider(dark)
+                        .opacity(index == selected || index - 1 == selected ? 0 : 1)
+                }
+                LeopardSegment(
+                    tab: tab,
+                    shortcut: index + 1,
+                    isSelected: tab == selection
+                ) { onSelect(tab) }
+            }
+        }
+        .frame(height: Self.height)
+        .background(alignment: .leading) {
+            // One pressed fill for the whole control, slid by offset: it
+            // covers its segment plus the 2 pt dividers on either side (the
+            // capsule clips the overhang at the ends).
+            ZStack(alignment: .leading) {
+                track(dark)
+                LeopardPressedFill(dark: dark)
+                    .frame(width: Self.segmentWidth + 2 * Self.dividerWidth)
+                    .offset(x: CGFloat(selected) * (Self.segmentWidth + Self.dividerWidth) - Self.dividerWidth)
+            }
+        }
+        // The pressed segment is a plain rectangle; the track's capsule
+        // rounds it at the ends.
+        .clipShape(Capsule(style: .continuous))
+        .overlay(
+            // Glossy top edge.
+            Capsule(style: .continuous)
+                .inset(by: 1)
+                .stroke(
+                    LinearGradient(
+                        colors: [Color.white.opacity(dark ? 0.14 : 0.9), Color.white.opacity(0)],
+                        startPoint: .top, endPoint: .center
+                    ),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.black.opacity(dark ? 0.65 : 0.32), lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        .elevation(.mid)
+    }
+
+    /// Silver (light) / graphite (dark) gloss with a soft split at the middle.
+    private func track(_ dark: Bool) -> some View {
+        let w: [Double] = dark ? [0.30, 0.245, 0.205, 0.17] : [0.99, 0.94, 0.885, 0.84]
+        return LinearGradient(
+            stops: [
+                .init(color: Color(white: w[0]), location: 0),
+                .init(color: Color(white: w[1]), location: 0.48),
+                .init(color: Color(white: w[2]), location: 0.52),
+                .init(color: Color(white: w[3]), location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
+
+    /// Etched divider: a dark line with a light one beside it.
+    private func divider(_ dark: Bool) -> some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(Color.black.opacity(dark ? 0.55 : 0.22))
+            Rectangle().fill(Color.white.opacity(dark ? 0.06 : 0.55))
+        }
+        .frame(width: Self.dividerWidth)
+        .padding(.vertical, 1)
+    }
+}
+
+private struct LeopardSegment: View {
+    let tab: MainTab
+    let shortcut: Int
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var icon: String {
+        switch tab {
+        case .library: return "books.vertical"
+        case .collections: return "folder"
+        case .spaces: return "rectangle.3.group"
+        }
+    }
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: isSelected ? icon + ".fill" : icon)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(tab.rawValue)
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(labelColor(dark))
+            // Engraved label (1 px highlight, part of the Aqua control look).
+            .shadow(color: engraveColor(dark), radius: 0, y: engraveOffset(dark))
+            .frame(width: LeopardSegmented.segmentWidth, height: LeopardSegmented.height)
+            .background {
+                if !isSelected && isHovered {
+                    Rectangle().fill(Color.white.opacity(dark ? 0.05 : 0.22))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(LeopardPressStyle())
+        .onHover { isHovered = $0 }
+        .animation(MagpieTheme.microMotion, value: isHovered)
+        .help("\(tab.rawValue)  ⌘\(shortcut)")
+    }
+
+    private func labelColor(_ dark: Bool) -> Color {
+        if isSelected { return Color.white.opacity(0.96) }
+        return dark ? Color.white.opacity(0.78) : Color(white: 0.2)
+    }
+
+    /// Light text gets a dark line above it; dark text a light line below.
+    private func engraveColor(_ dark: Bool) -> Color {
+        if isSelected || dark { return Color.black.opacity(0.55) }
+        return Color.white.opacity(0.85)
+    }
+
+    private func engraveOffset(_ dark: Bool) -> CGFloat {
+        isSelected || dark ? -1 : 1
+    }
+}
+
+/// The pressed-in segment: dark graphite, darker at the top, with an inner
+/// top shadow and hard dark edges where it meets the track.
+private struct LeopardPressedFill: View {
+    let dark: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(LinearGradient(
+                colors: [Color(white: dark ? 0.06 : 0.34), Color(white: dark ? 0.13 : 0.50)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [Color.black.opacity(dark ? 0.5 : 0.35), Color.black.opacity(0)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 6)
+            }
+            .overlay {
+                HStack {
+                    Rectangle().frame(width: 1)
+                    Spacer(minLength: 0)
+                    Rectangle().frame(width: 1)
+                }
+                .foregroundStyle(Color.black.opacity(dark ? 0.6 : 0.3))
+            }
+    }
+}
+
+/// Darkens a segment while the mouse is held down, like a real Aqua control.
+private struct LeopardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay(Rectangle().fill(Color.black.opacity(configuration.isPressed ? 0.12 : 0)))
+    }
+}
+
+/// Experiment: macOS's own toolbar instead of the custom Golden Gate band.
+/// Launch with `-nativeToolbar YES` (read once at launch).
+enum NativeToolbarExperiment {
+    static let isOn = UserDefaults.standard.bool(forKey: "nativeToolbar")
+}
+
+extension ToolbarContent {
+    /// Drops the system's Liquid Glass capsule behind a toolbar item (macOS 26+)
+    /// so the item can draw its own Aqua control.
+    @ToolbarContentBuilder
+    func withoutToolbarGlass() -> some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            self.sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
