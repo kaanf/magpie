@@ -63,6 +63,10 @@ struct CardLayerCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ view: CardCanvasView, context: Context) {
+        ScrollProbe.measure(.update) { apply(to: view, context: context) }
+    }
+
+    private func apply(to view: CardCanvasView, context: Context) {
         view.onSelect = onSelect
         view.onHover = onHover
         // Reading the card fields here (inside updateNSView) lets SwiftUI
@@ -185,6 +189,24 @@ final class CardCanvasView: NSView {
     private var hovered: UUID?
     private var pressed: UUID?
     private var scrollObserver: NSObjectProtocol?
+    /// While the grid scrolls the hovered card is still tracked (right-click,
+    /// dust frame) but not drawn lifted: cards sliding under a still pointer
+    /// would otherwise pop up one after another. Back 0.25 s after it stops.
+    private var hoverQuiet = false
+    private var hoverQuietEnd: DispatchWorkItem?
+    /// Thumbnails waiting to be put on screen (see `enqueue`).
+    private var pendingShows: [ObjectIdentifier: PendingShow] = [:]
+    private var showLink: CADisplayLink?
+    private var lastScroll: CFTimeInterval = 0
+    private var lastMotion: CFTimeInterval = 0
+
+    struct PendingShow {
+        weak var card: CardLayer?
+        let image: NSImage
+        let path: String
+        let fade: Bool
+        let pixels: Int
+    }
 
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -204,6 +226,10 @@ final class CardCanvasView: NSView {
     func teardown() {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         scrollObserver = nil
+        hoverQuietEnd?.cancel()
+        showLink?.invalidate()
+        showLink = nil
+        pendingShows = [:]
         cards.values.forEach { $0.cancelLoad() }
     }
 
@@ -232,10 +258,11 @@ final class CardCanvasView: NSView {
             scrollObserver = NotificationCenter.default.addObserver(
                 forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshHoverFromPointer() }
+                MainActor.assumeIsolated { self?.didScroll() }
             }
         }
         viewDidChangeBackingProperties()
+        ScrollProbe.attach(to: self) { [weak self] in self?.cards.count ?? 0 }
         if let space = window?.colorSpace?.cgColorSpace, ThumbnailPipeline.displayColorSpace == nil {
             ThumbnailPipeline.displayColorSpace = space
         }
@@ -253,6 +280,7 @@ final class CardCanvasView: NSView {
 
         let startsMotion = motion.map { $0.token != lastMotionToken } ?? false
         if let motion { lastMotionToken = motion.token }
+        if startsMotion { lastMotion = CACurrentMediaTime() }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -264,6 +292,7 @@ final class CardCanvasView: NSView {
         let ids = Set(newItems.map(\.asset.id))
         for (id, card) in cards where !ids.contains(id) {
             card.cancelLoad()
+            dropPending(card)
             card.removeFromSuperlayer()
             cards[id] = nil
         }
@@ -275,6 +304,8 @@ final class CardCanvasView: NSView {
                 card = existing
             } else {
                 card = CardLayer()
+                card.canvas = self
+                ScrollProbe.note(.newLayer)
                 card.setContentsScale(backing)
                 content.addSublayer(card)
                 cards[id] = card
@@ -378,12 +409,15 @@ final class CardCanvasView: NSView {
             return
         }
         if let old = hovered {
-            cards[old]?.setHovered(false, dark: dark, selected: old == selectedID)
+            if !hoverQuiet { cards[old]?.setHovered(false, dark: dark, selected: old == selectedID) }
             CardFrameTracker.frames[old] = nil
         }
         hovered = id
         if let id {
-            cards[id]?.setHovered(true, dark: dark, selected: id == selectedID)
+            if !hoverQuiet {
+                ScrollProbe.note(.hover)
+                cards[id]?.setHovered(true, dark: dark, selected: id == selectedID)
+            }
             reportFrame(of: id)
         }
         onHover?(id.flatMap { id in items.first { $0.asset.id == id }?.asset })
@@ -397,6 +431,106 @@ final class CardCanvasView: NSView {
         let r = convert(frame, to: nil)
         let height = content.bounds.height
         CardFrameTracker.frames[id] = CGRect(x: r.minX, y: height - r.maxY, width: r.width, height: r.height)
+    }
+
+    // MARK: Scrolling
+
+    private func didScroll() {
+        lastScroll = CACurrentMediaTime()
+        if !hoverQuiet {
+            hoverQuiet = true
+            if let hovered { cards[hovered]?.setHovered(false, dark: dark, selected: hovered == selectedID) }
+        }
+        // Keep tracking the card under the pointer (no lift drawn).
+        refreshHoverFromPointer()
+        hoverQuietEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.endHoverQuiet() }
+        }
+        hoverQuietEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: end)
+    }
+
+    private func endHoverQuiet() {
+        hoverQuiet = false
+        refreshHoverFromPointer()
+        if interactive, let hovered {
+            cards[hovered]?.setHovered(true, dark: dark, selected: hovered == selectedID)
+        }
+    }
+
+    // MARK: Thumbnail queue
+
+    /// Pixels of new thumbnails put on screen per frame while the grid moves.
+    /// Each new image is uploaded to the GPU in the frame it first shows; a
+    /// fast scroll used to bring several large ones in the same frame, and
+    /// that frame was late. At least one image always goes per frame.
+    private static let pixelsPerFrame = 2_400_000
+
+    /// The grid is scrolling or re-arranging (uploads are spread out then).
+    private var isMoving: Bool {
+        let now = CACurrentMediaTime()
+        return now - lastScroll < 0.15 || now - lastMotion < 0.5
+    }
+
+    /// Called by a card when its thumbnail is ready. Shown at once when the
+    /// grid is still; otherwise queued and shown over the next frames,
+    /// cards nearest the middle of the screen first.
+    fileprivate func enqueue(_ card: CardLayer, image: NSImage, path: String, fade: Bool) {
+        let pixels: Int
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            pixels = cg.width * cg.height
+        } else {
+            pixels = Int(image.size.width * image.size.height * 4)
+        }
+        pendingShows[ObjectIdentifier(card)] = PendingShow(card: card, image: image, path: path, fade: fade, pixels: pixels)
+        if isMoving {
+            startShowLink()
+        } else {
+            drainShows(budget: .max)
+        }
+    }
+
+    fileprivate func dropPending(_ card: CardLayer) {
+        pendingShows[ObjectIdentifier(card)] = nil
+    }
+
+    private func startShowLink() {
+        if showLink == nil {
+            let link = displayLink(target: self, selector: #selector(showTick(_:)))
+            link.add(to: .main, forMode: .common)
+            showLink = link
+        }
+        showLink?.isPaused = false
+    }
+
+    @objc private func showTick(_ link: CADisplayLink) {
+        drainShows(budget: isMoving ? Self.pixelsPerFrame : .max)
+        if pendingShows.isEmpty { link.isPaused = true }
+    }
+
+    private func drainShows(budget: Int) {
+        guard !pendingShows.isEmpty else { return }
+        let center = CGPoint(x: visibleRect.midX, y: visibleRect.midY)
+        let ordered = pendingShows.sorted { a, b in
+            distance(a.value.card, to: center) < distance(b.value.card, to: center)
+        }
+        var spent = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (key, show) in ordered {
+            if spent > 0, spent + show.pixels > budget { break }
+            pendingShows[key] = nil
+            guard let card = show.card, card.superlayer != nil else { continue }
+            card.present(show.image, path: show.path, fade: show.fade)
+            spent += show.pixels
+        }
+        CATransaction.commit()
+    }
+
+    private func distance(_ card: CardLayer?, to point: CGPoint) -> CGFloat {
+        guard let card else { return .greatestFiniteMagnitude }
+        return abs(card.position.y - point.y) + abs(card.position.x - point.x) * 0.25
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -428,7 +562,10 @@ final class CardCanvasView: NSView {
 
 // MARK: - One card
 
-private final class CardLayer: CALayer {
+final class CardLayer: CALayer {
+    /// The canvas that puts this card's thumbnails on screen (see
+    /// `CardCanvasView.enqueue`). nil = show directly.
+    weak var canvas: CardCanvasView?
     /// Rounded, clipped card surface. Scaled on hover (the outer layer
     /// carries the FLIP transform, so the two never fight).
     private let body = CALayer()
@@ -604,6 +741,7 @@ private final class CardLayer: CALayer {
         if path == loadedPath, loadedBucket >= wanted { return }
         if let requested, requested.path == path, requested.bucket >= wanted { return }
         if path != loadedPath {
+            canvas?.dropPending(self)
             image.contents = nil
             loadedPath = nil
             loadedBucket = 0
@@ -625,7 +763,24 @@ private final class CardLayer: CALayer {
         }
     }
 
+    /// Records the thumbnail as this card's and hands it to the canvas, which
+    /// puts it on screen now or within a few frames (`present`).
     private func show(_ nsImage: NSImage, path: String, bucket: Int, fade: Bool) {
+        loadedPath = path
+        loadedBucket = bucket
+        if let canvas {
+            canvas.enqueue(self, image: nsImage, path: path, fade: fade)
+        } else {
+            present(nsImage, path: path, fade: fade)
+        }
+    }
+
+    /// Sets the thumbnail as contents. A late image fades in only when the
+    /// card is empty and on screen (one still below the fold just has it).
+    func present(_ nsImage: NSImage, path: String, fade wantsFade: Bool) {
+        guard path == loadedPath else { return }
+        ScrollProbe.note(.thumb)
+        let fade = wantsFade && image.contents == nil && isOnScreen
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if fade {
@@ -637,8 +792,11 @@ private final class CardLayer: CALayer {
         image.contents = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) ?? nsImage
         image.backgroundColor = nil
         CATransaction.commit()
-        loadedPath = path
-        loadedBucket = bucket
+    }
+
+    private var isOnScreen: Bool {
+        guard let canvas else { return true }
+        return canvas.visibleRect.intersects(frame)
     }
 
     private static func bestCached(path: String, wanted: Int) -> (image: NSImage, bucket: Int)? {
@@ -785,7 +943,7 @@ private final class CardLayer: CALayer {
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
         renderer.scale = backing
-        guard let cgImage = renderer.cgImage else { return }
+        guard let cgImage = ScrollProbe.measure(.raster, { renderer.cgImage }) else { return }
         raster.frame = CGRect(origin: .zero, size: size)
         raster.contentsScale = backing
         raster.contents = cgImage

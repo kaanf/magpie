@@ -403,6 +403,7 @@ private struct VirtualMasonryGridBody<Header: View>: View {
         .onScrollGeometryChange(for: ChunkWindow.self) { [canvasOriginY] geo in
             ChunkWindow(visible: geo.visibleRect, originY: canvasOriginY)
         } action: { _, new in
+            ScrollProbe.note(.window)
             window = new
         }
         .onChange(of: layout.key) { _, _ in apply(layout) }
