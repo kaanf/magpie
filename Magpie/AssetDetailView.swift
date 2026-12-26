@@ -29,6 +29,8 @@ struct AssetDetailView: View {
     let assets: [AssetItem]
     /// Where the asset was opened from (a collection's name); nil = the active library.
     var contextTitle: String? = nil
+    /// This view's width once the window's inspector has finished sliding.
+    var settledWidth: CGFloat? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Library.dateCreated) private var libraries: [Library]
@@ -41,8 +43,6 @@ struct AssetDetailView: View {
     @State private var lastOffset: CGSize = .zero
 
     @State private var loadedImage: NSImage? = nil
-    /// Pre-blurred 64 px backdrop (see `ViewerBackdrop`).
-    @State private var backdrop: CGImage? = nil
     @State private var isLoading = false
     /// The viewer's full width; with `showInspector` it gives the image's
     /// final fit width before SwiftUI's slide animation gets there.
@@ -106,38 +106,8 @@ struct AssetDetailView: View {
             }
         }
         .ignoresSafeArea(edges: Self.ignoredEdges)
-        .background(
-            ZStack {
-                MagpieTheme.adaptive(light: MagpieTheme.viewerBackground, dark: Color.black)
-
-                if let backdrop {
-                    // Blurred once off the main thread, stretched by the GPU.
-                    ViewerBackdropLayer(image: backdrop)
-                } else {
-                    // Fallback ambient gradient if no image is available (e.g. code snippets)
-                    LinearGradient(
-                        colors: [
-                            MagpieTheme.adaptive(light: Color(white: 0.97), dark: Color(red: 0.05, green: 0.08, blue: 0.12)),
-                            MagpieTheme.adaptive(light: Color(red: 0.95, green: 0.95, blue: 0.94), dark: Color(red: 0.02, green: 0.03, blue: 0.05))
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
-
-                // Vignette gradient for readability
-                LinearGradient(
-                    colors: [
-                        MagpieTheme.adaptive(light: Color.white.opacity(0.65), dark: Color.black.opacity(0.65)),
-                        MagpieTheme.adaptive(light: Color.white.opacity(0.15), dark: Color.black.opacity(0.15)),
-                        MagpieTheme.adaptive(light: Color.white.opacity(0.70), dark: Color.black.opacity(0.70))
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .ignoresSafeArea(edges: Self.ignoredEdges)
-        )
+        // No background here: the blurred backdrop is ViewerStageBackdrop, under
+        // the library's cards (GalleryGridView), so it never covers them.
         .onAppear {
             loadImage()
             installKeyMonitor()
@@ -275,6 +245,7 @@ struct AssetDetailView: View {
     /// The image area's width once the inspector slide settles (stage minus
     /// its 48 pt side padding); nil until the viewer has been measured.
     private var imageFitWidth: CGFloat? {
+        if let settledWidth { return max(1, settledWidth - 96) }
         guard viewerWidth > 0 else { return nil }
         // In macOS's toolbar mode the window inspector already narrows us.
         let insetForInspector = showInspector && !NativeToolbarExperiment.isOn ? InspectorView.width : 0
@@ -787,7 +758,6 @@ struct AssetDetailView: View {
         // For non-local files, loadedImage is nil
         if asset.relativeFilePath.isEmpty {
             self.loadedImage = nil
-            self.backdrop = nil
             return
         }
 
@@ -803,18 +773,9 @@ struct AssetDetailView: View {
         } else {
             self.isLoading = true
         }
-        if let cachedBackdrop = ViewerBackdrop.cached(for: path) {
-            self.backdrop = cachedBackdrop
-        }
 
         loadTask = Task {
-            if ViewerBackdrop.cached(for: path) == nil {
-                let blurred = await ViewerBackdrop.image(for: path)
-                guard !Task.isCancelled, self.selectedAsset?.id == assetID else { return }
-                self.backdrop = blurred
-            }
-
-            // Then the full-resolution image for the foreground.
+            // The full-resolution image for the foreground.
             let img = await ImageCache.shared.fullImageAsync(for: path)
             guard !Task.isCancelled, self.selectedAsset?.id == assetID else { return }
             self.loadedImage = img

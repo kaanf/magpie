@@ -276,6 +276,7 @@ final class CardCanvasView: NSView {
         let backing = window?.backingScaleFactor ?? 2
         let themeChanged = newDark != dark
         dark = newDark
+        let previousSelected = selectedID
         selectedID = newSelected
 
         let startsMotion = motion.map { $0.token != lastMotionToken } ?? false
@@ -345,6 +346,16 @@ final class CardCanvasView: NSView {
         }
         CATransaction.commit()
 
+        // The viewer opens and closes through the selection (HeroTransition).
+        if hasUpdated {
+            if previousSelected == nil, let id = newSelected {
+                viewerOpened(id)
+            } else if let id = previousSelected, newSelected == nil {
+                viewerClosed(id)
+            }
+        }
+        hasUpdated = true
+
         if newInteractive != interactive {
             interactive = newInteractive
             if interactive { refreshHoverFromPointer() } else { setHovered(nil) }
@@ -377,6 +388,144 @@ final class CardCanvasView: NSView {
         var t = CATransform3DMakeTranslation(a.x, a.y, 0)
         t = CATransform3DScale(t, s, s, 1)
         return CATransform3DTranslate(t, -a.x, -a.y, 0)
+    }
+
+    // MARK: Viewer transition (HeroTransition.swift)
+
+    private var hasUpdated = false
+    /// The asset the viewer was just opened on, until the viewer claims it.
+    private var openingID: UUID?
+    private var openingTime: CFTimeInterval = 0
+    /// Cards pushed out while the viewer is open.
+    private var scattered: Set<UUID> = []
+    /// The card whose flying copy stands in for it.
+    private var heroHiddenID: UUID?
+
+    /// Cards on (or just around) the screen.
+    private var onScreenItems: [Item] {
+        let visible = visibleRect.insetBy(dx: -40, dy: -120)
+        return items.filter { $0.frame.intersects(visible) }
+    }
+
+    /// The camera's centre: the card's centre when it is on screen.
+    private func anchor(for id: UUID) -> CGPoint {
+        if let frame = items.first(where: { $0.asset.id == id })?.frame, visibleRect.intersects(frame) {
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+        return CGPoint(x: visibleRect.midX, y: visibleRect.midY)
+    }
+
+    /// How hard the opened card shoves the others aside: by how much its image
+    /// grows in the viewer.
+    private func push(for id: UUID) -> CGFloat {
+        let card = items.first { $0.asset.id == id }?.frame.size ?? CGSize(width: 240, height: 240)
+        return HeroMotion.push(card: card, stage: viewerStage.size)
+    }
+
+    /// Where the viewer's image area will be, in canvas coordinates: the grid
+    /// minus the stage padding (AssetDetailView.stage). The viewer always opens
+    /// with its inspector closed.
+    private var viewerStage: CGRect {
+        // In macOS's toolbar mode the grid also runs under the toolbar.
+        let windowTop = window?.contentView.map { $0.bounds.height } ?? 0
+        let gridTop = convert(visibleRect, to: nil).maxY
+        let covered = max(0, WindowChrome.shared.toolbarHeight - max(0, windowTop - gridTop))
+        return CGRect(x: visibleRect.minX + 48, y: visibleRect.minY + covered + 36,
+                      width: max(200, visibleRect.width - 96),
+                      height: max(200, visibleRect.height - covered - 140))
+    }
+
+    /// The card's shape fitted into the viewer's stage, in window coordinates.
+    private func viewerEstimate(for card: CGSize) -> CGRect {
+        let stage = viewerStage
+        let scale = min(stage.width / card.width, stage.height / card.height)
+        let size = CGSize(width: card.width * scale, height: card.height * scale)
+        return convert(CGRect(x: stage.midX - size.width / 2, y: stage.midY - size.height / 2,
+                              width: size.width, height: size.height), to: nil)
+    }
+
+    private func viewerOpened(_ id: UUID) {
+        openingID = id
+        openingTime = CACurrentMediaTime()
+        HeroTransition.shared.canvas = self
+        guard HeroMotion.allowed, window != nil else { return }
+        setHovered(nil)
+        let anchor = anchor(for: id), push = push(for: id)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for item in onScreenItems {
+            guard let card = cards[item.asset.id] else { continue }
+            let center = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            card.scatter(HeroMotion.pushed(center: center, anchor: anchor, push: push))
+            scattered.insert(item.asset.id)
+        }
+        // Other types have no flying image; their viewer just fades in.
+        if let item = items.first(where: { $0.asset.id == id }), item.asset.assetType == .image,
+           item.frame.width > 0, item.frame.height > 0 {
+            HeroTransition.shared.takeOff(canvas: self, assetID: id, towards: viewerEstimate(for: item.frame.size), dark: dark)
+        }
+        CATransaction.commit()
+    }
+
+    private func viewerClosed(_ id: UUID) {
+        openingID = nil
+        // The card the viewer was opened from: after ←/→ another one closes.
+        if let heroHiddenID { setHeroHidden(heroHiddenID, false) }
+        guard HeroMotion.allowed else {
+            restoreScattered()
+            return
+        }
+        let anchor = anchor(for: id), push = push(for: id)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // Everything on screen gathers in, even cards that were not pushed out
+        // (another spot after ←/→ in the viewer): the camera pulls back.
+        var ids = Set(onScreenItems.map(\.asset.id))
+        ids.formUnion(scattered)
+        for itemID in ids {
+            guard let card = cards[itemID], let item = items.first(where: { $0.asset.id == itemID }) else { continue }
+            let center = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            card.gather(from: HeroMotion.pushed(center: center, anchor: anchor, push: push))
+        }
+        scattered = []
+        CATransaction.commit()
+        HeroTransition.shared.startClose(canvas: self, assetID: id)
+    }
+
+    private func restoreScattered() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for id in scattered { cards[id]?.resetScatter() }
+        scattered = []
+        CATransaction.commit()
+    }
+
+    /// The viewer asks once whether it was just opened on `id` from here.
+    func takeOpening(_ id: UUID) -> Bool {
+        guard openingID == id, CACurrentMediaTime() - openingTime < 0.6 else { return false }
+        openingID = nil
+        return true
+    }
+
+    /// The card's pixels and window frame, when it is on screen with a
+    /// thumbnail.
+    func heroSource(for id: UUID) -> HeroSource? {
+        guard window != nil, let item = items.first(where: { $0.asset.id == id }),
+              visibleRect.intersects(item.frame),
+              let contents = cards[id]?.heroContents else { return nil }
+        return HeroSource(contents: contents, windowRect: convert(item.frame, to: nil))
+    }
+
+    var isDark: Bool { dark }
+
+    /// Hides the card while its flying copy is in the air.
+    func setHeroHidden(_ id: UUID, _ hidden: Bool) {
+        heroHiddenID = hidden ? id : (heroHiddenID == id ? nil : heroHiddenID)
+        guard let card = cards[id] else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        card.isHidden = hidden
+        CATransaction.commit()
     }
 
     // MARK: Hover and clicks
@@ -417,6 +566,7 @@ final class CardCanvasView: NSView {
             if !hoverQuiet {
                 ScrollProbe.note(.hover)
                 cards[id]?.setHovered(true, dark: dark, selected: id == selectedID)
+                prepareBackdrop(id)
             }
             reportFrame(of: id)
         }
@@ -456,6 +606,19 @@ final class CardCanvasView: NSView {
         refreshHoverFromPointer()
         if interactive, let hovered {
             cards[hovered]?.setHovered(true, dark: dark, selected: hovered == selectedID)
+            prepareBackdrop(hovered)
+        }
+    }
+
+    /// The viewer's blurred background is made while the pointer is on the card
+    /// (at the latest on mouse down), from the thumbnail already on screen.
+    private func prepareBackdrop(_ id: UUID) {
+        guard let asset = items.first(where: { $0.asset.id == id })?.asset else { return }
+        switch asset.assetType {
+        case .image, .gif, .video, .webLink:
+            ViewerBackdrop.prepare(asset.relativeFilePath, pixels: cards[id]?.heroContents)
+        case .codeSnippet, .mcpServer, .skill:
+            break
         }
     }
 
@@ -549,6 +712,7 @@ final class CardCanvasView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard interactive else { pressed = nil; return }
         pressed = item(at: convert(event.locationInWindow, from: nil))?.asset.id
+        if let pressed { prepareBackdrop(pressed) }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -666,6 +830,57 @@ final class CardLayer: CALayer {
             fade.toValue = 1
             add(fade, forKey: "appear")
         }
+    }
+
+    // MARK: Viewer transition
+
+    /// Pushed out while the viewer opens: moves to `target` and fades.
+    func scatter(_ target: CATransform3D) {
+        let shown = presentation() ?? self
+        removeAnimation(forKey: "flip")
+        let move = HeroMotion.spring("transform")
+        move.fromValue = NSValue(caTransform3D: shown.transform)
+        move.toValue = NSValue(caTransform3D: target)
+        transform = target
+        add(move, forKey: "scatter")
+        let fade = HeroMotion.fade(duration: HeroMotion.fadeOut)
+        fade.fromValue = shown.opacity
+        fade.toValue = 0
+        opacity = 0
+        add(fade, forKey: "scatterFade")
+    }
+
+    /// Back into place while the viewer closes, from `start` (the pushed-out
+    /// spot), or from where it is now when the push-out is still running.
+    func gather(from start: CATransform3D) {
+        let shown = presentation() ?? self
+        let from = animation(forKey: "scatter") != nil ? shown.transform : start
+        let move = HeroMotion.spring("transform")
+        move.fromValue = NSValue(caTransform3D: from)
+        move.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        transform = CATransform3DIdentity
+        add(move, forKey: "scatter")
+        let fade = HeroMotion.fade(duration: HeroMotion.fadeIn)
+        // A card that never left (opacity 1, nothing running) fades in from 0.
+        let wasOut = animation(forKey: "scatterFade") != nil || opacity < 1
+        fade.fromValue = wasOut ? shown.opacity : 0
+        fade.toValue = 1
+        opacity = 1
+        add(fade, forKey: "scatterFade")
+    }
+
+    func resetScatter() {
+        removeAnimation(forKey: "scatter")
+        removeAnimation(forKey: "scatterFade")
+        transform = CATransform3DIdentity
+        opacity = 1
+    }
+
+    /// The thumbnail on screen, for the viewer transition's flying copy.
+    var heroContents: CGImage? {
+        guard let contents = image.contents,
+              CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+        return (contents as! CGImage)
     }
 
     // MARK: Content

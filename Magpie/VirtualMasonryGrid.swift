@@ -409,7 +409,16 @@ private struct VirtualMasonryGridBody<Header: View>: View {
             window = new
         }
         .onChange(of: layout.key) { _, _ in apply(layout) }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { gridFrame = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            gridFrame = frame
+            // A grid that appears after an empty screen (launch, switching
+            // library) can get its only scroll geometry from a first pass with
+            // zero height: just the first row was drawn until a scroll.
+            if tracker.visible.height < 1, frame.height > 1 {
+                tracker.visible.size = frame.size
+                window = ChunkWindow(visible: tracker.visible, originY: canvasOriginY)
+            }
+        }
         .onAppear { magnify.install() }
         .onDisappear {
             magnify.remove()
@@ -449,7 +458,7 @@ private struct VirtualMasonryGridBody<Header: View>: View {
             scale: liveScale,
             anchor: scaleAnchor,
             // No hover or clicks while the grid zooms or re-arranges.
-            interactive: pinch == nil && frozen == nil,
+            interactive: pinch == nil && frozen == nil && selectedID == nil,
             selectedID: selectedID,
             thumbnailSize: thumbnailSize,
             onSelect: onSelect,

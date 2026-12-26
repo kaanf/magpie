@@ -174,7 +174,10 @@ struct GalleryGridView: View {
     /// for the viewer / for a board's Library panel. Kept here, at the root,
     /// so it follows the screen on top at once (a closing screen fades out
     /// for ~0.4 s and no longer updates).
-    @State private var detailInspectorOpen = true
+    @State private var detailInspectorOpen = false
+    /// Full window width, and whether the library is held at it (HeroTransition).
+    @State private var windowWidth: CGFloat = 0
+    @State private var libraryPinned = false
     @State private var boardLibraryOpen = false
     @State private var boardPanelBridge = BoardPanelBridge()
     /// The screen whose inspector content is shown; kept while it collapses.
@@ -339,6 +342,34 @@ struct GalleryGridView: View {
         }
     }
 
+    /// The library's width while the viewer's inspector takes part of the window.
+    private var libraryPinnedWidth: CGFloat? {
+        guard NativeToolbarExperiment.isOn, windowWidth > 0,
+              selectedAsset != nil || libraryPinned else { return nil }
+        return windowWidth
+    }
+
+    /// The viewer's width once the inspector has finished sliding, so the image
+    /// can fly straight to its final spot.
+    private var viewerSettledWidth: CGFloat? {
+        guard NativeToolbarExperiment.isOn, windowWidth > 0 else { return nil }
+        return windowWidth - (detailInspectorOpen ? InspectorView.width : 0)
+    }
+
+    private var libraryHideAnimation: Animation? {
+        guard selectedAsset != nil else { return nil }
+        guard HeroMotion.allowed else { return .easeOut(duration: 0.15) }
+        return .linear(duration: 0.05 * HeroMotion.slow).delay(HeroMotion.fadeOut * HeroMotion.slow)
+    }
+
+    private var viewerTransition: AnyTransition {
+        guard HeroMotion.allowed else { return .opacity }
+        return .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.15 * HeroMotion.slow)),
+            removal: .opacity.animation(.easeOut(duration: HeroMotion.viewerOut * HeroMotion.slow))
+        )
+    }
+
     var body: some View {
         // Compute the filtered + sorted list once per render and reuse it for the
         // empty check, the grid layout and the detail view. Previously each of
@@ -346,6 +377,11 @@ struct GalleryGridView: View {
         // layout pass (e.g. while resizing the window) — the main source of lag.
         let visibleAssets = filteredAssets
         return ZStack(alignment: .bottomTrailing) {
+            // The viewer's blurred background, under the library's cards.
+            ViewerStageBackdrop(path: selectedAsset?.relativeFilePath)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
             VStack(spacing: 0) {
                 // The window's toolbar (MagpieToolbar: our band, or macOS's own
                 // toolbar with `-nativeToolbar YES`).
@@ -380,8 +416,23 @@ struct GalleryGridView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The viewer is see-through (its background lies below): once
+                // the cards have left, nothing of the library may show or take
+                // clicks. Back at once on close, for the cards flying in.
+                .animation(libraryHideAnimation) { $0.opacity(selectedAsset == nil ? 1 : 0) }
             }
-            .overlay(alignment: .bottom) { navigationDock }
+            .allowsHitTesting(selectedAsset == nil)
+            .overlay(alignment: .bottom) {
+                navigationDock
+                    .allowsHitTesting(selectedAsset == nil)
+                    .opacity(selectedAsset == nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.15), value: selectedAsset == nil)
+            }
+            // The library keeps the window's full width while the viewer's
+            // inspector slides over its right side. Narrowed with the column it
+            // laid all cards out again in the middle of the open/close motion.
+            .frame(width: libraryPinnedWidth)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
             // The viewer's open/close animation is scoped to this container:
             // a window-wide implicit animation (it used to sit on ContentView)
@@ -393,12 +444,13 @@ struct GalleryGridView: View {
                         selectedAsset: $selectedAsset,
                         showInspector: $detailInspectorOpen,
                         assets: openCollection != nil ? openCollectionAssets : visibleAssets,
-                        contextTitle: openCollection
+                        contextTitle: openCollection,
+                        settledWidth: viewerSettledWidth
                     )
                     // Fade only: a SwiftUI scale transition re-rendered the whole
                     // viewer on every frame (~400 ms of dropped frames per open,
-                    // measured). The image itself zooms in with Core Animation.
-                    .transition(.opacity)
+                    // measured). The image itself flies with Core Animation.
+                    .transition(viewerTransition)
                 }
             }
             .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
@@ -464,11 +516,21 @@ struct GalleryGridView: View {
             detail: { detailInspectorContent },
             board: { boardInspectorContent }
         ))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .task(id: selectedAsset != nil) {
+            // Released only after the inspector column has finished collapsing.
+            if selectedAsset != nil {
+                libraryPinned = true
+            } else if libraryPinned {
+                try? await Task.sleep(for: .seconds(0.7 * HeroMotion.slow))
+                if !Task.isCancelled { libraryPinned = false }
+            }
+        }
         .onChange(of: toolbarOwner) { _, owner in
             if owner != .library { inspectorContentOwner = owner }
-            // Each opening starts like before: viewer with its inspector,
-            // board with the Library panel closed.
-            if owner == .detail { detailInspectorOpen = true }
+            // Every opening starts with the inspector closed: reset on the way
+            // out, so it never flashes open on the way in.
+            if owner != .detail { detailInspectorOpen = false }
             if owner == .board { boardLibraryOpen = false }
         }
         .onChange(of: selectedTab) { _, _ in
@@ -597,6 +659,22 @@ struct GalleryGridView: View {
                 }
             case "view": DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showViewPanel = true }
             case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
+            case "hero":
+                // Viewer transition (HeroTransition.swift): open and close a
+                // few cards, 3 s apart. Add `-debugHeroSlow YES` to watch it.
+                let images = visibleAssets.filter { $0.assetType == .image }
+                for (i, index) in [0, 6, 3].enumerated() where index < images.count {
+                    let start = 2 + Double(i) * 3 * HeroMotion.slow
+                    DispatchQueue.main.asyncAfter(deadline: .now() + start) { selectedAsset = images[index] }
+                    if i == 2 {
+                        // Last round: close from another image with the inspector open.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + start + 0.6 * HeroMotion.slow) {
+                            NotificationCenter.default.post(name: .magpieDetailBench, object: "inspector")
+                            NotificationCenter.default.post(name: .magpieDetailBench, object: "next")
+                        }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + start + 1.5 * HeroMotion.slow) { selectedAsset = nil }
+                }
             case "detailBench":
                 let first = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
                 DetailBench.shared.run(

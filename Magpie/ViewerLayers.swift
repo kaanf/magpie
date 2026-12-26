@@ -24,7 +24,7 @@ import SwiftUI
 // MARK: - Main image
 
 /// The viewer's image as a CALayer: aspect-fit in its frame, 10 pt continuous
-/// corners, a soft shadow (with a shadow path, so it costs nothing per frame).
+/// corners, a soft shadow (a stretched image, SoftShadow: no blur per frame).
 /// Zoom and pan are applied as the layer's transform. Hit testing passes
 /// through: gestures live on a SwiftUI overlay.
 struct ViewerImageLayer: NSViewRepresentable {
@@ -57,7 +57,10 @@ struct ViewerImageLayer: NSViewRepresentable {
 }
 
 final class ViewerImageView: NSView {
-    private let frameLayer = CALayer()   // shadow + transform
+    private let frameLayer = CALayer()   // transform
+    private let shadowLayer = CALayer()  // pre-drawn, see SoftShadow
+    private var shadowMargin: CGFloat = 0
+    private var shadowDark: Bool?
     private let imageLayer = CALayer()   // the pixels, clipped to the corners
     private var cgImage: CGImage?
     private var pixelSize: CGSize = .zero
@@ -68,17 +71,31 @@ final class ViewerImageView: NSView {
     private var offset: CGSize = .zero
     private var fitWidth: CGFloat?
 
+    // Viewer transition (HeroTransition.swift).
+    private var heroChecked = false
+    /// Card to fly in from, until the image's final frame is known.
+    private var heroSource: HeroSource?
+    /// The flying copy is in the air (this image stays hidden).
+    private var heroActive = false
+    /// Called once when the first image arrives (a flight waiting to land).
+    var onFirstImage: (() -> Void)?
+    var heroAssetID: UUID? { displayedID ?? pendingID }
+    var hasImage: Bool { cgImage != nil }
+    private var pendingID: UUID?
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        frameLayer.shadowColor = NSColor.black.cgColor
         imageLayer.cornerRadius = 10
         imageLayer.cornerCurve = .continuous
         imageLayer.masksToBounds = true
         imageLayer.contentsGravity = .resize
         imageLayer.minificationFilter = .trilinear
         imageLayer.borderWidth = 0.5
+        // Hidden until it is known whether the image flies in from the grid.
+        frameLayer.opacity = 0
+        frameLayer.addSublayer(shadowLayer)
         frameLayer.addSublayer(imageLayer)
         layer?.addSublayer(frameLayer)
     }
@@ -94,18 +111,22 @@ final class ViewerImageView: NSView {
     }
 
     func update(image: NSImage?, assetID: UUID?, zoom: CGFloat, offset: CGSize, fitWidth: CGFloat?, dark: Bool, animated: Bool) {
+        HeroTransition.shared.viewer = self
+        pendingID = assetID
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        frameLayer.shadowOpacity = dark ? 0.40 : 0.10
-        frameLayer.shadowRadius = dark ? 28 : 20
-        frameLayer.shadowOffset = CGSize(width: 0, height: dark ? 14 : 8)
+        if shadowDark != dark, let soft = SoftShadow.viewer(dark: dark) {
+            shadowDark = dark
+            soft.apply(to: shadowLayer)
+            shadowMargin = soft.margin
+        }
         imageLayer.borderColor = (dark ? NSColor.white : NSColor.black).withAlphaComponent(0.08).cgColor
 
         let newImage = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         if newImage !== cgImage {
             // A different asset cross-fades; the same asset getting its sharp
             // full-size image swaps in place.
-            if cgImage == nil, displayedID == nil, newImage != nil {
+            if cgImage == nil, displayedID == nil, newImage != nil, !heroActive {
                 // First image after the viewer opens: a small zoom-in, done by
                 // Core Animation. (A SwiftUI scale transition over the whole
                 // viewer re-rendered every control on each frame: ~400 ms of
@@ -133,23 +154,97 @@ final class ViewerImageView: NSView {
         }
         CATransaction.commit()
 
+        if newImage != nil, let first = onFirstImage {
+            onFirstImage = nil
+            first()
+        }
+
         self.zoom = zoom
         self.offset = offset
         self.fitWidth = fitWidth
         relayout(animated: animated)
     }
 
-    private func relayout(animated: Bool) {
+    /// Where an image of `pixel` size sits at fit (zoom 1), in view
+    /// coordinates. The view's leading edge stays put while the inspector
+    /// slides, so the centre of the final box is stable here.
+    private func fitRect(for pixel: CGSize) -> CGRect? {
         let boxWidth = fitWidth.flatMap { $0 > 0 ? $0 : nil } ?? bounds.width
-        guard pixelSize.width > 0, pixelSize.height > 0, boxWidth > 0, bounds.height > 0 else { return }
-        let scale = min(boxWidth / pixelSize.width, bounds.height / pixelSize.height)
-        let size = CGSize(width: pixelSize.width * scale, height: pixelSize.height * scale)
+        guard pixel.width > 0, pixel.height > 0, boxWidth > 0, bounds.height > 0 else { return nil }
+        let scale = min(boxWidth / pixel.width, bounds.height / pixel.height)
+        let size = CGSize(width: pixel.width * scale, height: pixel.height * scale)
+        return CGRect(x: boxWidth / 2 - size.width / 2, y: bounds.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
 
+    /// Starts (or steers) the flight in from the grid once the image's final
+    /// frame is known — from the card's shape when the image is still loading.
+    private func updateHero() {
+        // Claimed at the first layout pass, not the first update: by then the
+        // grid has seen the selection too, whichever SwiftUI updated first.
+        if !heroChecked, let id = pendingID, window != nil, bounds.height > 0 {
+            heroChecked = true
+            heroSource = HeroTransition.shared.claimOpen(assetID: id)
+            if heroSource != nil {
+                heroActive = true
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                frameLayer.opacity = 0
+                imageLayer.removeAnimation(forKey: "open")
+                CATransaction.commit()
+            } else {
+                heroFinished()
+            }
+        }
+        guard heroActive, window != nil else { return }
+        let pixel = pixelSize.width > 0 ? pixelSize : heroSource?.windowRect.size ?? .zero
+        guard let rect = fitRect(for: pixel) else { return }
+        let target = convert(rect, to: nil)
+        if let source = heroSource {
+            heroSource = nil
+            HeroTransition.shared.startOpen(source, to: target, viewer: self)
+        } else {
+            HeroTransition.shared.retarget(target, viewer: self)
+        }
+    }
+
+    /// The flying copy landed: this image takes over.
+    func heroFinished() {
+        heroActive = false
+        heroSource = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameLayer.opacity = 1
+        CATransaction.commit()
+    }
+
+    /// The viewer is closing and its image flies back into the grid.
+    func hideForHero() {
+        heroActive = false
+        heroSource = nil
+        onFirstImage = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameLayer.opacity = 0
+        CATransaction.commit()
+    }
+
+    /// The image as it is on screen now (window coordinates), to fly back
+    /// from. Only at fit size: a zoomed-in image just fades with the viewer.
+    func heroCloseSource() -> HeroSource? {
+        guard let cgImage, window != nil, abs(zoom - 1) < 0.01,
+              offset == .zero, !heroActive else { return nil }
+        let shown = frameLayer.presentation() ?? frameLayer
+        return HeroSource(contents: cgImage, windowRect: convert(shown.frame, to: nil))
+    }
+
+    private func relayout(animated: Bool) {
+        updateHero()
+        guard let fit = fitRect(for: pixelSize) else { return }
+        let size = fit.size
         let frameBounds = CGRect(origin: .zero, size: size)
-        // The view's leading edge stays put while the inspector slides, so the
-        // centre of the final box is stable in this view's coordinates.
-        let position = CGPoint(x: boxWidth / 2, y: bounds.midY)
-        let shadowPath = CGPath(roundedRect: frameBounds, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        let position = CGPoint(x: fit.midX, y: fit.midY)
+        let shadowBounds = CGRect(x: 0, y: 0, width: size.width + shadowMargin * 2, height: size.height + shadowMargin * 2)
         let imagePosition = CGPoint(x: size.width / 2, y: size.height / 2)
         let transform = CATransform3DConcat(
             CATransform3DMakeScale(zoom, zoom, 1),
@@ -160,7 +255,8 @@ final class ViewerImageView: NSView {
         CATransaction.setDisableActions(true)
         set(frameLayer, "bounds", NSValue(rect: frameBounds), changed: frameLayer.bounds != frameBounds, animated: animated)
         set(frameLayer, "position", NSValue(point: position), changed: frameLayer.position != position, animated: animated)
-        set(frameLayer, "shadowPath", shadowPath, changed: frameLayer.shadowPath != shadowPath, animated: animated)
+        set(shadowLayer, "bounds", NSValue(rect: shadowBounds), changed: shadowLayer.bounds != shadowBounds, animated: animated)
+        set(shadowLayer, "position", NSValue(point: imagePosition), changed: shadowLayer.position != imagePosition, animated: animated)
         set(frameLayer, "transform", NSValue(caTransform3D: transform),
             changed: !CATransform3DEqualToTransform(frameLayer.transform, transform), animated: animated)
         set(imageLayer, "bounds", NSValue(rect: frameBounds), changed: imageLayer.bounds != frameBounds, animated: animated)
@@ -266,6 +362,134 @@ final class ViewerBackdropView: NSView {
     }
 }
 
+/// The open viewer's background: base colour, blurred image, vignette. It sits
+/// in the gallery UNDER the library's cards, so on open it can fade in from the
+/// first frame while the cards are still flying off above it. (On top of them
+/// it had to wait for the cards to leave.) One Core Animation opacity fade for
+/// the whole stack; nothing here runs on the main thread while it plays.
+struct ViewerStageBackdrop: NSViewRepresentable {
+    /// The open asset's file (nil: viewer closed; "": an asset without a file).
+    let path: String?
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeNSView(context: Context) -> ViewerStageBackdropView { ViewerStageBackdropView() }
+
+    func updateNSView(_ view: ViewerStageBackdropView, context: Context) {
+        view.update(path: path, dark: colorScheme == .dark)
+    }
+}
+
+final class ViewerStageBackdropView: NSView {
+    private let stack = CALayer()
+    private let fallback = CAGradientLayer()   // assets without an image
+    private let imageLayer = CALayer()
+    private let vignette = CAGradientLayer()
+    private var path: String?
+    private var dark: Bool?
+    private var loadTask: Task<Void, Never>?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        stack.opacity = 0
+        stack.masksToBounds = true
+        imageLayer.contentsGravity = .resizeAspectFill
+        imageLayer.magnificationFilter = .linear
+        imageLayer.opacity = 0.55
+        fallback.startPoint = CGPoint(x: 0, y: 0)
+        fallback.endPoint = CGPoint(x: 1, y: 1)
+        vignette.startPoint = CGPoint(x: 0.5, y: 0)
+        vignette.endPoint = CGPoint(x: 0.5, y: 1)
+        [fallback, imageLayer, vignette].forEach(stack.addSublayer)
+        layer?.addSublayer(stack)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stack.frame = bounds
+        fallback.frame = bounds
+        vignette.frame = bounds
+        // 1.2×: the blurred edges stay outside.
+        imageLayer.frame = bounds.insetBy(dx: -bounds.width * 0.1, dy: -bounds.height * 0.1)
+        CATransaction.commit()
+    }
+
+    func update(path newPath: String?, dark newDark: Bool) {
+        if newDark != dark { applyColors(dark: newDark) }
+        guard newPath != path else { return }
+        let wasOpen = path != nil
+        path = newPath
+        loadTask?.cancel()
+        guard let newPath else {
+            fadeStack(to: 0, duration: HeroMotion.backdropOut)
+            return
+        }
+        if newPath.isEmpty {
+            show(nil, fade: wasOpen)
+        } else if let ready = ViewerBackdrop.cached(for: newPath) {
+            show(ready, fade: wasOpen)
+        } else {
+            // Paging keeps the previous blur until the new one is ready.
+            if !wasOpen { show(nil, fade: false) }
+            loadTask = Task { [weak self] in
+                let image = await ViewerBackdrop.image(for: newPath)
+                guard !Task.isCancelled, let self, self.path == newPath else { return }
+                self.show(image, fade: true)
+            }
+        }
+        if !wasOpen { fadeStack(to: 1, duration: HeroMotion.backdropIn) }
+    }
+
+    private func show(_ image: CGImage?, fade: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if fade {
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = 0.15
+            imageLayer.add(transition, forKey: "contents")
+        } else {
+            imageLayer.removeAnimation(forKey: "contents")
+        }
+        imageLayer.contents = image
+        CATransaction.commit()
+    }
+
+    /// From what is on screen now, so closing mid-open turns around smoothly.
+    private func fadeStack(to value: Float, duration: Double) {
+        let fade = HeroMotion.fade(duration: duration)
+        fade.fromValue = (stack.presentation() ?? stack).opacity
+        fade.toValue = value
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stack.opacity = value
+        stack.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
+
+    private func applyColors(dark: Bool) {
+        self.dark = dark
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
+        let veil: (CGFloat) -> CGColor = { CGColor(gray: dark ? 0 : 1, alpha: $0) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stack.backgroundColor = dark ? rgb(0, 0, 0) : rgb(0.95, 0.95, 0.94)
+        fallback.colors = dark
+            ? [rgb(0.05, 0.08, 0.12), rgb(0.02, 0.03, 0.05)]
+            : [rgb(0.97, 0.97, 0.97), rgb(0.95, 0.95, 0.94)]
+        vignette.colors = [veil(0.65), veil(0.15), veil(0.70)]
+        CATransaction.commit()
+    }
+}
+
 /// Makes and caches the backdrop images (64 px, blurred + saturated once).
 @MainActor
 enum ViewerBackdrop {
@@ -286,18 +510,39 @@ enum ViewerBackdrop {
 
     static func cached(for path: String, style: Style = .viewer) -> CGImage? { cache[style.key + path] }
 
-    static func image(for path: String, style: Style = .viewer) async -> CGImage? {
+    /// Blurs under way, so a hover, a click and the viewer share one.
+    private static var running: [String: Task<CGImage?, Never>] = [:]
+
+    /// `pixels`: the asset's image when the caller already has it (a card's
+    /// thumbnail on screen), which saves reading a thumbnail from disk.
+    static func image(for path: String, style: Style = .viewer, pixels: CGImage? = nil) async -> CGImage? {
         let key = style.key + path
         if let hit = cache[key] { return hit }
-        guard let thumb = await ImageCache.shared.thumbnail(for: path, maxSize: 200),
-              let cg = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let blurred = await Task.detached(priority: .userInitiated) { blur(cg, style: style) }.value
-        if let blurred {
+        if let task = running[key] { return await task.value }
+        let task = Task { () -> CGImage? in
+            var source = pixels
+            if source == nil {
+                source = await ImageCache.shared.thumbnail(for: path, maxSize: 200)?
+                    .cgImage(forProposedRect: nil, context: nil, hints: nil)
+            }
+            guard let source else { return nil }
+            return await Task.detached(priority: .userInitiated) { blur(source, style: style) }.value
+        }
+        running[key] = task
+        let blurred = await task.value
+        running[key] = nil
+        if let blurred, cache[key] == nil {
             cache[key] = blurred
             order.append(key)
             if order.count > 48 { cache[order.removeFirst()] = nil }
         }
         return blurred
+    }
+
+    /// Makes the backdrop ahead of the click, while the pointer is on the card.
+    static func prepare(_ path: String, pixels: CGImage?) {
+        guard !path.isEmpty, let pixels, cached(for: path) == nil, running[Style.viewer.key + path] == nil else { return }
+        Task { _ = await image(for: path, pixels: pixels) }
     }
 
     /// Same look as the old live blur over a window-sized copy: the radius is
