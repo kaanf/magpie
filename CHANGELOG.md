@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+## [0.1.18] — 2026-12-26
+
+A new look, a native macOS toolbar and a viewer that opens right out of the grid.
+
+#### 🎨 New design
+- **Golden Gate × Aqua.** Calm, flat surfaces with glossy Aqua buttons, fields
+  and switches across the library, settings, dialogs and menus.
+- **Native macOS toolbar**, the same one on every screen.
+- Dialogs slide out from under the toolbar.
+
+#### 🖼 Viewer
+- **Images fly out of the grid.** Click a card and its image grows into place
+  while the other cards move aside; closing plays it back.
+- The blurred background and the image's shadow arrive with the image instead
+  of popping in later.
+- Opening, browsing and sliding the details panel are much smoother.
+- The details panel starts closed; open it from the toolbar.
+
+#### 🧩 Boards
+- Redesigned board screen with a new tool palette, zoom controls and a
+  **minimap** you can click or drag to move around.
+- The library panel for adding images now lives in the window's side panel.
+
+#### ✨ Polish
+- Cleaner color palettes: similar shades are merged, so simple images no longer
+  list 6–8 colors. Black and white count too.
+- The color filter looks at an image's whole palette.
+- Smoother scrolling in image-heavy libraries.
+
+#### 🐞 Fixes
+- Fixed the library sometimes showing only its first row at launch.
+
 ## [0.1.17] — 2026-12-26
 
 A much smoother library grid, pinch-to-zoom and a cleaner toolbar.
