@@ -532,79 +532,64 @@ struct AssetDetailView: View {
     /// draw over it.
     private static var ignoredEdges: Edge.Set { NativeToolbarExperiment.isOn ? .top : .all }
 
+    /// Same composition as the board: one round back button and the title on
+    /// the left; on the right equal capsules, one per task, evenly spaced and
+    /// without dividers — zoom, previous/next, the file's actions — and the
+    /// inspector toggle.
     private var topBar: some View {
         MagpieToolbar(owner: .detail) {
-            backForward
+            roundButton(icon: "chevron.left", help: "Back (Esc)") { selectedAsset = nil }
             titleBlock
         } trailing: {
-            if isZoomable {
-                zoomControl
-                ToolbarDivider()
-            }
-
-            // Task groups: getting the file out (share · save · copy code)
-            // as one segmented capsule, the destructive trash on its own.
-            HStack(spacing: ToolbarMetrics.itemSpacing) {
-                exportGroup
-                roundButton(icon: "trash", help: "Move to Trash (⌘⌫)") {
-                    if let asset = selectedAsset {
-                        selectedAsset = nil
-                        Task { @MainActor in
-                            asset.isTrash = true
-                        }
-                    }
+            HStack(spacing: ToolbarMetrics.groupSpacing) {
+                // First, so the rest stays put for assets that can't be zoomed.
+                if isZoomable { zoomControl }
+                previousNext
+                fileActions
+                if !NativeToolbarExperiment.isOn, !showInspector {
+                    // With the inspector open, its toggle lives on the pane. In
+                    // macOS's toolbar it always has the inspector's own section.
+                    inspectorToggle
                 }
             }
-
-            if NativeToolbarExperiment.isOn {
-                // Close belongs to the content; the inspector toggle lives in
-                // the inspector's own toolbar section (macOS keeps it at the
-                // trailing edge while the inspector is collapsed too).
-                ToolbarDivider()
-                roundButton(icon: "xmark", help: "Close (Esc)") { selectedAsset = nil }
-            } else if !showInspector {
-                // With the inspector open, its controls live on the inspector pane.
-                ToolbarDivider()
-                viewControls
-            }
+            // No gel here, so no glow to make room for next to the toggle.
+            .padding(.trailing, NativeToolbarExperiment.isOn ? -NativeToolbarExperiment.glowRoom.trailing : 0)
         }
     }
 
-    /// Share · Save (· Copy code) as one segmented capsule.
-    @ViewBuilder
-    private var exportGroup: some View {
+    /// Share · Save (· Copy code) · Trash as one segmented capsule.
+    private var fileActions: some View {
         let hasFile = selectedAsset.map { !$0.relativeFilePath.isEmpty } ?? false
         let isCode = selectedAsset?.assetType == .codeSnippet
-        if hasFile || isCode {
-            ToolbarSegments {
-                if let asset = selectedAsset, hasFile {
-                    let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
-                    ShareLink(item: fileURL) {
-                        segmentFace(icon: "square.and.arrow.up", width: 36)
-                    }
-                    .buttonStyle(.plain)
-                    .focusable(false)
-                    .help("Share")
-                    ToolbarDivider.segment
-                    segmentButton(icon: "arrow.down.to.line", width: 36, help: "Save a copy…") { saveImage() }
+        return ToolbarSegments {
+            if let asset = selectedAsset, hasFile {
+                let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
+                ShareLink(item: fileURL) {
+                    segmentFace(icon: "square.and.arrow.up", width: 36)
                 }
-                if let asset = selectedAsset, isCode {
-                    if hasFile { ToolbarDivider.segment }
-                    segmentButton(icon: "doc.on.doc", width: 36, help: "Copy code") {
-                        let pasteboard = NSPasteboard.general
-                        pasteboard.clearContents()
-                        pasteboard.setString(asset.codeContent ?? "", forType: .string)
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Share")
+                ToolbarDivider.segment
+                segmentButton(icon: "arrow.down.to.line", width: 36, help: "Save a copy…") { saveImage() }
+                ToolbarDivider.segment
+            }
+            if let asset = selectedAsset, isCode {
+                segmentButton(icon: "doc.on.doc", width: 36, help: "Copy code") {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.setString(asset.codeContent ?? "", forType: .string)
+                }
+                ToolbarDivider.segment
+            }
+            segmentButton(icon: "trash", width: 36, help: "Move to Trash (⌘⌫)") {
+                if let asset = selectedAsset {
+                    selectedAsset = nil
+                    Task { @MainActor in
+                        asset.isTrash = true
                     }
                 }
             }
-        }
-    }
-
-    /// Inspector toggle + close.
-    private var viewControls: some View {
-        HStack(spacing: ToolbarMetrics.itemSpacing) {
-            inspectorToggle
-            roundButton(icon: "xmark", help: "Close (Esc)") { selectedAsset = nil }
         }
     }
 
@@ -623,7 +608,7 @@ struct AssetDetailView: View {
             } else {
                 HStack {
                     Spacer(minLength: 0)
-                    viewControls
+                    inspectorToggle
                 }
                 .toolbarRowLayout(leadingLights: false)
             }
@@ -657,12 +642,13 @@ struct AssetDetailView: View {
         }
     }
 
-    /// Previous / next as one Aqua segmented pair.
-    private var backForward: some View {
+    /// Previous / next as one Aqua segmented pair. Arrows, not chevrons: the
+    /// chevron is the back button's.
+    private var previousNext: some View {
         ToolbarSegments {
-            segmentButton(icon: "chevron.left", enabled: canGoBack, help: "Previous (←)") { navigatePrevious() }
+            segmentButton(icon: "arrow.left", width: 36, enabled: canGoBack, help: "Previous (←)") { navigatePrevious() }
             ToolbarDivider.segment
-            segmentButton(icon: "chevron.right", enabled: canGoForward, help: "Next (→)") { navigateNext() }
+            segmentButton(icon: "arrow.right", width: 36, enabled: canGoForward, help: "Next (→)") { navigateNext() }
         }
     }
 

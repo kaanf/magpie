@@ -83,7 +83,16 @@ struct MagpieToolbar<Leading: View, Center: View, Trailing: View>: View {
             }
         }
         .toolbarRowLayout(leadingLights: true)
-        .background(ToolbarBand().ignoresSafeArea(edges: .top))
+        .background(band.ignoresSafeArea(edges: .top))
+    }
+
+    /// The band, melting into the content below. The viewer is see-through and
+    /// lies over the library's band, so that one's melt serves both.
+    private var band: some View {
+        ToolbarBand()
+            .overlay(alignment: .bottom) {
+                if owner != .detail { ToolbarMelt() }
+            }
     }
 
     private var leadingSlot: some View {
@@ -97,9 +106,9 @@ struct MagpieToolbar<Leading: View, Center: View, Trailing: View>: View {
     // macOS's toolbar lives in the title bar; this keeps the content clear of
     // it, paints our band behind it, and hands the slots to the root.
     private var nativeHost: some View {
-        NativeToolbarClearance()
+        NativeToolbarClearance(owner: owner)
             .frame(maxWidth: .infinity)
-            .background(ToolbarBand().ignoresSafeArea(edges: .top))
+            .background(band.ignoresSafeArea(edges: .top))
             .preference(key: NativeToolbarSlotsKey.self, value: [owner: NativeToolbarSlots(
                 leading: AnyView(leadingSlot),
                 center: Center.self == EmptyView.self ? nil : AnyView(center),
@@ -243,23 +252,17 @@ final class BoardPanelBridge {
     var add: ([AssetItem]) -> Void = { _ in }
 }
 
-/// Keeps content clear of macOS's toolbar. Some screens already start below it
-/// (a screen with an `.inspector` is laid out under the toolbar), others run
-/// under it (the hidden-title-bar window): reserve only what is missing.
+/// Keeps content clear of macOS's toolbar. The library and the board are laid
+/// out below it already; only the viewer runs under it and reserves the room.
+/// Fixed per screen on purpose: it used to be measured (`minY` in a
+/// GeometryReader), and SwiftUI dropped the last update while a page settled —
+/// Boards and Collections kept a 42 pt empty strip under the toolbar.
 private struct NativeToolbarClearance: View {
-    @State private var top: CGFloat = 0
+    let owner: ToolbarOwner
 
     var body: some View {
         Color.clear
-            .frame(height: max(0, WindowChrome.shared.toolbarHeight - top))
-            .background(
-                GeometryReader { g in
-                    let minY = g.frame(in: .global).minY
-                    Color.clear
-                        .onAppear { top = minY }
-                        .onChange(of: minY) { _, new in top = new }
-                }
-            )
+            .frame(height: owner == .detail ? WindowChrome.shared.toolbarHeight : 0)
     }
 }
 
@@ -470,26 +473,34 @@ extension ToolbarContent {
 
 // MARK: - Band surface
 
-/// The window's one toolbar surface (Golden Gate): a calm top-lit gradient,
-/// opaque (no live blur), ending in a hairline. Shared by every screen that
-/// owns the top of the window (library, asset viewer) so there is only ever
-/// one toolbar, with the real traffic lights sitting in it.
+/// The window's one toolbar surface: the app's own background color, flat and
+/// without a line under it (owner's decision): see `ToolbarMelt`. Opaque, not clear: the board's
+/// items pass under it, and it stands still while screens fade below it.
 struct ToolbarBand: View {
     var body: some View {
-        LinearGradient(
-            colors: [
-                MagpieTheme.adaptive(light: Color(white: 0.995), dark: Color(white: 0.2)),
-                MagpieTheme.adaptive(light: Color(white: 0.945), dark: Color(white: 0.15)),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 0) {
-                Rectangle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.14), dark: Color.black.opacity(0.6))).frame(height: 1)
-            }
-        }
-        .allowsHitTesting(false)
+        MagpieTheme.viewerBackground
+            .allowsHitTesting(false)
+    }
+}
+
+/// Right under the band: starts as exactly the band's color and eases to clear,
+/// so cards dissolve into the toolbar and no edge shows (owner's decision).
+/// Not a `.shadow`: that one is already half faded where the band ends.
+private struct ToolbarMelt: View {
+    /// The room a page leaves above its content: at rest nothing is covered.
+    private static let height: CGFloat = ScrollEdgeFade.topHeight
+
+    /// 1 − smoothstep: flat at both ends, so neither end reads as a line.
+    private static let stops: [Gradient.Stop] = (0...12).map { i in
+        let t = Double(i) / 12
+        return .init(color: MagpieTheme.viewerBackground.opacity(1 - t * t * (3 - 2 * t)), location: CGFloat(t))
+    }
+
+    var body: some View {
+        LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom)
+            .frame(height: Self.height)
+            .offset(y: Self.height)
+            .allowsHitTesting(false)
     }
 }
 

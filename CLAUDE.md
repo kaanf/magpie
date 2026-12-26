@@ -41,7 +41,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 
 ### Библиотека (вкладка Library)
 - Masonry-сетка (Pinterest-style), колонки 2–6 через слайдер
-- **Тулбар — одна строка** (второй строки больше нет) на **отдельной полосе** Golden Gate 56 pt (`ToolbarBand` в `MagpieToolbar.swift`: непрозрачный градиент + линия снизу; без живого блюра). Светофор — НАСТОЯЩИЕ системные кнопки, по центру полосы в одной строке с тулбаром: `WindowChrome.layoutTrafficLights` увеличивает `NSTitlebarContainerView` до 56 pt и ставит кнопки (приём Electron `trafficLightPosition`), переприменяется на resize/key/screen/выход из full screen. НЕ NSToolbar/`.toolbar` (на Golden Gate даёт стеклянные капсулы и мешает кликам). Строка любого экрана: `WindowChrome.shared.toolbarRowTop` + `.padding(.leading, lightsInset)`. Поиск — точно по центру. В окне настроек — системные кнопки через `NSWindow.standardWindowButton(_:for:)` (`AquaTrafficLights`), не рисованные. «My Library» — `AquaPopUpLabel`, поиск — `.aquaSearchField`.
+- **Тулбар — одна строка** (второй строки больше нет) на **отдельной полосе** Golden Gate 56 pt (`ToolbarBand` в `MagpieToolbar.swift`: сплошной цвет фона приложения `viewerBackground`, без градиента и линии, снизу `ToolbarMelt`: градиент 28 pt от цвета полосы к прозрачному, карточки растворяются под тулбаром, границы не видно (НЕ `.shadow`) — решение владельца (у просмотра своего градиента нет: он прозрачный, виден градиент библиотеки); в full screen macOS красит тулбар цветом `window.backgroundColor`, он задан тем же; без живого блюра). Светофор — НАСТОЯЩИЕ системные кнопки, по центру полосы в одной строке с тулбаром: `WindowChrome.layoutTrafficLights` увеличивает `NSTitlebarContainerView` до 56 pt и ставит кнопки (приём Electron `trafficLightPosition`), переприменяется на resize/key/screen/выход из full screen. НЕ NSToolbar/`.toolbar` (на Golden Gate даёт стеклянные капсулы и мешает кликам). Строка любого экрана: `WindowChrome.shared.toolbarRowTop` + `.padding(.leading, lightsInset)`. Поиск — точно по центру. В окне настроек — системные кнопки через `NSWindow.standardWindowButton(_:for:)` (`AquaTrafficLights`), не рисованные. «My Library» — `AquaPopUpLabel`, поиск — `.aquaSearchField`.
   **Тулбар — один на всё приложение, источник правды — `MagpieToolbar.swift`**:
   `MagpieToolbar` (полоса + строка), `ToolbarTitle`, `ToolbarIconButton` (круглая
   линза 28, pressed = серый), `ToolbarTextButton`, `ToolbarPrimaryButton` (синий гель),
@@ -168,11 +168,11 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   тот же `MagpieToolbar` (56 pt, `MagpieToolbar.swift`), что и у
   библиотеки, с настоящим светофором (`WindowChrome.lightsInset/toolbarRowTop`).
   Не рисовать второй тулбар/скрим поверх. Все контролы строки — высотой 28
-  (`controlHeight`). Группы по задаче: ‹ › (пред./след.), название + «Библиотека/
-  коллекция · N of M» (`contextTitle`), − 100% + (зум ступенями, image/gif),
-  [Share | Save (| Copy code)] одной сегментной капсулой (`exportGroup`), Trash —
-  отдельно (деструктивное). Переключатель инспектора + ✕ (`viewControls`) стоят на
-  самом инспекторе, а когда он скрыт — в конце строки.
+  (`controlHeight`). Композиция как у доски: слева круглая ‹ (назад) и
+  название + «Библиотека/коллекция · N of M»; справа — равные капсулы с одинаковыми
+  отступами, БЕЗ разделителей: − 100% + (зум, image/gif) · ← → (пред./след., стрелки,
+  не шевроны) · [Share | Save (| Copy code) | Trash] (`fileActions`) · переключатель
+  инспектора. Кнопки ✕ нет — выход через ‹ или Esc.
 - **Просмотр открывается с закрытым инспектором** (решение владельца;
   `detailInspectorOpen` сбрасывается при закрытии), кнопка — в тулбаре.
 - **Инспектор — по Golden Gate** (`inspectorPane`): НЕ плавающая карточка, а соседняя

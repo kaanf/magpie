@@ -512,6 +512,9 @@ final class WindowChrome {
     private var appearanceObservation: NSKeyValueObservation?
 
     func observe(_ window: NSWindow) {
+        // In full screen macOS moves the toolbar to a window of its own and
+        // paints it with this color: keep it equal to `ToolbarBand`.
+        window.backgroundColor = NSColor(MagpieTheme.viewerBackground)
         // A window restored straight into full screen posts no notification.
         isFullScreen = window.styleMask.contains(.fullScreen)
         layoutTrafficLights(window)

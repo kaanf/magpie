@@ -389,6 +389,8 @@ struct GalleryGridView: View {
                 // The window's toolbar (MagpieToolbar: our band, or macOS's own
                 // toolbar with `-nativeToolbar YES`).
                 topBar
+                    // Above the content: cards melt into its lower edge.
+                    .zIndex(1)
 
                 // Content
                 ZStack {
