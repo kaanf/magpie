@@ -134,7 +134,7 @@ struct GalleryGridView: View {
     // then re-renders the gallery alone instead of the whole window (which also
     // re-filters every asset of every library).
     @State private var selectedCategory: SidebarCategory = .all
-    private var columns = GridColumns.shared
+    private let columns = GridColumns.shared
     @State private var isImporting = false
 
     /// The rendered theme (source of truth: ThemeStore, applied at the root).
