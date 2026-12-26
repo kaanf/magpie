@@ -9,25 +9,21 @@ import SwiftUI
 import SwiftData
 import AppKit
 
-// MARK: - Color Constants
+// MARK: - Colors
 
 enum InspectorColors {
-    static let background = MagpieTheme.viewerBackground
-    static let cardBackground = MagpieTheme.viewerPanel
-    static let fieldBackground = MagpieTheme.viewerField
-    static let fieldBorder = MagpieTheme.viewerBorder
-    static let primaryText = MagpieTheme.fg(1.0)
-    static let secondaryText = MagpieTheme.fg(0.82)
+    static let primaryText = MagpieTheme.fg(0.92)
     static let tertiaryText = MagpieTheme.fg(0.38)
-    static let accentTeal = MagpieTheme.accent
-    static let divider = MagpieTheme.fg(0.06)
-    /// Section labels (#7D7D82).
-    static let labelText = Color(red: 125/255, green: 125/255, blue: 130/255)
-    /// Placeholder text in every inspector field (same grey as the labels).
-    static let placeholder = labelText
-    /// Pill / box fill and hairline.
-    static let pillFill = MagpieTheme.fg(0.07)
-    static let pillStroke = MagpieTheme.fg(0.08)
+    /// Section and row labels (#6F6F75).
+    static let label = MagpieTheme.adaptive(light: Color(red: 111/255, green: 111/255, blue: 117/255), dark: Color(white: 0.6))
+    /// Meta line under the title (#7D7D82).
+    static let meta = MagpieTheme.adaptive(light: Color(red: 125/255, green: 125/255, blue: 130/255), dark: Color(white: 0.55))
+    /// Placeholder text in every inspector field.
+    static let placeholder = MagpieTheme.adaptive(light: Color(red: 166/255, green: 166/255, blue: 171/255), dark: Color(white: 0.42))
+    /// Grouped key–value box.
+    static let box = MagpieTheme.adaptive(light: .white, dark: Color(white: 0.19))
+    static let boxStroke = MagpieTheme.adaptive(light: Color.black.opacity(0.14), dark: Color.white.opacity(0.08))
+    static let rowDivider = MagpieTheme.fg(0.07)
 }
 
 /// Aqua gel capsule used for every primary action (see `AquaGel`).
@@ -37,8 +33,25 @@ struct AccentGlassCapsule: View {
     }
 }
 
+/// Section separator: a hairline with a light line under it (etched).
+private struct InspectorDivider: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.09), dark: Color.black.opacity(0.45))).frame(height: 1)
+            Rectangle().fill(MagpieTheme.adaptive(light: Color.white, dark: Color.white.opacity(0.04))).frame(height: 1)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The asset viewer's inspector (design: Cape → "Golden Gate × Aqua" → 05):
+/// a flat panel docked to the window's right edge. Title + meta + palette,
+/// a Source / Note box, the prompt, collections, tags, and the actions pinned
+/// to the bottom (Copy prompt + the blue "Generate variation").
 struct InspectorView: View {
     @Binding var asset: AssetItem?
+
+    static let width: CGFloat = 348
 
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \AssetCollection.dateAdded, order: .reverse) private var savedCollections: [AssetCollection]
@@ -48,13 +61,15 @@ struct InspectorView: View {
     @State private var dominantColors: [Color] = []
     @State private var colorHexes: [String] = []
     @State private var isLoadingColors = false
-    @State private var showCopiedToast = false
-    @State private var copiedHex = ""
-    @State private var isNoteExpanded = false
+    @State private var selectedColorIndex = 0
+    @State private var copiedHex = false
+    @State private var fileSizeText: String? = nil
     @State private var isGenerating = false
     @State private var genMessage: String? = nil
     @State private var isDescribing = false
     @State private var describeMessage: String? = nil
+    @FocusState private var promptFocused: Bool
+    @State private var editingPrompt = false
 
     var body: some View {
         Group {
@@ -64,25 +79,11 @@ struct InspectorView: View {
                 emptyState
             }
         }
-        .frame(minWidth: 300, idealWidth: 368, maxWidth: 368)
-        .background(
-            ZStack {
-                // Glass panel: the material follows the theme, tinted by a
-                // translucent wash (graphite in dark, white in light).
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                MagpieTheme.adaptive(
-                    light: Color.white.opacity(0.72),
-                    dark: Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.72)
-                )
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5)
-        )
-            }
+        // Width, material and divider come from the pane that hosts it
+        // (`AssetDetailView.inspectorPane`, Golden Gate adjacent inspector).
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity)
+    }
 
     // MARK: - Empty State
 
@@ -94,190 +95,313 @@ struct InspectorView: View {
                 .foregroundStyle(InspectorColors.tertiaryText)
             Text("Select an item")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(InspectorColors.secondaryText)
+                .foregroundStyle(InspectorColors.label)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Inspector Content
+    // MARK: - Content
 
     private func inspectorContent(for asset: AssetItem) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                // Header
-                HStack {
-                    Text("Details")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(InspectorColors.primaryText)
-
-                    Spacer()
-
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(MagpieTheme.gray(0.73))
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(MagpieTheme.fg(0.08)))
-                }
-
-                // Preview with format badge
-                thumbnailSection(for: asset)
-
-                // Color Palette
-                colorPaletteSection(for: asset)
-
-                // Primary action: Visit Site for web links, Generate Variation
-                // for bitmap media.
-                if asset.assetType == .webLink {
-                    visitSiteButton(for: asset)
-                } else if (asset.assetType == .image || asset.assetType == .gif),
-                          UserDefaults.standard.object(forKey: AIFeatures.variationKey) as? Bool ?? true {
-                    generateVariationButton
-                }
-
-                // Name
+        VStack(spacing: 0) {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    sectionLabel("Name")
-                    pillTextField(
-                        text: Binding(
-                            get: { asset.title },
-                            set: { asset.title = $0 }
+                    headerSection(for: asset)
+                    InspectorDivider()
+                    detailsSection(for: asset)
+                    InspectorDivider()
+                    promptSection(for: asset)
+                    InspectorDivider()
+                    ChipAssignSection(
+                        icon: "folder",
+                        title: "Collections",
+                        values: Binding(
+                            get: { asset.collectionNames },
+                            set: { asset.setCollections($0) }
                         ),
-                        placeholder: "Untitled"
+                        options: collectionNames
                     )
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
+                    InspectorDivider()
+                    TagsSection(asset: asset)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 16)
                 }
-
-                // URL (+ the collapsed note right under it)
-                VStack(alignment: .leading, spacing: 0) {
-                    sectionLabel("URL")
-                    pillTextField(
-                        text: Binding(
-                            get: { asset.sourceURL },
-                            set: { asset.sourceURL = $0 }
-                        ),
-                        placeholder: "https://…",
-                        icon: "link"
-                    )
-                    noteSection(for: asset)
-                        .padding(.top, 10)
-                        .padding(.leading, 4)
-                }
-
-                // Image Prompt
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkle")
-                            .font(.system(size: 9, weight: .bold))
-                        Text("Image prompt")
-                            .font(.system(size: 11, weight: .semibold))
-                            .textCase(.uppercase)
-                            .tracking(0.66)
-
-                        Spacer()
-
-                        Button {
-                            copyToClipboard(asset.prompt)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text("Copy")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundStyle(MagpieTheme.gray(0.8))
-                            .padding(.horizontal, 10)
-                            .frame(height: 26)
-                            .background(Capsule().fill(MagpieTheme.fg(0.08)))
-                        }
-                        .buttonStyle(.microAnimated)
-                        .disabled(asset.prompt.isEmpty)
-                        .opacity(asset.prompt.isEmpty ? 0.45 : 1.0)
-                        .help("Copy prompt")
-
-                        Button {
-                            describePrompt()
-                        } label: {
-                            Group {
-                                if isDescribing {
-                                    ProgressView().controlSize(.mini).tint(MagpieTheme.fg(1.0))
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                        .font(.system(size: 11, weight: .semibold))
-                                }
-                            }
-                            .foregroundStyle(MagpieTheme.gray(0.8))
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(MagpieTheme.fg(0.08)))
-                        }
-                        .buttonStyle(.microAnimated)
-                        .disabled(isDescribing || asset.relativeFilePath.isEmpty)
-                        .help("Let AI write a prompt for this image")
-                    }
-                    .foregroundStyle(InspectorColors.labelText)
-                    .padding(.leading, 2)
-                    .padding(.bottom, 7)
-
-                    boxTextEditor(
-                        text: Binding(
-                            get: { asset.prompt },
-                            set: { asset.prompt = $0 }
-                        ),
-                        placeholder: "No prompt yet. Write one, or let AI describe the image.",
-                        minHeight: 72
-                    )
-
-                    if let describeMessage {
-                        Text(describeMessage)
-                            .font(.system(size: 11))
-                            .foregroundStyle(InspectorColors.labelText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 6)
-                            .padding(.leading, 4)
-                            .transition(.opacity)
-                    }
-                }
-
-                // Collections — chips with × (an asset can be in several at once)
-                ChipAssignSection(
-                    icon: "folder",
-                    title: "Collections",
-                    values: Binding(
-                        get: { asset.collectionNames },
-                        set: { asset.setCollections($0) }
-                    ),
-                    options: collectionNames
-                )
-
-                // Tags
-                TagsSection(asset: asset)
-
-                // Date info
-                HStack {
-                    Text("Added")
-                    Spacer()
-                    Text(asset.dateAdded, style: .date)
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(InspectorColors.tertiaryText)
-                .padding(.top, 4)
             }
-            .padding(18)
+            footer(for: asset)
         }
-        .onAppear {
-            if let currentAsset = self.asset {
-                loadDominantColors(for: currentAsset)
-            }
-        }
-        .onChange(of: self.asset) { oldValue, newValue in
-            isNoteExpanded = false
+        .onAppear { load(asset) }
+        .onChange(of: self.asset) { _, newValue in
             describeMessage = nil
-            if let newValue = newValue {
-                loadDominantColors(for: newValue)
+            genMessage = nil
+            if let newValue {
+                load(newValue)
             } else {
                 dominantColors = []
                 colorHexes = []
+                fileSizeText = nil
             }
         }
+    }
+
+    private func load(_ asset: AssetItem) {
+        selectedColorIndex = 0
+        copiedHex = false
+        loadDominantColors(for: asset)
+        loadFileSize(for: asset)
+    }
+
+    // MARK: - Header (title, meta, palette)
+
+    private func headerSection(for asset: AssetItem) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InlineEditableText(
+                text: Binding(get: { asset.title }, set: { asset.title = $0 }),
+                placeholder: "Untitled",
+                size: 17, weight: .bold, axis: .vertical, maxLines: 3
+            )
+
+            Text(metaLine(for: asset))
+                .font(.system(size: 11.5))
+                .foregroundStyle(InspectorColors.meta)
+                .monospacedDigit()
+                .lineLimit(2)
+                .padding(.top, 3)
+
+            paletteRow
+                .padding(.top, 14)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+    }
+
+    /// "PNG · 2400 × 1600 · 1.2 MB · Added Dec 21"
+    private func metaLine(for asset: AssetItem) -> String {
+        var parts = [asset.fileFormat]
+        if asset.imageWidth > 0, asset.imageHeight > 0 {
+            parts.append("\(Int(asset.imageWidth)) × \(Int(asset.imageHeight))")
+        }
+        if let fileSizeText { parts.append(fileSizeText) }
+        let sameYear = Calendar.current.isDate(asset.dateAdded, equalTo: .now, toGranularity: .year)
+        let date = sameYear
+            ? asset.dateAdded.formatted(.dateTime.month(.abbreviated).day())
+            : asset.dateAdded.formatted(.dateTime.month(.abbreviated).day().year())
+        parts.append("Added \(date)")
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var paletteRow: some View {
+        HStack(spacing: 7) {
+            if isLoadingColors {
+                ProgressView().controlSize(.mini)
+            } else if colorHexes.isEmpty {
+                Text("No colors extracted")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(InspectorColors.meta)
+            } else {
+                let count = min(8, dominantColors.count, colorHexes.count)
+                ForEach(0..<count, id: \.self) { i in
+                    Button {
+                        selectedColorIndex = i
+                        copyHex(colorHexes[i])
+                    } label: {
+                        AquaBead(color: dominantColors[i], size: 20)
+                            .overlay {
+                                if i == selectedColorIndex {
+                                    Circle().inset(by: -3).stroke(MagpieTheme.fg(0.55), lineWidth: 2)
+                                }
+                            }
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.microAnimated)
+                    .focusable(false)
+                    .help("Copy \(colorHexes[i])")
+                }
+            }
+            Spacer(minLength: 6)
+            if colorHexes.indices.contains(selectedColorIndex) {
+                let hex = colorHexes[selectedColorIndex]
+                Button { copyHex(hex) } label: {
+                    Text(copiedHex ? "Copied" : hex)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(InspectorColors.primaryText)
+                        .padding(.horizontal, 9)
+                        .frame(width: 82, height: 24, alignment: .leading)
+                        .aquaField(cornerRadius: 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Copy hex")
+            }
+        }
+        .frame(height: 28)
+        .animation(MagpieTheme.microMotion, value: selectedColorIndex)
+    }
+
+    private func copyHex(_ hex: String) {
+        copyToClipboard(hex)
+        copiedHex = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copiedHex = false }
+    }
+
+    // MARK: - Details box (Source / Note)
+
+    private func detailsSection(for asset: AssetItem) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(spacing: 0) {
+            detailRow("Source") {
+                InlineEditableText(
+                    text: Binding(get: { asset.sourceURL }, set: { asset.sourceURL = $0 }),
+                    placeholder: "Add a link",
+                    size: 12.5
+                )
+                if let url = URL(string: asset.sourceURL), url.scheme?.hasPrefix("http") == true {
+                    Button { NSWorkspace.shared.open(url) } label: {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(InspectorColors.label)
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.microAnimated)
+                    .help("Open in browser")
+                }
+            }
+            Rectangle().fill(InspectorColors.rowDivider).frame(height: 1)
+            detailRow("Note") {
+                InlineEditableText(
+                    text: Binding(get: { asset.notes }, set: { asset.notes = $0 }),
+                    placeholder: "Add a note",
+                    size: 12.5, axis: .vertical, maxLines: 8
+                )
+            }
+        }
+        .background(shape.fill(InspectorColors.box))
+        .overlay(shape.strokeBorder(InspectorColors.boxStroke, lineWidth: 0.5))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+    }
+
+    private func detailRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(label)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(InspectorColors.label)
+                .frame(width: 64, alignment: .leading)
+            content()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 36)
+    }
+
+    // MARK: - Prompt
+
+    private var promptPlaceholder: some View {
+        Text("No prompt yet. Write one, or let AI describe the image.")
+            .font(.system(size: 12.5))
+            .lineSpacing(2.5)
+            .foregroundStyle(InspectorColors.placeholder)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .allowsHitTesting(false)
+    }
+
+    private func promptSection(for asset: AssetItem) -> some View {
+        let isVisual = asset.assetType == .image || asset.assetType == .gif
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
+                InspectorSectionLabel(title: isVisual ? "Image prompt" : "Prompt")
+                Spacer()
+                iconButton("doc.on.doc", help: "Copy prompt", enabled: !asset.prompt.isEmpty) {
+                    copyToClipboard(asset.prompt)
+                }
+                iconButton("arrow.clockwise", help: "Let AI write a prompt for this image",
+                           enabled: !isDescribing && !asset.relativeFilePath.isEmpty,
+                           busy: isDescribing) {
+                    describePrompt()
+                }
+            }
+            .padding(.bottom, 9)
+
+            ZStack(alignment: .topLeading) {
+                if editingPrompt {
+                    if asset.prompt.isEmpty {
+                        promptPlaceholder
+                    }
+                    TextEditor(text: Binding(get: { asset.prompt }, set: { asset.prompt = $0 }))
+                        .font(.system(size: 12.5))
+                        .lineSpacing(2.5)
+                        .foregroundStyle(InspectorColors.primaryText)
+                        .scrollContentBackground(.hidden)
+                        .scrollIndicators(.hidden)
+                        .focused($promptFocused)
+                        // TextEditor has ~5 pt of its own inset; together = 12 / 10.
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 10)
+                        .onAppear { promptFocused = true }
+                } else {
+                    // Plain SwiftUI text until clicked: an NSTextView costs a
+                    // CPU glyph render on every open and every page (measured).
+                    Group {
+                        if asset.prompt.isEmpty {
+                            promptPlaceholder
+                        } else {
+                            Text(asset.prompt)
+                                .font(.system(size: 12.5))
+                                .lineSpacing(2.5)
+                                .foregroundStyle(InspectorColors.primaryText)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editingPrompt = true }
+                }
+            }
+            .onChange(of: promptFocused) { _, focused in
+                if !focused { editingPrompt = false }
+            }
+            .frame(minHeight: 76, maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
+            .aquaField(focused: promptFocused, cornerRadius: 8)
+
+            if let describeMessage {
+                Text(describeMessage)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(InspectorColors.meta)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+    }
+
+    private func iconButton(_ icon: String, help: String, enabled: Bool = true, busy: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Group {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: icon).font(.system(size: 11.5, weight: .medium))
+                }
+            }
+            .foregroundStyle(InspectorColors.label)
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.microAnimated)
+        .disabled(!enabled)
+        .opacity(enabled || busy ? 1 : 0.4)
+        .help(help)
     }
 
     /// Asks the default AI provider to describe the image as a prompt.
@@ -299,74 +423,93 @@ struct InspectorView: View {
         }
     }
 
-    // MARK: - Visit Site (web links)
+    // MARK: - Footer actions
 
-    private func visitSiteButton(for asset: AssetItem) -> some View {
-        Button {
-            if let url = URL(string: asset.sourceURL), !asset.sourceURL.isEmpty {
-                NSWorkspace.shared.open(url)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "safari")
-                    .font(.system(size: 13, weight: .semibold))
-                Text("Visit site")
-                    .font(.system(size: 14, weight: .semibold))
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 11, weight: .bold))
-            }
-            .foregroundStyle(MagpieTheme.accentGlassInk)
-            .aquaInk()
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background(AccentGlassCapsule())
+    private enum PrimaryAction { case variation, visitSite }
+
+    private func primaryAction(for asset: AssetItem) -> PrimaryAction? {
+        if asset.assetType == .webLink { return .visitSite }
+        if asset.assetType == .image || asset.assetType == .gif,
+           UserDefaults.standard.object(forKey: AIFeatures.variationKey) as? Bool ?? true {
+            return .variation
         }
-        .buttonStyle(.microAnimated)
-        .disabled(asset.sourceURL.isEmpty)
-        .opacity(asset.sourceURL.isEmpty ? 0.4 : 1.0)
-        .help("Open this website in your default browser")
+        return nil
     }
 
-    // MARK: - Generate Variation (AI)
-
-    private var generateVariationButton: some View {
-        VStack(spacing: 6) {
-            Button {
-                generateVariation()
-            } label: {
-                HStack(spacing: 8) {
-                    if isGenerating {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(MagpieTheme.accentGlassInk)
-                        Text("Generating…")
-                            .font(.system(size: 14, weight: .semibold))
-                    } else {
-                        Image(systemName: "sparkle")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("Generate variation")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                }
-                .foregroundStyle(MagpieTheme.accentGlassInk)
-                .aquaInk()
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(AccentGlassCapsule())
-            }
-            .buttonStyle(.microAnimated)
-            .disabled(isGenerating)
-            .help("Generates a new image variation with your default AI provider")
-
+    private func footer(for asset: AssetItem) -> some View {
+        let primary = primaryAction(for: asset)
+        return VStack(spacing: 8) {
             if let genMessage {
                 Text(genMessage)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(InspectorColors.tertiaryText)
+                    .foregroundStyle(InspectorColors.meta)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
+            HStack(spacing: 8) {
+                Button { copyToClipboard(asset.prompt) } label: {
+                    Text("Copy prompt")
+                        .font(.system(size: 13, weight: .semibold))
+                        .aquaSecondaryInk()
+                        .padding(.horizontal, 18)
+                        .frame(maxWidth: primary == nil ? .infinity : nil)
+                        .frame(height: 30)
+                        .background(AquaSecondaryCapsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.microAnimated)
+                .disabled(asset.prompt.isEmpty)
+                .opacity(asset.prompt.isEmpty ? 0.5 : 1)
+
+                switch primary {
+                case .variation:
+                    gelButton(icon: isGenerating ? nil : "sparkle",
+                              title: isGenerating ? "Generating…" : "Generate variation",
+                              busy: isGenerating,
+                              help: "Generates a new image variation with your default AI provider") {
+                        generateVariation()
+                    }
+                    .disabled(isGenerating)
+                case .visitSite:
+                    gelButton(icon: "safari", title: "Visit site", help: "Open this website in your default browser") {
+                        if let url = URL(string: asset.sourceURL), !asset.sourceURL.isEmpty {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .disabled(asset.sourceURL.isEmpty)
+                    .opacity(asset.sourceURL.isEmpty ? 0.5 : 1)
+                case nil:
+                    EmptyView()
+                }
+            }
         }
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+        .padding(.bottom, 18)
+        .overlay(alignment: .top) { InspectorDivider() }
+    }
+
+    private func gelButton(icon: String?, title: String, busy: Bool = false, help: String,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if busy {
+                    ProgressView().controlSize(.mini).tint(MagpieTheme.accentGlassInk)
+                } else if let icon {
+                    Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                }
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(MagpieTheme.accentGlassInk)
+            .aquaInk()
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .background(AccentGlassCapsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.microAnimated)
+        .help(help)
     }
 
     /// Generates one AI variation of the current image and adds it to the library
@@ -414,183 +557,6 @@ struct InspectorView: View {
         }
     }
 
-    // MARK: - Note (collapsed by default)
-
-    @ViewBuilder
-    private func noteSection(for asset: AssetItem) -> some View {
-        if asset.notes.isEmpty && !isNoteExpanded {
-            Button {
-                withAnimation(MagpieTheme.uiMotion) {
-                    isNoteExpanded = true
-                }
-            } label: {
-                Text("+ Add a note")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Color(red: 138/255, green: 138/255, blue: 143/255))
-            }
-            .buttonStyle(.plain)
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                sectionLabel("Note")
-                boxTextEditor(
-                    text: Binding(
-                        get: { asset.notes },
-                        set: { asset.notes = $0 }
-                    ),
-                    placeholder: "Write a note…",
-                    minHeight: 56
-                )
-            }
-            .padding(.leading, -4)
-        }
-    }
-
-    // MARK: - Thumbnail
-
-    private func thumbnailSection(for asset: AssetItem) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return ZStack(alignment: .topTrailing) {
-            if asset.assetType == .codeSnippet || asset.assetType == .mcpServer || asset.assetType == .skill {
-                codeSnippetThumbnail(for: asset)
-            } else if asset.assetType == .webLink && asset.relativeFilePath.isEmpty {
-                webLinkThumbnail(for: asset)
-            } else {
-                // Fixed-height preview, cropped from the upper part like the design.
-                Color.clear
-                    .overlay(alignment: .top) {
-                        CachedImageView(relativePath: asset.relativeFilePath, maxSize: 800, contentMode: .fill)
-                    }
-                    .clipped()
-            }
-
-            // Format badge
-            Text(asset.fileFormat)
-                .font(.system(size: 10.5, weight: .bold))
-                .tracking(0.4)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 9)
-                .frame(height: 22)
-                .background(Capsule().fill(Color.black.opacity(0.55)))
-                .padding(10)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 196)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(MagpieTheme.fg(0.1), lineWidth: 0.5))
-    }
-
-    // MARK: - Color Palette Section
-
-    private func colorPaletteSection(for asset: AssetItem) -> some View {
-        VStack(spacing: 8) {
-            if isLoadingColors {
-                ProgressView()
-                    .controlSize(.mini)
-                    .frame(height: 32)
-            } else if dominantColors.isEmpty {
-                Text("No colors extracted")
-                    .font(.system(size: 11))
-                    .foregroundStyle(InspectorColors.tertiaryText)
-                    .italic()
-                    .frame(height: 32)
-            } else {
-                HStack(spacing: 8) {
-                    ForEach(0..<dominantColors.count, id: \.self) { index in
-                        if index < dominantColors.count && index < colorHexes.count {
-                            let color = dominantColors[index]
-                            let hex = colorHexes[index]
-                            
-                            ColorCircle(color: color, hex: hex) {
-                                copyToClipboard(hex)
-                                copiedHex = hex
-                                withAnimation(MagpieTheme.uiMotion) {
-                                    showCopiedToast = true
-                                }
-                                // Reset toast after 1.5 seconds
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                    if copiedHex == hex {
-                                        withAnimation {
-                                            showCopiedToast = false
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(height: 32)
-            }
-            
-            if showCopiedToast {
-                Text("Copied \(copiedHex)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(InspectorColors.accentTeal)
-                    .transition(.opacity.combined(with: .scale))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    // MARK: - Dark-Themed Components
-
-    private func sectionLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(InspectorColors.labelText)
-            .textCase(.uppercase)
-            .tracking(0.66)
-            .padding(.leading, 2)
-            .padding(.bottom, 7)
-    }
-
-    /// 38 pt capsule field, optionally with a leading icon (URL).
-    private func pillTextField(text: Binding<String>, placeholder: String, icon: String? = nil) -> some View {
-        HStack(spacing: 8) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(red: 110/255, green: 110/255, blue: 115/255))
-            }
-            TextField("", text: text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
-                .foregroundStyle(InspectorColors.primaryText)
-                .inspectorPlaceholder(placeholder, when: text.wrappedValue.isEmpty, size: 13.5)
-        }
-        .padding(.horizontal, 15)
-        .frame(height: 38)
-        .background(Capsule().fill(InspectorColors.pillFill))
-        .overlay(Capsule().strokeBorder(InspectorColors.pillStroke, lineWidth: 0.5))
-    }
-
-    /// Rounded text box with a placeholder (prompt, note).
-    private func boxTextEditor(text: Binding<String>, placeholder: String, minHeight: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return ZStack(alignment: .topLeading) {
-            if text.wrappedValue.isEmpty {
-                Text(placeholder)
-                    .font(.system(size: 13))
-                    .lineSpacing(3)
-                    .foregroundStyle(InspectorColors.placeholder)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .allowsHitTesting(false)
-            }
-            TextEditor(text: text)
-                .font(.system(size: 13))
-                .lineSpacing(3)
-                .foregroundStyle(InspectorColors.primaryText)
-                .scrollContentBackground(.hidden)
-                .scrollIndicators(.hidden)
-                // TextEditor has ~5 pt of its own inset; together = 14 / 12.
-                .padding(.horizontal, 9)
-                .padding(.vertical, 12)
-        }
-        .frame(minHeight: minHeight, maxHeight: minHeight + 80)
-        .background(shape.fill(InspectorColors.pillFill))
-        .overlay(shape.strokeBorder(InspectorColors.pillStroke, lineWidth: 0.5))
-    }
-
     // MARK: - Helpers
 
     private func copyToClipboard(_ text: String) {
@@ -599,21 +565,24 @@ struct InspectorView: View {
         pasteboard.setString(text, forType: .string)
     }
 
+    private func loadFileSize(for asset: AssetItem) {
+        fileSizeText = nil
+        guard !asset.relativeFilePath.isEmpty else { return }
+        let url = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
+        let assetID = asset.id
+        Task {
+            let bytes = await Task.detached(priority: .utility) { () -> Int64? in
+                (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
+            }.value
+            guard let bytes, self.asset?.id == assetID else { return }
+            fileSizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }
+    }
+
     private func loadDominantColors(for asset: AssetItem) {
         if let hexes = asset.dominantColorsHex, !hexes.isEmpty {
             self.colorHexes = hexes
-            self.dominantColors = hexes.compactMap { hexString -> Color? in
-                let hex = hexString.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-                var int: UInt64 = 0
-                Scanner(string: hex).scanHexInt64(&int)
-                let r, g, b: UInt64
-                if hex.count == 6 {
-                    (r, g, b) = (int >> 16, int >> 8 & 0xFF, int & 0xFF)
-                } else {
-                    (r, g, b) = (255, 255, 255)
-                }
-                return Color(red: Double(r) / 255.0, green: Double(g) / 255.0, blue: Double(b) / 255.0)
-            }
+            self.dominantColors = hexes.map(Self.color(fromHex:))
             self.isLoadingColors = false
             return
         }
@@ -621,31 +590,29 @@ struct InspectorView: View {
         dominantColors = []
         colorHexes = []
         isLoadingColors = true
-        
+
         let assetID = asset.id
         let path = asset.relativeFilePath
-        
+
         Task {
             // Use a small thumbnail for color extraction — no need for full image
             let nsImage = await ImageCache.shared.thumbnail(for: path, maxSize: 200)
-            
+
             guard let nsImage, self.asset?.id == assetID else {
                 self.isLoadingColors = false
                 return
             }
-            
-            let nsColors = DominantColorExtractor.extractColors(from: nsImage, count: 8)
-            let hexes = nsColors.map { color -> String in
-                guard let rgbColor = color.usingColorSpace(.deviceRGB) else { return "#FFFFFF" }
-                let r = Int(rgbColor.redComponent * 255)
-                let g = Int(rgbColor.greenComponent * 255)
-                let b = Int(rgbColor.blueComponent * 255)
-                return String(format: "#%02X%02X%02X", r, g, b)
+
+            guard let cg = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                self.isLoadingColors = false
+                return
             }
-            let colors = nsColors.map { Color(nsColor: $0) }
-            
+            let hexes = await Task.detached(priority: .userInitiated) {
+                DominantColorExtractor.extractHexes(from: cg, count: 8)
+            }.value
+
             if self.asset?.id == assetID {
-                self.dominantColors = colors
+                self.dominantColors = hexes.map(Self.color(fromHex:))
                 self.colorHexes = hexes
                 self.asset?.dominantColorsHex = hexes
                 self.isLoadingColors = false
@@ -653,83 +620,19 @@ struct InspectorView: View {
         }
     }
 
-    private func webLinkThumbnail(for asset: AssetItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "globe")
-                    .font(.system(size: 16))
-                    .foregroundStyle(InspectorColors.accentTeal)
-                
-                Text(URL(string: asset.sourceURL)?.host ?? "Web Link")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(InspectorColors.secondaryText)
-                    .lineLimit(1)
-            }
-            .padding(.top, 4)
-            
-            Text(asset.title)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(InspectorColors.primaryText)
-                .lineLimit(3)
-                .multilineTextAlignment(.leading)
-            
-            if !asset.notes.isEmpty {
-                Text(asset.notes)
-                    .font(.system(size: 11))
-                    .foregroundStyle(InspectorColors.secondaryText)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-            }
-            
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(InspectorColors.pillFill)
-    }
-
-    private func codeSnippetThumbnail(for asset: AssetItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Circle().fill(Color.red.opacity(0.7)).frame(width: 6, height: 6)
-                Circle().fill(Color.yellow.opacity(0.7)).frame(width: 6, height: 6)
-                Circle().fill(Color.green.opacity(0.7)).frame(width: 6, height: 6)
-                
-                Spacer()
-                
-                Text(asset.codeLanguage ?? "Code")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(InspectorColors.secondaryText)
-            }
-            .padding(.bottom, 2)
-            
-            Text(asset.codeContent ?? "")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(InspectorColors.primaryText.opacity(0.85))
-                .lineLimit(6)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(height: 140)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(MagpieTheme.adaptive(light: Color(white: 0.97), dark: Color(red: 0.08, green: 0.10, blue: 0.12)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(InspectorColors.fieldBorder)
-                )
-        )
+    private static func color(fromHex hexString: String) -> Color {
+        let hex = hexString.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        guard hex.count == 6 else { return .white }
+        return Color(red: Double(int >> 16) / 255, green: Double(int >> 8 & 0xFF) / 255, blue: Double(int & 0xFF) / 255)
     }
 }
 
-// MARK: - Chip Assign Section (Collections / Spaces)
+// MARK: - Chip Assign Section (Collections)
 
-/// Renders a single-value assignment (collection or space) as a removable chip,
-/// with an inline "+ Add" field — visual match for GatherOS chips.
+/// Removable chips for the asset's collections, plus a "+ Add" chip that opens
+/// a picker (existing collections or a new name).
 struct ChipAssignSection: View {
     let icon: String
     let title: String
@@ -744,37 +647,25 @@ struct ChipAssignSection: View {
     private var available: [String] { options.filter { !values.contains($0) } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             InspectorSectionLabel(title: title)
 
             FlowLayout(spacing: 6) {
                 ForEach(values, id: \.self) { value in
-                    HStack(spacing: 6) {
-                        Text(value)
-                            .font(.system(size: 12.5))
-                        Button {
-                            values.removeAll { $0 == value }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(MagpieTheme.fg(0.5))
-                        }
-                        .buttonStyle(.plain)
+                    InspectorChip(title: value) {
+                        values.removeAll { $0 == value }
                     }
-                    .inspectorChip()
                 }
 
                 // "Add" chip — always present so more collections can be added.
-                Text("+ Add")
-                    .font(.system(size: 12.5))
-                    .inspectorChip(style: .add)
-                    .contentShape(Capsule())
+                InspectorAddChip(title: "+ Add")
                     .onTapGesture { showPicker = true }
-                .popover(isPresented: $showPicker, arrowEdge: .bottom) {
-                    collectionPickerPopover
-                }
+                    .popover(isPresented: $showPicker, arrowEdge: .bottom) {
+                        collectionPickerPopover
+                    }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var collectionPickerPopover: some View {
@@ -855,50 +746,10 @@ struct TagsSection: View {
     @FocusState private var isAddingTag: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            InspectorSectionLabel(title: "Tags")
-
-            FlowLayout(spacing: 6) {
-                ForEach(asset.tags, id: \.self) { tag in
-                    HStack(spacing: 6) {
-                        Text(tag)
-                            .font(.system(size: 12.5))
-                        Button {
-                            asset.tags.removeAll { $0 == tag }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(MagpieTheme.fg(0.5))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .inspectorChip()
-                }
-
-                // Inline add tag field
-                HStack(spacing: 4) {
-                    if isAddingTag {
-                        Text("+")
-                            .font(.system(size: 12.5))
-                        TextField("", text: $newTagText)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(MagpieTheme.fg(1.0))
-                            .inspectorPlaceholder("tag", when: newTagText.isEmpty, size: 12.5)
-                            .frame(minWidth: 40, maxWidth: 90)
-                            .focused($isAddingTag)
-                            .onSubmit { commitTag() }
-                    } else {
-                        Text("+ Add tag")
-                            .font(.system(size: 12.5))
-                    }
-                }
-                .inspectorChip(style: .add)
-                .contentShape(Capsule())
-                .onTapGesture {
-                    isAddingTag = true
-                }
-
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                InspectorSectionLabel(title: "Tags")
+                Spacer()
                 // Auto-tag — vision model looks at the image (falls back to
                 // deriving tags from title & prompt words if AI isn't available).
                 Button {
@@ -906,22 +757,58 @@ struct TagsSection: View {
                 } label: {
                     HStack(spacing: 5) {
                         if isTagging {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .tint(MagpieTheme.adaptive(light: Color(red: 110/255, green: 80/255, blue: 210/255), dark: Color(red: 201/255, green: 182/255, blue: 255/255)))
+                            ProgressView().controlSize(.mini)
                         } else {
-                            Text("✦")
-                                .font(.system(size: 11))
+                            Image(systemName: "sparkle").font(.system(size: 9.5, weight: .bold))
                         }
                         Text(isTagging ? "Tagging…" : "Auto-tag")
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
-                    .inspectorChip(style: .ai)
+                    .aquaSecondaryInk()
+                    .padding(.horizontal, 11)
+                    .frame(height: 22)
+                    .background(AquaSecondaryCapsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.microAnimated)
                 .disabled(isTagging)
+                .help("Suggest tags for this asset")
+            }
+
+            FlowLayout(spacing: 6) {
+                ForEach(asset.tags, id: \.self) { tag in
+                    InspectorChip(title: tag) {
+                        asset.tags.removeAll { $0 == tag }
+                    }
+                }
+
+                // Inline add tag field
+                Group {
+                    if isAddingTag {
+                        HStack(spacing: 3) {
+                            Text("+")
+                            TextField("", text: $newTagText)
+                                .textFieldStyle(.plain)
+                                .foregroundStyle(MagpieTheme.fg(0.9))
+                                .inspectorPlaceholder("tag", when: newTagText.isEmpty, size: 11.5)
+                                .frame(minWidth: 40, maxWidth: 90)
+                                .focused($isAddingTag)
+                                .onSubmit { commitTag() }
+                        }
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(InspectorColors.label)
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.2), lineWidth: 0.5))
+                    } else {
+                        InspectorAddChip(title: "+ Add tag")
+                    }
+                }
+                .contentShape(Capsule())
+                .onTapGesture { isAddingTag = true }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: isAddingTag) { _, focused in
             if !focused { commitTag() }
         }
@@ -983,54 +870,125 @@ struct TagsSection: View {
     }
 }
 
+// MARK: - Inline editable text
+
+/// Shows plain SwiftUI text and turns into a text field when clicked
+/// (Return or clicking away ends editing). Looks the same either way; the
+/// AppKit field only exists while editing, so opening the viewer and paging
+/// through assets don't pay for creating and drawing native text fields.
+struct InlineEditableText: View {
+    @Binding var text: String
+    let placeholder: String
+    var size: CGFloat = 12.5
+    var weight: Font.Weight = .regular
+    var axis: Axis = .horizontal
+    var maxLines: Int = 1
+
+    @State private var editing = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if editing {
+                TextField("", text: $text, axis: axis)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: size, weight: weight))
+                    .foregroundStyle(InspectorColors.primaryText)
+                    .lineLimit(1...maxLines)
+                    .inspectorPlaceholder(placeholder, when: text.isEmpty, size: size, weight: weight)
+                    .focused($focused)
+                    .onSubmit { focused = false }
+                    .onAppear { focused = true }
+                    .onChange(of: focused) { _, isFocused in
+                        if !isFocused { editing = false }
+                    }
+            } else {
+                Text(text.isEmpty ? placeholder : text)
+                    .font(.system(size: size, weight: weight))
+                    .foregroundStyle(text.isEmpty ? InspectorColors.placeholder : InspectorColors.primaryText)
+                    .lineLimit(maxLines)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing = true }
+            }
+        }
+    }
+}
+
 // MARK: - Inspector chips & labels
 
 struct InspectorSectionLabel: View {
     let title: String
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(InspectorColors.labelText)
-            .textCase(.uppercase)
-            .tracking(0.66)
-            .padding(.leading, 2)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(InspectorColors.label)
     }
 }
 
-enum InspectorChipStyle { case value, add, ai }
+/// A value chip: small Aqua lens capsule with a grey round × to remove it.
+struct InspectorChip: View {
+    let title: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .aquaSecondaryInk()
+                .lineLimit(1)
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 6.5, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 14, height: 14)
+                    .background(
+                        Circle().fill(LinearGradient(
+                            colors: [Color(red: 169/255, green: 169/255, blue: 173/255), Color(red: 138/255, green: 138/255, blue: 143/255)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Remove")
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: 22)
+        .background(AquaSecondaryCapsule())
+    }
+}
+
+/// The outlined "+ Add" chip.
+struct InspectorAddChip: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(InspectorColors.label)
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .overlay(Capsule().strokeBorder(MagpieTheme.fg(0.2), lineWidth: 0.5))
+            .contentShape(Capsule())
+    }
+}
 
 extension View {
     /// Our own placeholder for plain text fields: the system one follows the
-    /// window's appearance; ours uses the inspector's label grey in both themes.
-    func inspectorPlaceholder(_ text: String, when isEmpty: Bool, size: CGFloat) -> some View {
-        overlay(alignment: .leading) {
+    /// window's appearance; ours uses the inspector's placeholder grey in both themes.
+    func inspectorPlaceholder(_ text: String, when isEmpty: Bool, size: CGFloat,
+                              weight: Font.Weight = .regular) -> some View {
+        overlay(alignment: .topLeading) {
             if isEmpty {
                 Text(text)
-                    .font(.system(size: size))
+                    .font(.system(size: size, weight: weight))
                     .foregroundStyle(InspectorColors.placeholder)
                     .lineLimit(1)
                     .allowsHitTesting(false)
             }
         }
-    }
-}
-
-extension View {
-    /// 28 pt capsule chip: a value, the outlined "+ Add" chip, or the violet AI chip.
-    func inspectorChip(style: InspectorChipStyle = .value) -> some View {
-        let fg: Color, bg: Color, stroke: Color
-        switch style {
-        case .value: fg = MagpieTheme.gray(0.87); bg = MagpieTheme.fg(0.08); stroke = .clear
-        case .add:   fg = MagpieTheme.gray(0.67); bg = .clear; stroke = MagpieTheme.fg(0.16)
-        case .ai:    fg = MagpieTheme.adaptive(light: Color(red: 110/255, green: 80/255, blue: 210/255), dark: Color(red: 201/255, green: 182/255, blue: 255/255))
-                     bg = Color(red: 160/255, green: 130/255, blue: 255/255).opacity(0.12); stroke = .clear
-        }
-        return self
-            .foregroundStyle(fg)
-            .padding(.horizontal, 11)
-            .frame(height: 28)
-            .background(Capsule().fill(bg))
-            .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
     }
 }
 
@@ -1077,32 +1035,3 @@ struct FlowLayout: Layout {
     }
 }
 
-// MARK: - Color Circle Subview
-
-struct ColorCircle: View {
-    let color: Color
-    let hex: String
-    let action: () -> Void
-    
-    @State private var isHovered = false
-    
-    var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: 24, height: 24)
-            .overlay(
-                Circle()
-                    .stroke(MagpieTheme.fg(0.15), lineWidth: 1)
-            )
-            .scaleEffect(isHovered ? 1.2 : 1.0)
-            .elevation(isHovered ? .low : nil)
-            .animation(MagpieTheme.microMotion, value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-            }
-            .onTapGesture {
-                action()
-            }
-            .help(hex)
-    }
-}

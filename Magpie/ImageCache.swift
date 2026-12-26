@@ -313,7 +313,7 @@ nonisolated enum ThumbnailPipeline {
                     kCGImageSourceShouldCacheImmediately: true
                 ]
                 if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                    return wrap(cg)
+                    return wrap(cg, maxConvert: 4096)
                 }
             }
         }
@@ -380,8 +380,8 @@ nonisolated enum ThumbnailPipeline {
         return try? await generator.image(at: .zero).image
     }
 
-    private static func wrap(_ cg: CGImage) -> NSImage {
-        let ready = displayReady(cg) ?? cg
+    private static func wrap(_ cg: CGImage, maxConvert: Int = 2048) -> NSImage {
+        let ready = displayReady(cg, maxConvert: maxConvert) ?? cg
         return NSImage(cgImage: ready, size: NSSize(width: ready.width, height: ready.height))
     }
 
@@ -398,7 +398,7 @@ nonisolated enum ThumbnailPipeline {
     /// shown (`prepare_contents`, color matching included): ~17 ms in one
     /// frame when a zoom brought a screenful of new cards in. Done here, off
     /// the main thread, once per decode, into the display's color space.
-    private static func displayReady(_ cg: CGImage) -> CGImage? {
+    private static func displayReady(_ cg: CGImage, maxConvert: Int = 2048) -> CGImage? {
         let info = cg.bitmapInfo
         let alpha = cg.alphaInfo
         let space: CGColorSpace
@@ -413,9 +413,10 @@ nonisolated enum ThumbnailPipeline {
             && info.contains(.byteOrder32Little)
             && (alpha == .premultipliedFirst || alpha == .noneSkipFirst)
             && cg.colorSpace == space
-        // Grid thumbnails only: a full-size viewer image (up to 8192 px)
-        // would briefly need two full copies in memory.
-        if isReady || max(cg.width, cg.height) > 2048 { return nil }
+        // Thumbnails, and viewer images up to 4096 px (the viewer otherwise
+        // paid the conversion on the main thread when the image first
+        // appeared). Bigger ones would briefly need two huge copies in memory.
+        if isReady || max(cg.width, cg.height) > maxConvert { return nil }
         let opaque = alpha == .none || alpha == .noneSkipFirst || alpha == .noneSkipLast
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue
             | (opaque ? CGImageAlphaInfo.noneSkipFirst.rawValue : CGImageAlphaInfo.premultipliedFirst.rawValue)

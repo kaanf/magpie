@@ -93,12 +93,12 @@ enum ColorIndex {
         return BaseColor.bucket(forHue: hsb.h)
     }
 
-    /// All buckets present in an asset's dominant palette.
-    /// First colors in the palette are most frequent — weight them by requiring
-    /// at least one of the top-4 to match for a "strong" classification.
+    /// All buckets present in an asset's dominant palette. Every colour in
+    /// the palette already covers a real share of the image (specks are
+    /// dropped at extraction), and greys come first now, so all are counted.
     static func buckets(forHexes hexes: [String]) -> Set<BaseColor> {
         var result = Set<BaseColor>()
-        for hex in hexes.prefix(5) {
+        for hex in hexes {
             if let bucket = bucket(forHex: hex) {
                 result.insert(bucket)
             }
@@ -117,9 +117,18 @@ final class ColorIndexer {
 
     private var inFlight = Set<UUID>()
 
+    /// Bumped when `DominantColorExtractor` changes enough that stored
+    /// palettes should be redone. 2: Lab merging + minimum share (2-colour
+    /// images used to come back with 6–8 colours).
+    private static let paletteVersion = 2
+    private static let paletteVersionKey = "paletteVersion"
+    private var palettesStale: Bool {
+        UserDefaults.standard.integer(forKey: Self.paletteVersionKey) < Self.paletteVersion
+    }
+
     /// True if the asset still needs its dominant-color palette extracted.
-    private func needsColors(_ asset: AssetItem) -> Bool {
-        (asset.dominantColorsHex == nil || asset.dominantColorsHex?.isEmpty == true)
+    private func needsColors(_ asset: AssetItem, redoStale: Bool = false) -> Bool {
+        (asset.dominantColorsHex == nil || asset.dominantColorsHex?.isEmpty == true || redoStale)
         && !asset.relativeFilePath.isEmpty
         && (asset.assetType == .image || asset.assetType == .gif || asset.assetType == .video)
     }
@@ -137,8 +146,13 @@ final class ColorIndexer {
     /// write to an AssetItem refreshes the gallery's @Query — one write per
     /// image would re-render the grid once per image.
     func backfill(assets: [AssetItem]) {
-        let pending = assets.filter { needsColors($0) && !inFlight.contains($0.id) }
-        guard !pending.isEmpty else { return }
+        // Old-algorithm palettes are redone once, in the same background pass.
+        let stale = palettesStale
+        let pending = assets.filter { needsColors($0, redoStale: stale) && !inFlight.contains($0.id) }
+        guard !pending.isEmpty else {
+            if stale { UserDefaults.standard.set(Self.paletteVersion, forKey: Self.paletteVersionKey) }
+            return
+        }
         pending.forEach { inFlight.insert($0.id) }
 
         Task {
@@ -168,6 +182,7 @@ final class ColorIndexer {
                 }
             }
             flush()
+            if stale { UserDefaults.standard.set(Self.paletteVersion, forKey: Self.paletteVersionKey) }
         }
     }
 

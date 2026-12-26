@@ -15,124 +15,100 @@ import ImageIO
 
 struct DominantColorExtractor {
 
-    /// Fast, thread-safe palette extraction straight from pixel memory: draws a
-    /// 40×40 sample into a raw RGBA buffer and buckets it. Same algorithm as
-    /// `extractColors`, without per-pixel NSColor allocation, and callable off
-    /// the main actor. Returns "#RRGGBB" strings, most frequent first.
+    /// Palette extraction straight from pixel memory, callable off the main
+    /// actor. Returns "#RRGGBB" strings, most frequent first.
+    ///
+    /// 1. Sample 64×64 with nearest-neighbour scaling: every sample is a real
+    ///    pixel, so edges between two flat colours don't invent in-between
+    ///    shades (with smooth scaling a 2-colour logo came back with 6–8).
+    /// 2. Count fine buckets (16 levels per channel).
+    /// 3. Merge buckets that look alike (distance in Lab, biggest first), so a
+    ///    gradient or a JPEG-noisy area becomes one colour.
+    /// 4. Keep colours covering a meaningful share of the image (2.5 %), or
+    ///    vivid ones that are at least visible (0.4 %).
+    /// Black and white count like any other colour: in a black-and-white
+    /// image they are the palette. (The colour filter ignores greys anyway.)
     nonisolated static func extractHexes(from image: CGImage, count: Int = 8) -> [String] {
-        let side = 40
-        guard let ctx = CGContext(
-            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return [] }
-        ctx.interpolationQuality = .high
+        let side = 64
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return [] }
+        ctx.interpolationQuality = .none
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
         guard let data = ctx.data else { return [] }
         let px = data.bindMemory(to: UInt8.self, capacity: side * side * 4)
 
-        // Key = quantized (r,g,b) packed into one Int; value = running sums.
-        var buckets: [Int: (r: Double, g: Double, b: Double, n: Int)] = [:]
+        struct Bucket { var r = 0.0, g = 0.0, b = 0.0, n = 0 }
+        var buckets: [Int: Bucket] = [:]
+        var total = 0
         for i in stride(from: 0, to: side * side * 4, by: 4) {
             let a = Double(px[i + 3]) / 255
-            guard a > 0.06 else { continue }
-            // Un-premultiply.
+            guard a > 0.5 else { continue }   // mostly transparent: not part of the image
             let r = min(1, Double(px[i]) / 255 / a)
             let g = min(1, Double(px[i + 1]) / 255 / a)
             let b = min(1, Double(px[i + 2]) / 255 / a)
+            let key = Int(r * 15.99) << 8 | Int(g * 15.99) << 4 | Int(b * 15.99)
+            var e = buckets[key, default: Bucket()]
+            e.r += r; e.g += g; e.b += b; e.n += 1
+            buckets[key] = e
+            total += 1
+        }
+        guard total > 0 else { return [] }
 
-            // Skip near-white and near-black (not useful for palette)
-            let brightness = (r + g + b) / 3
-            if brightness > 0.95 || brightness < 0.05 { continue }
-
-            let key = Int(r * 7) << 8 | Int(g * 7) << 4 | Int(b * 7)
-            var entry = buckets[key] ?? (0, 0, 0, 0)
-            entry.r += r; entry.g += g; entry.b += b; entry.n += 1
-            buckets[key] = entry
+        // Greedy merge, most frequent first: a bucket joins the first cluster
+        // it is perceptually close to, otherwise it starts its own.
+        struct Cluster { var sum: Bucket; var lab: (Double, Double, Double) }
+        var clusters: [Cluster] = []
+        let mergeDistance = 14.0   // ΔE (CIE76); ~2.3 is "just noticeable"
+        for e in buckets.values.sorted(by: { $0.n > $1.n }) {
+            let n = Double(e.n)
+            let lab = Self.lab(e.r / n, e.g / n, e.b / n)
+            if let i = clusters.firstIndex(where: { Self.distance($0.lab, lab) < mergeDistance }) {
+                clusters[i].sum.r += e.r; clusters[i].sum.g += e.g; clusters[i].sum.b += e.b
+                clusters[i].sum.n += e.n
+            } else {
+                clusters.append(Cluster(sum: e, lab: lab))
+            }
         }
 
-        return buckets.values
-            .sorted { $0.n > $1.n }
-            .prefix(count)
-            .map { e in
-                let n = Double(e.n)
-                return String(format: "#%02X%02X%02X",
-                              Int(e.r / n * 255), Int(e.g / n * 255), Int(e.b / n * 255))
+        // Drop specks: anti-aliasing, noise, tiny details. A vivid colour
+        // stays even when small: a UI shot is mostly white, and its blue
+        // button is the colour that matters.
+        let kept = clusters
+            .sorted { $0.sum.n > $1.sum.n }
+            .enumerated()
+            .filter { item in
+                let share = Double(item.element.sum.n) / Double(total)
+                let chroma = (item.element.lab.1 * item.element.lab.1 + item.element.lab.2 * item.element.lab.2).squareRoot()
+                return item.offset == 0 || share >= 0.025 || (chroma > 30 && share >= 0.004)
             }
+            .prefix(count)
+
+        return kept.map { item in
+            let c = item.element.sum, n = Double(c.n)
+            return String(format: "#%02X%02X%02X",
+                          Int((c.r / n * 255).rounded()), Int((c.g / n * 255).rounded()), Int((c.b / n * 255).rounded()))
+        }
     }
 
-    /// Extracts the top dominant colors from an NSImage.
-    static func extractColors(from image: NSImage, count: Int = 8) -> [NSColor] {
-        let sampleSize = 40
+    /// sRGB (0–1) → CIE Lab (D65).
+    nonisolated private static func lab(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
+        func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let (lr, lg, lb) = (linear(r), linear(g), linear(b))
+        let x = (0.4124 * lr + 0.3576 * lg + 0.1805 * lb) / 0.95047
+        let y = (0.2126 * lr + 0.7152 * lg + 0.0722 * lb)
+        let z = (0.0193 * lr + 0.1192 * lg + 0.9505 * lb) / 1.08883
+        func f(_ t: Double) -> Double { t > 0.008856 ? cbrt(t) : 7.787 * t + 16.0 / 116.0 }
+        let (fx, fy, fz) = (f(x), f(y), f(z))
+        return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+    }
 
-        guard let bitmapRep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: sampleSize,
-            pixelsHigh: sampleSize,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return [] }
-
-        // Draw the image into the small bitmap
-        let ctx = NSGraphicsContext(bitmapImageRep: bitmapRep)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = ctx
-        ctx?.imageInterpolation = .high
-        image.draw(
-            in: NSRect(x: 0, y: 0, width: sampleSize, height: sampleSize),
-            from: NSRect(origin: .zero, size: image.size),
-            operation: .sourceOver,
-            fraction: 1.0
-        )
-        NSGraphicsContext.restoreGraphicsState()
-
-        // Sample all pixels and group by quantized color
-        var buckets: [String: (r: CGFloat, g: CGFloat, b: CGFloat, count: Int)] = [:]
-
-        for x in 0..<sampleSize {
-            for y in 0..<sampleSize {
-                guard let color = bitmapRep.colorAt(x: x, y: y)?
-                    .usingColorSpace(.deviceRGB) else { continue }
-
-                let r = color.redComponent
-                let g = color.greenComponent
-                let b = color.blueComponent
-
-                // Skip near-white and near-black (not useful for palette)
-                let brightness = (r + g + b) / 3.0
-                if brightness > 0.95 || brightness < 0.05 { continue }
-
-                // Quantize to ~8 levels per channel
-                let qr = Int(r * 7)
-                let qg = Int(g * 7)
-                let qb = Int(b * 7)
-                let key = "\(qr),\(qg),\(qb)"
-
-                if let existing = buckets[key] {
-                    let n = existing.count + 1
-                    buckets[key] = (
-                        (existing.r * CGFloat(existing.count) + r) / CGFloat(n),
-                        (existing.g * CGFloat(existing.count) + g) / CGFloat(n),
-                        (existing.b * CGFloat(existing.count) + b) / CGFloat(n),
-                        n
-                    )
-                } else {
-                    buckets[key] = (r, g, b, 1)
-                }
-            }
-        }
-
-        // Sort by frequency, take top N
-        let sorted = buckets.values
-            .sorted { $0.count > $1.count }
-            .prefix(count)
-
-        return sorted.map { NSColor(red: $0.r, green: $0.g, blue: $0.b, alpha: 1.0) }
+    nonisolated private static func distance(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+        let d0 = a.0 - b.0, d1 = a.1 - b.1, d2 = a.2 - b.2
+        return (d0 * d0 + d1 * d1 + d2 * d2).squareRoot()
     }
 }
 

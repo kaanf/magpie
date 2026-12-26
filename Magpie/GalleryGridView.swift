@@ -370,14 +370,24 @@ struct GalleryGridView: View {
             }
             .overlay(alignment: .bottom) { navigationDock }
 
-            if selectedAsset != nil {
-                AssetDetailView(
-                    selectedAsset: $selectedAsset,
-                    assets: openCollection != nil ? openCollectionAssets : visibleAssets
-                )
-                // Smooth zoom-in/out instead of a flat fade.
-                .transition(.scale(scale: 0.93).combined(with: .opacity))
+            // The viewer's open/close animation is scoped to this container:
+            // a window-wide implicit animation (it used to sit on ContentView)
+            // also animated whatever the library changed in that transaction,
+            // and the window ran at 30 fps for the whole close (measured).
+            ZStack {
+                if selectedAsset != nil {
+                    AssetDetailView(
+                        selectedAsset: $selectedAsset,
+                        assets: openCollection != nil ? openCollectionAssets : visibleAssets,
+                        contextTitle: openCollection
+                    )
+                    // Fade only: a SwiftUI scale transition re-rendered the whole
+                    // viewer on every frame (~400 ms of dropped frames per open,
+                    // measured). The image itself zooms in with Core Animation.
+                    .transition(.opacity)
+                }
             }
+            .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
 
             // Custom right-click context menu (dark panel + dimmed backdrop)
             if let target = contextTarget {
@@ -544,6 +554,16 @@ struct GalleryGridView: View {
                 }
             case "view": DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showViewPanel = true }
             case "detail": selectedAsset = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
+            case "detailBench":
+                let first = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
+                DetailBench.shared.run(
+                    // Like a card click / Esc: no explicit animation.
+                    open: { selectedAsset = first },
+                    close: { selectedAsset = nil }
+                )
+            case "inspectorBench":
+                let first = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
+                DetailBench.shared.runInspector(open: { selectedAsset = first }, close: { selectedAsset = nil })
             default: break
             }
             #endif
@@ -2450,10 +2470,11 @@ extension View {
 
 // MARK: - Toolbar band
 
-/// The library window's toolbar surface (Golden Gate): a calm top-lit
-/// gradient, opaque (no live blur), ending in a hairline with a light line
-/// under it so the bar reads as one piece of the window.
-private struct ToolbarBand: View {
+/// The window's one toolbar surface (Golden Gate): a calm top-lit gradient,
+/// opaque (no live blur), ending in a hairline. Shared by every screen that
+/// owns the top of the window (library, asset viewer) so there is only ever
+/// one toolbar, with the real traffic lights sitting in it.
+struct ToolbarBand: View {
     var body: some View {
         LinearGradient(
             colors: [

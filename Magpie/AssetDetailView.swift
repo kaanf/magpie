@@ -6,27 +6,30 @@
 //
 
 import SwiftUI
+import SwiftData
 import UniformTypeIdentifiers
 import AVKit
 
 // MARK: - Detail View Colors
 
 private enum ViewerColors {
-    static let background = MagpieTheme.viewerBackground
     static let navArrow = MagpieTheme.fg(0.7)
     static let tertiaryText = MagpieTheme.fg(0.4)
 }
 
+/// The asset viewer (design: Cape → "Golden Gate × Aqua" → 05 Asset detail).
+/// It owns the top of the window while open: one 56 pt toolbar band with the
+/// real traffic lights in it (the same `ToolbarBand` as the library), a flat
+/// stage with a filmstrip, and the inspector docked to the right edge.
 struct AssetDetailView: View {
     @Binding var selectedAsset: AssetItem?
     let assets: [AssetItem]
+    /// Where the asset was opened from (a collection's name); nil = the active library.
+    var contextTitle: String? = nil
 
     @Environment(\.colorScheme) private var colorScheme
-    private var isDarkMode: Bool { colorScheme == .dark }
-
-    /// The ←/→ key shown as pressed right now (keyboard or click).
-    @State private var pressedKey: String?
-    @State private var pressToken = UUID()
+    @Query(sort: \Library.dateCreated) private var libraries: [Library]
+    @AppStorage("activeLibraryID") private var activeLibraryIDString: String = ""
 
     @State private var zoomScale: Double = 1.0
     @State private var keyMonitor: Any?
@@ -35,9 +38,13 @@ struct AssetDetailView: View {
     @State private var lastOffset: CGSize = .zero
 
     @State private var loadedImage: NSImage? = nil
-    @State private var blurImage: NSImage? = nil
+    /// Pre-blurred 64 px backdrop (see `ViewerBackdrop`).
+    @State private var backdrop: CGImage? = nil
     @State private var isLoading = false
     @State private var showInspector = true
+    /// The viewer's full width; with `showInspector` it gives the image's
+    /// final fit width before SwiftUI's slide animation gets there.
+    @State private var viewerWidth: CGFloat = 0
     @State private var loadTask: Task<Void, Never>?
     @State private var videoPlayer: AVPlayer?
 
@@ -46,44 +53,43 @@ struct AssetDetailView: View {
         return assets.firstIndex(where: { $0.id == asset.id }) ?? 0
     }
 
-    /// Inspector toggle when on: deep blue in light mode (pale blue washed out
-    /// on the white viewer), the original pale blue in dark mode.
-    private var inspectorToggleOn: Color {
-        MagpieTheme.adaptive(
-            light: Color(red: 37/255, green: 99/255, blue: 235/255),
-            dark: Color(red: 122/255, green: 167/255, blue: 255/255)
-        )
-    }
-
     private var canGoBack: Bool { currentIndex > 0 }
     private var canGoForward: Bool { currentIndex < assets.count - 1 }
 
+    /// "My Library" / the collection's name, shown under the title.
+    private var contextName: String {
+        if let contextTitle { return contextTitle }
+        return libraries.first { $0.id.uuidString == activeLibraryIDString }?.name ?? "Library"
+    }
+
+    private var isZoomable: Bool {
+        guard let type = selectedAsset?.assetType else { return false }
+        return type == .image || type == .gif
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            VStack(spacing: 0) {
-                // Full-screen width header
-                topBar
-                    .frame(maxWidth: .infinity)
-
-                HStack(spacing: 0) {
-                    // Left: Transparent Image Area
-                    imageArea
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        // Design: stage starts 40 pt in, 20 pt before the inspector.
-                        .padding(.leading, 40)
-                        .padding(.trailing, showInspector ? 20 : 40)
-
-                    // Right: Floating Glassmorphic Inspector
-                    if showInspector {
-                        InspectorView(asset: $selectedAsset)
-                            .padding(.bottom, 16)
-                            .padding(.trailing, 16)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
+            // Golden Gate composition: [ content ] | [ inspector ]. The
+            // toolbar band covers the content column only; the inspector is a
+            // full-height adjacent pane (top edge to bottom edge) with one
+            // straight divider, and the toolbar's inspector controls sit on it.
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    topBar
+                    stage
                 }
+                // Kept alive while hidden (width 0): building it again on every
+                // show cost ~150 ms in one frame (measured).
+                inspectorPane
+                    .frame(width: showInspector ? InspectorView.width : 0, alignment: .leading)
+                    .clipped()
+                    .allowsHitTesting(showInspector)
+                    .accessibilityHidden(!showInspector)
             }
-            .onChange(of: geometry.size.width) { oldValue, newValue in
-                if newValue < 650 && showInspector {
+            .clipped()
+            .onChange(of: geometry.size.width, initial: true) { _, newValue in
+                viewerWidth = newValue
+                if newValue > 0, newValue < 650, showInspector {
                     withAnimation(MagpieTheme.uiMotion) {
                         showInspector = false
                     }
@@ -94,17 +100,10 @@ struct AssetDetailView: View {
         .background(
             ZStack {
                 MagpieTheme.adaptive(light: MagpieTheme.viewerBackground, dark: Color.black)
-                
-                if let nsImage = blurImage ?? loadedImage {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .blur(radius: 60, opaque: true)
-                        .saturation(1.50)
-                        .opacity(0.55)
-                        .scaleEffect(1.20)
-                        .clipped()
-                        .drawingGroup() // Rasterize blur for GPU performance
+
+                if let backdrop {
+                    // Blurred once off the main thread, stretched by the GPU.
+                    ViewerBackdropLayer(image: backdrop)
                 } else {
                     // Fallback ambient gradient if no image is available (e.g. code snippets)
                     LinearGradient(
@@ -128,6 +127,7 @@ struct AssetDetailView: View {
                     endPoint: .bottom
                 )
             }
+            .ignoresSafeArea()
         )
         .onAppear {
             loadImage()
@@ -146,6 +146,16 @@ struct AssetDetailView: View {
             videoPlayer = nil
             ImageCache.shared.releaseFullImages()
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .magpieDetailBench)) { note in
+            switch note.object as? String {
+            case "next": navigateNext()
+            case "prev": navigatePrevious()
+            case "inspector": withAnimation(MagpieTheme.uiMotion) { showInspector.toggle() }
+            default: break
+            }
+        }
+        #endif
         .onChange(of: selectedAsset) { _, _ in
             videoPlayer?.pause()
             videoPlayer = nil
@@ -167,12 +177,8 @@ struct AssetDetailView: View {
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             guard mods.isEmpty else { return event }
             switch event.keyCode {
-            case 123:                                   // ←
-                if canGoBack { flashKey("←") }
-                navigatePrevious(); return nil
-            case 124:                                   // →
-                if canGoForward { flashKey("→") }
-                navigateNext(); return nil
+            case 123: navigatePrevious(); return nil   // ←
+            case 124: navigateNext(); return nil       // →
             case 53: selectedAsset = nil; return nil   // Esc
             default: return event
             }
@@ -184,13 +190,92 @@ struct AssetDetailView: View {
         keyMonitor = nil
     }
 
+    // MARK: - Stage
+
+    private var stage: some View {
+        ZStack(alignment: .bottom) {
+            imageArea
+                .padding(.horizontal, 48)
+                .padding(.top, 36)
+                .padding(.bottom, showsFilmstrip ? 104 : 36)
+            if showsFilmstrip {
+                filmstrip
+                    .padding(.bottom, 22)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Filmstrip
+
+    private var showsFilmstrip: Bool { assets.count > 1 }
+
+    /// Up to seven neighbours, the open asset kept in the middle where possible.
+    private var filmstripRange: Range<Int> {
+        let count = assets.count, window = 7
+        guard count > window else { return 0..<count }
+        let start = min(max(0, currentIndex - window / 2), count - window)
+        return start..<(start + window)
+    }
+
+    private var filmstrip: some View {
+        let selectedID = selectedAsset?.id
+        return HStack(spacing: 6) {
+            ForEach(Array(filmstripRange), id: \.self) { i in
+                let item = assets[i]
+                let isCurrent = item.id == selectedID
+                let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                Button {
+                    selectedAsset = item
+                } label: {
+                    FilmstripThumb(asset: item)
+                        .frame(width: isCurrent ? 40 : 34, height: isCurrent ? 48 : 40)
+                        .clipShape(shape)
+                        .overlay(shape.strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+                        .overlay {
+                            // Selection ring 2 pt outside the thumbnail.
+                            if isCurrent {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .inset(by: -3)
+                                    .stroke(MagpieTheme.fg(0.55), lineWidth: 2)
+                            }
+                        }
+                        .opacity(isCurrent ? 1 : 0.85)
+                        .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help(item.title)
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MagpieTheme.adaptive(light: Color.white.opacity(0.75), dark: Color(white: 0.2).opacity(0.85)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(MagpieTheme.fg(0.16), lineWidth: 0.5)
+        )
+        .elevation(.mid)
+        .animation(MagpieTheme.microMotion, value: currentIndex)
+    }
+
     // MARK: - Image Area
+
+    /// The image area's width once the inspector slide settles (stage minus
+    /// its 48 pt side padding); nil until the viewer has been measured.
+    private var imageFitWidth: CGFloat? {
+        guard viewerWidth > 0 else { return nil }
+        let width = viewerWidth - (showInspector ? InspectorView.width : 0) - 96
+        return width > 0 ? width : nil
+    }
 
     private var imageArea: some View {
         ZStack {
                 Color.clear // Transparent to let blurred background show through
 
-                if isLoading && selectedAsset?.assetType != .webLink && selectedAsset?.assetType != .codeSnippet {
+                if isLoading && loadedImage == nil && selectedAsset?.assetType != .webLink && selectedAsset?.assetType != .codeSnippet {
                     ProgressView()
                         .controlSize(.large)
                         .tint(MagpieTheme.fg(1.0))
@@ -200,70 +285,68 @@ struct AssetDetailView: View {
                     Group {
                         switch asset.assetType {
                         case .image:
-                            if let nsImage = loadedImage {
-                                GeometryReader { geometry in
-                                    let dragGesture = DragGesture(minimumDistance: 3)
-                                        .onChanged { value in
-                                            guard zoomScale > 1.0 else { return }
-                                            offset = CGSize(
-                                                width: lastOffset.width + value.translation.width,
-                                                height: lastOffset.height + value.translation.height
-                                            )
-                                        }
-                                        .onEnded { value in
-                                            lastOffset = offset
-                                            limitOffset(viewSize: geometry.size, imageSize: nsImage.size)
-                                        }
+                            GeometryReader { geometry in
+                                let imageSize = loadedImage?.size ?? .zero
+                                let dragGesture = DragGesture(minimumDistance: 3)
+                                    .onChanged { value in
+                                        guard zoomScale > 1.0 else { return }
+                                        offset = CGSize(
+                                            width: lastOffset.width + value.translation.width,
+                                            height: lastOffset.height + value.translation.height
+                                        )
+                                    }
+                                    .onEnded { value in
+                                        lastOffset = offset
+                                        limitOffset(viewSize: geometry.size, imageSize: imageSize)
+                                    }
 
-                                    let magnifyGesture = MagnificationGesture()
-                                        .onChanged { value in
-                                            let newScale = lastZoomScale * value
-                                            zoomScale = min(max(newScale, 0.25), 4.0)
+                                let magnifyGesture = MagnificationGesture()
+                                    .onChanged { value in
+                                        let newScale = lastZoomScale * value
+                                        zoomScale = min(max(newScale, 0.25), 4.0)
+                                    }
+                                    .onEnded { value in
+                                        if zoomScale < 1.0 {
+                                            withAnimation(MagpieTheme.uiMotion) {
+                                                zoomScale = 1.0
+                                                offset = .zero
+                                                lastOffset = .zero
+                                            }
                                         }
-                                        .onEnded { value in
-                                            if zoomScale < 1.0 {
-                                                withAnimation(MagpieTheme.uiMotion) {
+                                        lastZoomScale = zoomScale
+                                    }
+
+                                // Core Animation draws the image (ViewerLayers.swift);
+                                // a clear overlay takes the gestures.
+                                ViewerImageLayer(
+                                    image: loadedImage,
+                                    assetID: asset.id,
+                                    zoom: zoomScale,
+                                    offset: offset,
+                                    fitWidth: imageFitWidth
+                                )
+                                .overlay {
+                                    Color.clear
+                                        .contentShape(Rectangle())
+                                        .gesture(dragGesture.simultaneously(with: magnifyGesture))
+                                        .onTapGesture(count: 2) {
+                                            withAnimation(MagpieTheme.uiMotion) {
+                                                if zoomScale > 1.0 {
                                                     zoomScale = 1.0
                                                     offset = .zero
                                                     lastOffset = .zero
+                                                } else {
+                                                    zoomScale = 2.0
                                                 }
+                                                lastZoomScale = zoomScale
                                             }
-                                            lastZoomScale = zoomScale
                                         }
-
-                                    ZStack {
-                                        Image(nsImage: nsImage)
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fit)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .strokeBorder(MagpieTheme.fg(0.08), lineWidth: 0.5)
-                                            )
-                                            .elevation(.high)
-                                            .id(asset.id)
-                                            .scaleEffect(zoomScale)
-                                            .offset(offset)
-                                            .gesture(dragGesture.simultaneously(with: magnifyGesture))
-                                            .onTapGesture(count: 2) {
-                                                withAnimation(MagpieTheme.uiMotion) {
-                                                    if zoomScale > 1.0 {
-                                                        zoomScale = 1.0
-                                                        offset = .zero
-                                                        lastOffset = .zero
-                                                    } else {
-                                                        zoomScale = 2.0
-                                                    }
-                                                    lastZoomScale = zoomScale
-                                                }
-                                            }
-                                    }
-                                    .frame(width: geometry.size.width, height: geometry.size.height)
                                 }
-                                // Clip only while zoomed in: at fit size the soft
-                                // shadow has to spill outside the frame.
-                                .clipShape(Rectangle().inset(by: zoomScale > 1.0 ? 0 : -400))
+                                .frame(width: geometry.size.width, height: geometry.size.height)
                             }
+                            // Clip only while zoomed in: at fit size the soft
+                            // shadow has to spill outside the frame.
+                            .clipShape(Rectangle().inset(by: zoomScale > 1.0 ? 0 : -400))
 
                         case .gif:
                             GeometryReader { geometry in
@@ -345,12 +428,6 @@ struct AssetDetailView: View {
                             textContentViewer(for: asset)
                         }
                     }
-                    // Stage inset (design: 72 pt sides leave room for the
-                    // round previous / next buttons, 16 pt at the bottom).
-                    .padding(.horizontal, 72)
-                    .padding(.bottom, 16)
-
-                    sideNav
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "photo")
@@ -446,100 +523,27 @@ struct AssetDetailView: View {
         )
     }
 
-    // MARK: - Top Bar (Inline macOS Header)
+    // MARK: - Toolbar (the window's one toolbar while the viewer is open)
 
     private var topBar: some View {
-        // Same row as the library toolbar: full width, under the traffic lights.
-        HStack(spacing: 16) {
-            // Back button + counter
-            HStack(spacing: 12) {
-                Button {
-                    selectedAsset = nil
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(MagpieTheme.gray(0.87))
-                        .frame(width: 30, height: 30)
-                        .background(
-                            Circle()
-                                .fill(MagpieTheme.fg(0.10))
-                        )
-                }
-                .buttonStyle(.microAnimated)
+        HStack(spacing: 12) {
+            if !WindowChrome.shared.isFullScreen {
+                EtchedDivider(vertical: true, length: 20)
+            }
+            backForward
+            titleBlock
+            Spacer(minLength: 12)
 
-                Text("\(currentIndex + 1) / \(assets.count)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.gray(0.6))
-                    .monospacedDigit()
+            if isZoomable {
+                zoomControl
+                EtchedDivider(vertical: true, length: 20)
             }
 
-            Spacer()
-
-            // Zoom controls (only show for image & gif)
-            if let type = selectedAsset?.assetType, type == .image || type == .gif {
-                HStack(spacing: 8) {
-                    Text("\(Int(zoomScale * 100))%")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(MagpieTheme.gray(0.6))
-                        .monospacedDigit()
-                        .frame(width: 40, alignment: .trailing)
-
-                    Slider(value: Binding(
-                        get: { zoomScale },
-                        set: { newValue in
-                            zoomScale = newValue
-                            if newValue <= 1.0 {
-                                offset = .zero
-                                lastOffset = .zero
-                            }
-                            lastZoomScale = newValue
-                        }
-                    ), in: 0.25...4.0)
-                    .frame(width: 96)
-                    .controlSize(.mini)
-                    .tint(MagpieTheme.fg(0.4))
-                }
-            } else {
-                Spacer()
-                    .frame(width: 150)
-            }
-
-            // Divider line
-            dividerLine
-
-            // Action buttons
-            HStack(spacing: 4) {
-                // Native ShareLink (only show for local files)
-                if let asset = selectedAsset, !asset.relativeFilePath.isEmpty {
-                    let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
-                    ShareLink(item: fileURL) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14))
-                            .foregroundStyle(MagpieTheme.gray(0.73))
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.microAnimated)
-                    .help("Share")
-                }
-                
-                // Save/Download button (only show for local files)
-                if let asset = selectedAsset, !asset.relativeFilePath.isEmpty {
-                    actionButton(icon: "arrow.down.to.line", tooltip: "Save") {
-                        saveImage()
-                    }
-                }
-                
-                // Copy snippet content button (only show for code)
-                if let asset = selectedAsset, asset.assetType == .codeSnippet {
-                    actionButton(icon: "doc.on.doc", tooltip: "Copy Code") {
-                        let pasteboard = NSPasteboard.general
-                        pasteboard.clearContents()
-                        pasteboard.setString(asset.codeContent ?? "", forType: .string)
-                    }
-                }
-                
-                actionButton(icon: "trash", tooltip: "Delete") {
+            // Task groups: getting the file out (share · save · copy code)
+            // as one segmented capsule, the destructive trash on its own.
+            HStack(spacing: 8) {
+                exportGroup
+                roundButton(icon: "trash", help: "Move to Trash (⌘⌫)") {
                     if let asset = selectedAsset {
                         selectedAsset = nil
                         Task { @MainActor in
@@ -549,187 +553,246 @@ struct AssetDetailView: View {
                 }
             }
 
-            // Divider line
-            dividerLine
-
-            // Toggle Inspector
-            Button {
-                withAnimation(MagpieTheme.uiMotion) {
-                    showInspector.toggle()
-                }
-            } label: {
-                Image(systemName: "sidebar.right")
-                    .font(.system(size: 15))
-                    .foregroundStyle(showInspector ? inspectorToggleOn : MagpieTheme.gray(0.73))
-                    .frame(width: 28, height: 28)
-                    .background(
-                        // Light mode: a soft blue chip makes the "on" state read
-                        // on the near-white viewer; dark mode keeps the bare icon.
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(MagpieTheme.adaptive(light: MagpieTheme.accent.opacity(0.12), dark: .clear))
-                            .opacity(showInspector ? 1 : 0)
-                    )
-                    .contentShape(Rectangle())
+            // With the inspector open, its controls live on the inspector pane.
+            if !showInspector {
+                EtchedDivider(vertical: true, length: 20)
+                viewControls
             }
-            .buttonStyle(.microAnimated)
-            .help("Toggle Inspector")
-
-            // Divider line
-            dividerLine
-
-            // Close button
-            Button {
-                selectedAsset = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(MagpieTheme.gray(0.87))
-                    .frame(width: 30, height: 30)
-                    .background(
-                        Circle()
-                            .fill(MagpieTheme.fg(0.10))
-                    )
-            }
-            .buttonStyle(.microAnimated)
         }
-        .frame(height: 38)
+        .frame(height: WindowChrome.rowHeight)
         .padding(.horizontal, 20)
         .padding(.leading, WindowChrome.shared.lightsInset)
         .padding(.top, WindowChrome.shared.toolbarRowTop)
-        .padding(.bottom, 14)
-        .background(
-            // Scrim keeps toolbar icons readable over the ambient backdrop
-            LinearGradient(
-                colors: [MagpieTheme.adaptive(light: Color.white.opacity(0.45), dark: Color.black.opacity(0.45)), MagpieTheme.adaptive(light: Color.white.opacity(0.0), dark: Color.black.opacity(0.0))],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-        )
+        .padding(.bottom, WindowChrome.bandHeight - WindowChrome.rowHeight - WindowChrome.shared.toolbarRowTop)
+        .background(ToolbarBand().ignoresSafeArea(edges: .top))
     }
 
-    // MARK: - Previous / Next (round glass buttons beside the image)
-
-    private var sideNav: some View {
-        HStack {
-            sideNavButton(icon: "chevron.left", key: "←", enabled: canGoBack, help: "Previous") {
-                navigatePrevious()
+    /// Share · Save (· Copy code) as one segmented capsule.
+    @ViewBuilder
+    private var exportGroup: some View {
+        let hasFile = selectedAsset.map { !$0.relativeFilePath.isEmpty } ?? false
+        let isCode = selectedAsset?.assetType == .codeSnippet
+        if hasFile || isCode {
+            HStack(spacing: 0) {
+                if let asset = selectedAsset, hasFile {
+                    let fileURL = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
+                    ShareLink(item: fileURL) {
+                        segmentFace(icon: "square.and.arrow.up", width: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .help("Share")
+                    EtchedDivider(vertical: true)
+                    segmentButton(icon: "arrow.down.to.line", width: 36, help: "Save a copy…") { saveImage() }
+                }
+                if let asset = selectedAsset, isCode {
+                    if hasFile { EtchedDivider(vertical: true) }
+                    segmentButton(icon: "doc.on.doc", width: 36, help: "Copy code") {
+                        let pasteboard = NSPasteboard.general
+                        pasteboard.clearContents()
+                        pasteboard.setString(asset.codeContent ?? "", forType: .string)
+                    }
+                }
             }
-            Spacer()
-            sideNavButton(icon: "chevron.right", key: "→", enabled: canGoForward, help: "Next") {
-                navigateNext()
-            }
+            .frame(height: Self.controlHeight)
+            .clipShape(Capsule())
+            .background(AquaSecondary(shape: Capsule()))
         }
-        .padding(.horizontal, 12)
-        // Centre on the image, not on the stage's 16 pt bottom inset.
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func sideNavButton(icon: String, key: String, enabled: Bool, help: String,
-                               action: @escaping () -> Void) -> some View {
-        let pressed = pressedKey == key
-        return Button {
-            flashKey(key)
-            action()
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(enabled ? MagpieTheme.gray(0.91) : MagpieTheme.gray(0.42))
-                .frame(width: 48, height: 48)
-                .background(
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Circle().fill(MagpieTheme.adaptive(light: Color.white.opacity(0.62), dark: Color(red: 32/255, green: 32/255, blue: 36/255).opacity(0.62))))
-                        .overlay(Circle().strokeBorder(MagpieTheme.fg(enabled ? 0.14 : 0.08), lineWidth: 0.5))
-                        .elevation(pressed ? .low : .mid)
+    /// Inspector toggle + close.
+    private var viewControls: some View {
+        HStack(spacing: 8) {
+            roundButton(icon: "sidebar.right",
+                        help: showInspector ? "Hide inspector" : "Show inspector",
+                        pressed: showInspector) {
+                withAnimation(MagpieTheme.uiMotion) { showInspector.toggle() }
+            }
+            roundButton(icon: "xmark", help: "Close (Esc)") { selectedAsset = nil }
+        }
+    }
+
+    // MARK: - Inspector pane
+
+    /// Golden Gate inspector: an adjacent, full-height pane (not a floating
+    /// card). System material shaded a touch darker than the content, one
+    /// straight divider with a highlight beside it, and the toolbar's
+    /// inspector controls in its top band. The blurred backdrop flows
+    /// behind it.
+    private var inspectorPane: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer(minLength: 0)
+                viewControls
+            }
+            .frame(height: WindowChrome.rowHeight)
+            .padding(.horizontal, 18)
+            .padding(.top, WindowChrome.shared.toolbarRowTop)
+            .padding(.bottom, WindowChrome.bandHeight - WindowChrome.rowHeight - WindowChrome.shared.toolbarRowTop)
+
+            InspectorView(asset: $selectedAsset)
+        }
+        .frame(width: InspectorView.width)
+        .frame(maxHeight: .infinity)
+        .background {
+            ZStack {
+                // A translucent tint, not a live material: what is behind it
+                // is already the blurred backdrop, so it reads as frosted
+                // glass without a backdrop blur recomputed every frame.
+                MagpieTheme.adaptive(
+                    light: Color(white: 0.965).opacity(0.84),
+                    dark: Color(white: 0.115).opacity(0.80)
                 )
-                .contentShape(Circle())
-                // Keyboard presses get the same "pushed in" feel as a click.
-                .scaleEffect(pressed ? 0.9 : 1)
+            }
+            .ignoresSafeArea()
         }
-        .buttonStyle(.microAnimated)
+        .overlay(alignment: .leading) {
+            // Darker material edge + bright highlight (Golden Gate depth cue).
+            HStack(spacing: 0) {
+                Rectangle().fill(MagpieTheme.adaptive(light: Color.black.opacity(0.13), dark: Color.black.opacity(0.65)))
+                    .frame(width: 1)
+                Rectangle().fill(MagpieTheme.adaptive(light: Color.white.opacity(0.7), dark: Color.white.opacity(0.06)))
+                    .frame(width: 1)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Previous / next as one Aqua segmented pair.
+    private var backForward: some View {
+        HStack(spacing: 0) {
+            segmentButton(icon: "chevron.left", enabled: canGoBack, help: "Previous (←)") { navigatePrevious() }
+            EtchedDivider(vertical: true)
+            segmentButton(icon: "chevron.right", enabled: canGoForward, help: "Next (→)") { navigateNext() }
+        }
+        .frame(height: Self.controlHeight)
+        .clipShape(Capsule())
+        .background(AquaSecondary(shape: Capsule()))
+    }
+
+    private var titleBlock: some View {
+        let title = selectedAsset.map { $0.title.isEmpty ? "Untitled" : $0.title } ?? ""
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(MagpieTheme.fg(0.92))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text("\(contextName) · \(currentIndex + 1) of \(assets.count)")
+                .font(.system(size: 11))
+                .foregroundStyle(MagpieTheme.gray(0.55))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .frame(maxWidth: 340, alignment: .leading)
+    }
+
+    /// − 100% + : steps through fixed zoom levels; the percentage resets to 100%.
+    private var zoomControl: some View {
+        HStack(spacing: 0) {
+            segmentButton(icon: "minus", enabled: zoomScale > Self.zoomLevels.first! + 0.001, help: "Zoom out") {
+                setZoom(Self.zoomLevels.last { $0 < zoomScale - 0.001 } ?? Self.zoomLevels.first!)
+            }
+            EtchedDivider(vertical: true)
+            segmentButton(label: "\(Int((zoomScale * 100).rounded()))%", width: 58, help: "Actual size") {
+                setZoom(1)
+            }
+            EtchedDivider(vertical: true)
+            segmentButton(icon: "plus", enabled: zoomScale < Self.zoomLevels.last! - 0.001, help: "Zoom in") {
+                setZoom(Self.zoomLevels.first { $0 > zoomScale + 0.001 } ?? Self.zoomLevels.last!)
+            }
+        }
+        .frame(height: Self.controlHeight)
+        .clipShape(Capsule())
+        .background(AquaSecondary(shape: Capsule()))
+    }
+
+    /// One height for every toolbar control (segmented groups and round buttons).
+    private static let controlHeight: CGFloat = 28
+
+    private static let zoomLevels: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
+
+    private func setZoom(_ value: Double) {
+        withAnimation(MagpieTheme.uiMotion) {
+            zoomScale = value
+            lastZoomScale = value
+            if value <= 1 {
+                offset = .zero
+                lastOffset = .zero
+            }
+        }
+    }
+
+    // MARK: - Toolbar controls
+
+    private func segmentButton(icon: String? = nil, label: String? = nil, width: CGFloat = 32,
+                               enabled: Bool = true, help: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            segmentFace(icon: icon, label: label, width: width, enabled: enabled)
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
         .disabled(!enabled)
         .help(help)
-        // Key hint under the button; overlaid so the button stays centred.
-        .overlay(alignment: .bottom) {
-            keycap(key, enabled: enabled, pressed: pressed)
-                .fixedSize()
-                .offset(y: 32)
-                .allowsHitTesting(false)
+    }
+
+    private func segmentFace(icon: String? = nil, label: String? = nil, width: CGFloat = 32,
+                             enabled: Bool = true) -> some View {
+        Group {
+            if let label {
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+            } else if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .medium))
+            }
         }
+        .aquaSecondaryInk()
+        .opacity(enabled ? 1 : 0.35)
+        .frame(width: width, height: Self.controlHeight)
+        .contentShape(Rectangle())
     }
 
-    /// A small keyboard key showing the shortcut. Lights up in the accent
-    /// color and sinks a point while the key is pressed.
-    private func keycap(_ key: String, enabled: Bool, pressed: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        return Text(key)
-            .font(.system(size: 12, weight: .bold, design: .rounded))
-            .foregroundStyle(pressed ? MagpieTheme.onAccent : MagpieTheme.fg(0.75))
-            .frame(minWidth: 26, minHeight: 22)
-            .background(
-                shape.fill(pressed
-                    ? MagpieTheme.accent
-                    : MagpieTheme.adaptive(light: .white, dark: Color(white: 0.22)))
-            )
-            .overlay(shape.strokeBorder(pressed ? Color.clear : MagpieTheme.fg(0.14), lineWidth: 0.5))
-            .elevation(pressed ? nil : .low)
-            .scaleEffect(pressed ? 0.92 : 1)
-            .offset(y: pressed ? 1 : 0)
-            .opacity(enabled ? 1 : 0.45)
+    private func roundButton(icon: String, help: String, pressed: Bool = false,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) { roundFace(icon: icon, pressed: pressed) }
+            .buttonStyle(.microAnimated)
+            .focusable(false)
+            .help(help)
     }
 
-    /// Briefly shows `key` as pressed (keyboard or click).
-    private func flashKey(_ key: String) {
-        withAnimation(MagpieTheme.microMotion) { pressedKey = key }
-        let token = UUID()
-        pressToken = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            // A newer press keeps the key down; only the last one releases it.
-            guard pressToken == token else { return }
-            withAnimation(MagpieTheme.microMotion) { pressedKey = nil }
-        }
-    }
-
-    // MARK: - Helpers
-
-    private var dividerLine: some View {
-        RoundedRectangle(cornerRadius: 0.5)
-            .fill(MagpieTheme.fg(0.12))
-            .frame(width: 1, height: 16)
-    }
-
-    private func actionButton(
-        icon: String,
-        tooltip: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(MagpieTheme.gray(0.73))
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.microAnimated)
-        .help(tooltip)
+    /// 30 pt round Aqua lens; pressed grey while its state is on.
+    private func roundFace(icon: String, pressed: Bool = false) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 12.5, weight: .medium))
+            .aquaSecondaryInk()
+            .frame(width: Self.controlHeight, height: Self.controlHeight)
+            .background {
+                if pressed {
+                    AquaPressed(shape: Circle())
+                } else {
+                    AquaSecondary(shape: Circle())
+                }
+            }
+            .contentShape(Circle())
     }
 
     private func navigatePrevious() {
         let idx = currentIndex
         guard idx > 0, idx - 1 < assets.count else { return }
-        withAnimation(MagpieTheme.fade) {
-            selectedAsset = assets[idx - 1]
-        }
+        // No SwiftUI animation: the image layer cross-fades by itself, and an
+        // animated change made SwiftUI interpolate (and redraw on the CPU)
+        // every text and chip in the inspector for the length of the fade.
+        selectedAsset = assets[idx - 1]
     }
 
     private func navigateNext() {
         let idx = currentIndex
         guard idx >= 0, idx + 1 < assets.count else { return }
-        withAnimation(MagpieTheme.fade) {
-            selectedAsset = assets[idx + 1]
-        }
+        selectedAsset = assets[idx + 1]
     }
 
     private func loadImage() {
@@ -753,58 +816,38 @@ struct AssetDetailView: View {
         // For non-local files, loadedImage is nil
         if asset.relativeFilePath.isEmpty {
             self.loadedImage = nil
-            self.blurImage = nil
+            self.backdrop = nil
             return
         }
-        
-        // Check for any cached image instantly (synchronously) to avoid black flash / loading spinners
-        if let cached = ImageCache.shared.anyCachedImage(for: asset.relativeFilePath) {
-            withAnimation(MagpieTheme.fade) {
-                self.loadedImage = cached
-                self.isLoading = false
-            }
-        } else {
-            withAnimation(MagpieTheme.fade) {
-                self.loadedImage = nil
-                self.isLoading = true
-            }
-        }
-        
-        // Try cached blur thumbnail
-        if let cachedBlur = ImageCache.shared.cachedThumbnail(for: asset.relativeFilePath, maxSize: 200) {
-            withAnimation(MagpieTheme.fade) {
-                self.blurImage = cachedBlur
-            }
-        } else {
-            withAnimation(MagpieTheme.fade) {
-                self.blurImage = nil
-            }
-        }
-        
+
         let path = asset.relativeFilePath
         let assetID = asset.id
-        
+
+        // Anything already in memory shows at once. Otherwise the previous
+        // image stays up until this one is ready and cross-fades over it
+        // (the spinner only shows when there is nothing at all).
+        if let cached = ImageCache.shared.anyCachedImage(for: path) {
+            self.loadedImage = cached
+            self.isLoading = false
+        } else {
+            self.isLoading = true
+        }
+        if let cachedBackdrop = ViewerBackdrop.cached(for: path) {
+            self.backdrop = cachedBackdrop
+        }
+
         loadTask = Task {
-            // Small thumbnail first for the background blur (fast) if not cached.
-            if self.blurImage == nil {
-                let blurThumb = await ImageCache.shared.thumbnail(for: path, maxSize: 200)
+            if ViewerBackdrop.cached(for: path) == nil {
+                let blurred = await ViewerBackdrop.image(for: path)
                 guard !Task.isCancelled, self.selectedAsset?.id == assetID else { return }
-                withAnimation(MagpieTheme.fade) {
-                    self.blurImage = blurThumb
-                }
+                self.backdrop = blurred
             }
 
             // Then the full-resolution image for the foreground.
             let img = await ImageCache.shared.fullImageAsync(for: path)
             guard !Task.isCancelled, self.selectedAsset?.id == assetID else { return }
-
-            withAnimation(MagpieTheme.fade) {
-                self.loadedImage = img
-                self.isLoading = false
-            }
-            // Keep `blurImage` (a tiny 200px thumb) as the background source — never
-            // null it. Otherwise the background would blur the full-resolution image
-            // every time, stalling a frame on open and on each navigation.
+            self.loadedImage = img
+            self.isLoading = false
 
             // Warm the neighbours so ← / → paging is instant (no spinner, no decode).
             prefetchNeighbors()
@@ -823,7 +866,7 @@ struct AssetDetailView: View {
             case .image, .gif, .webLink:
                 let path = neighbor.relativeFilePath
                 Task(priority: .utility) {
-                    _ = await ImageCache.shared.thumbnail(for: path, maxSize: 200)
+                    _ = await ViewerBackdrop.image(for: path)
                     _ = await ImageCache.shared.fullImageAsync(for: path)
                 }
             case .video, .codeSnippet, .mcpServer, .skill:
@@ -894,3 +937,43 @@ struct AssetDetailView: View {
         }
     }
 }
+
+// MARK: - Filmstrip thumbnail
+
+private struct FilmstripThumb: View {
+    let asset: AssetItem
+
+    private var hasPicture: Bool {
+        !asset.relativeFilePath.isEmpty
+            && (asset.assetType == .image || asset.assetType == .gif || asset.assetType == .webLink)
+    }
+
+    var body: some View {
+        if hasPicture {
+            Color.clear
+                .overlay {
+                    CachedImageView(relativePath: asset.relativeFilePath, maxSize: 200, contentMode: .fill)
+                }
+                .clipped()
+        } else {
+            ZStack {
+                MagpieTheme.fg(0.08)
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(MagpieTheme.fg(0.5))
+            }
+        }
+    }
+
+    private var icon: String {
+        switch asset.assetType {
+        case .video: return "play.fill"
+        case .webLink: return "globe"
+        case .codeSnippet: return "chevron.left.forwardslash.chevron.right"
+        case .mcpServer: return "server.rack"
+        case .skill: return "sparkles"
+        case .image, .gif: return "photo"
+        }
+    }
+}
+

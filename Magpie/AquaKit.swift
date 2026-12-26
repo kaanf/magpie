@@ -44,6 +44,7 @@ struct AquaPressed<S: InsettableShape>: View {
                 .shadow(.inner(color: .black.opacity(dark ? 0.6 : 0.32), radius: 1.5, y: 1.5))
             )
             .overlay(shape.strokeBorder(Color.black.opacity(dark ? 0.5 : 0.3), lineWidth: 0.5))
+            .flattened(margin: 0)
     }
 }
 
@@ -76,6 +77,7 @@ struct AquaFieldBezel<S: InsettableShape>: View {
             shape.inset(by: -1.75)
                 .stroke(MagpieTheme.accent.opacity(focused ? (dark ? 0.5 : 0.38) : 0), lineWidth: 3.5)
         )
+        .flattened(margin: 4)
         .animation(MagpieTheme.microMotion, value: focused)
     }
 }
@@ -269,22 +271,25 @@ struct AquaBead: View {
     var body: some View {
         ZStack(alignment: .top) {
             Circle().fill(color)
+            // Light kept small and thin so the swatch reads as its true
+            // colour (a 90 % white gloss over half the bead washed it out).
             Circle().fill(
                 RadialGradient(
-                    colors: [Color.white.opacity(0.4), .clear],
+                    colors: [Color.white.opacity(0.16), .clear],
                     center: .bottom,
                     startRadius: 0,
-                    endRadius: size * 0.55
+                    endRadius: size * 0.5
                 )
             )
             Ellipse()
-                .fill(LinearGradient(colors: [Color.white.opacity(0.9), Color.white.opacity(0.08)], startPoint: .top, endPoint: .bottom))
-                .frame(width: size * 0.64, height: size * 0.45)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom))
+                .frame(width: size * 0.56, height: size * 0.34)
                 .padding(.top, size * 0.08)
             Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 0.5)
         }
         .frame(width: size, height: size)
         .shadow(color: .black.opacity(0.25), radius: 0.75, y: 1)
+        .flattened(margin: 3)
     }
 }
 

@@ -228,9 +228,13 @@ struct AquaGel<S: InsettableShape>: View {
                 // Rim: a soft edge in the body's own blue, not a dark outline.
                 shape.strokeBorder(Color(red: 20/255, green: 75/255, blue: 180/255).opacity(0.35), lineWidth: 0.5)
             }
+            // Keep the gloss inside the shape: on a circle the capsule
+            // highlight pokes out past the rim and the top looks cut off.
+            .clipShape(shape)
         }
         .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
         .shadow(color: Color(red: 40/255, green: 130/255, blue: 1).opacity(0.45), radius: 7, y: 3)
+        .flattened(margin: 14)
     }
 }
 
@@ -298,8 +302,24 @@ struct AquaSecondary<S: InsettableShape>: View {
                 // Rim: a soft grey edge.
                 shape.strokeBorder(Color.black.opacity(dark ? 0.55 : 0.26), lineWidth: 0.5)
             }
+            // Keep the gloss inside the shape (see `AquaGel`).
+            .clipShape(shape)
         }
         .shadow(color: .black.opacity(dark ? 0.35 : 0.14), radius: 1.2, y: 1)
+        .flattened(margin: 4)
+    }
+}
+
+extension View {
+    /// Renders the view, shadows included, into one bitmap (`drawingGroup`).
+    /// The Aqua lenses stack gradients, a blur and shadows; drawn live, the
+    /// window server redid all of it on every frame something around them
+    /// moved (the inspector slide: ~19 ms per frame, measured). Flattened,
+    /// it is drawn once and only composited. `margin` keeps the shadows from
+    /// being clipped. Only for pure drawing — never around text fields or
+    /// other AppKit-backed views.
+    func flattened(margin: CGFloat) -> some View {
+        padding(margin).drawingGroup().padding(-margin)
     }
 }
 
@@ -373,7 +393,10 @@ extension View {
 
 struct LibraryAmbientBackground: View {
     let featuredAsset: AssetItem?
-    @State private var backgroundImage: NSImage?
+    /// Pre-blurred 64 px copy (see `ViewerBackdrop`). Was a live 76 pt blur
+    /// over a window-sized image: the render server recomputed it on every
+    /// frame anything moved above it (grid scroll, viewer fade-out).
+    @State private var backgroundImage: CGImage?
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -389,19 +412,12 @@ struct LibraryAmbientBackground: View {
             )
 
             if let backgroundImage {
-                GeometryReader { geo in
-                    Image(nsImage: backgroundImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: 76, opaque: true)
-                        .saturation(1.12)
-                        .opacity(colorScheme == .dark ? 0.18 : 0.24)
-                        .scaleEffect(1.24)
-                        .allowsHitTesting(false)
-                        .clipped()
-                        .drawingGroup() // Rasterize to GPU — prevents re-computing blur every frame
-                }
+                ViewerBackdropLayer(
+                    image: backgroundImage,
+                    opacity: colorScheme == .dark ? 0.18 : 0.24,
+                    overscan: 0.12
+                )
+                .allowsHitTesting(false)
             }
 
             LinearGradient(
@@ -434,10 +450,7 @@ struct LibraryAmbientBackground: View {
         }
 
         Task {
-            let image = await ImageCache.shared.thumbnail(
-                for: featuredAsset.relativeFilePath,
-                maxSize: 300 // Small is fine — it's heavily blurred and aligns with quantized size
-            )
+            let image = await ViewerBackdrop.image(for: featuredAsset.relativeFilePath, style: .library)
             await MainActor.run {
                 if featuredAsset.id == self.featuredAsset?.id {
                     backgroundImage = image
@@ -640,9 +653,8 @@ struct ContentView: View {
         .background(WindowConfigurator())
         .ignoresSafeArea()
         .focusEffectDisabled()
-        // Single source of truth for the viewer open/close animation —
-        // every place that sets selectedAsset gets the same smooth motion.
-        .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
+        // The viewer's open/close animation lives on its own container in
+        // GalleryGridView (scoped there so it doesn't animate the library).
         // The theme's single source of truth (ThemeStore, see Theme.swift) —
         // it also follows macOS when the user picked "System".
         .magpieColorScheme()
