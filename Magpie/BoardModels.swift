@@ -256,3 +256,22 @@ struct BoardItemSnapshot {
         return item
     }
 }
+
+extension Board {
+    /// "Edited just now", "Edited 2 hours ago", "Yesterday", "Dec 18".
+    var editedLabel: String {
+        let now = Date()
+        let calendar = Calendar.current
+        if now.timeIntervalSince(dateModified) < 60 { return "Edited just now" }
+        if calendar.isDateInToday(dateModified) {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.unitsStyle = .full
+            return "Edited " + formatter.localizedString(for: dateModified, relativeTo: now)
+        }
+        if calendar.isDateInYesterday(dateModified) { return "Yesterday" }
+        let sameYear = calendar.isDate(dateModified, equalTo: now, toGranularity: .year)
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMM d" : "MMM d, yyyy")
+        return formatter.string(from: dateModified)
+    }
+}

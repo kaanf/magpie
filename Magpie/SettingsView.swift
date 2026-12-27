@@ -358,7 +358,7 @@ struct GelPillButton: View {
             .aquaInk()
             .padding(.horizontal, 16)
             .frame(height: height)
-            .background(AccentGlassCapsule())
+            .background(AquaGel(shape: Capsule()))
             .contentShape(Capsule())
         }
         .buttonStyle(.microAnimated)
@@ -1131,7 +1131,6 @@ struct LibrariesSettingsView: View {
         let libAssets = all.filter { $0.libraryID == library.id && !$0.isDeleted && !$0.isTrash }
         let collections = ((try? modelContext.fetch(FetchDescriptor<AssetCollection>())) ?? [])
             .filter { $0.libraryID == library.id }
-            .map(\.name)
         LibraryArchive.export(libraryName: library.name, assets: libAssets, collections: collections)
     }
 

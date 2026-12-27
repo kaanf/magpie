@@ -2,8 +2,8 @@
 //  CustomContextMenu.swift
 //  Magpie
 //
-//  A custom right-click menu (dark, rounded, dimmed backdrop) that replaces the
-//  native macOS context menu — matching the reference look.
+//  Magpie's own menus (right-click, "+", collections of a selection) on the
+//  same surface as the bottom menu. (Design: Cape → "Redesign flow" → 3.4)
 //
 
 import SwiftUI
@@ -121,23 +121,24 @@ struct MenuEntry: Identifiable {
     var title: String = ""
     /// Faint text on the right ("CLAUDE.md", "Codex · Cursor").
     var detail: String? = nil
-    var icon: String? = nil
+    /// Round picture before the title (collections).
+    var cover: CollectionCover? = nil
     var isDestructive = false
     var isChecked = false
     /// Close the whole menu after the action runs.
     var dismisses = true
     var kind: Kind
 
-    static func action(_ title: String, detail: String? = nil, icon: String? = nil,
+    static func action(_ title: String, detail: String? = nil, cover: CollectionCover? = nil,
                        destructive: Bool = false, checked: Bool = false, dismisses: Bool = true,
                        _ action: @escaping () -> Void) -> MenuEntry {
-        MenuEntry(id: "a:" + title, title: title, detail: detail, icon: icon,
+        MenuEntry(id: "a:" + title, title: title, detail: detail, cover: cover,
                   isDestructive: destructive, isChecked: checked, dismisses: dismisses,
                   kind: .action(action))
     }
 
-    static func submenu(_ title: String, icon: String? = nil, _ entries: [MenuEntry]) -> MenuEntry {
-        MenuEntry(id: "s:" + title, title: title, icon: icon, kind: .submenu(entries))
+    static func submenu(_ title: String, _ entries: [MenuEntry]) -> MenuEntry {
+        MenuEntry(id: "s:" + title, title: title, kind: .submenu(entries))
     }
 
     static func divider(_ tag: String) -> MenuEntry {
@@ -149,61 +150,47 @@ struct MenuEntry: Identifiable {
     }
 }
 
-// MARK: - Shared menu palette + chrome
+// MARK: - Spotlight
 
-/// Menu colours. Menus follow the app theme (dark values are the original
-/// dark panel from the design); the highlighted row is Magpie blue.
-struct MenuPalette {
-    var panel: Color { MagpieTheme.adaptive(light: Color(white: 0.985).opacity(0.96), dark: Color(red: 30/255, green: 30/255, blue: 33/255).opacity(0.96)) }
-    var stroke: Color { MagpieTheme.fg(0.08) }
-    var label: Color { MagpieTheme.gray(238/255) }
-    var detail: Color { MagpieTheme.fg(0.45) }
-    var detailHighlighted: Color { Color(red: 219/255, green: 232/255, blue: 255/255) }
-    var divider: Color { MagpieTheme.fg(0.10) }
-    var highlight: Color { MagpieTheme.accent }
-    var destructive: Color { MagpieTheme.adaptive(light: Color(red: 210/255, green: 48/255, blue: 54/255), dark: Color(red: 1.0, green: 123/255, blue: 123/255)) }
-    var destructiveHighlight: Color { Color(red: 229/255, green: 72/255, blue: 77/255) }
-}
+/// The page steps back around the card whose menu is open.
+struct CardSpotlight: View {
+    let assetID: UUID
 
-extension View {
-    /// Rounded panel background and hairline border of every menu (no shadow:
-    /// the border and the dimmed backdrop already lift it off the page).
-    func menuPanelChrome(_ palette: MenuPalette = MenuPalette()) -> some View {
-        self
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(palette.panel)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(palette.stroke, lineWidth: 0.5)
-            )
-    }
-}
-
-/// A thin separator between groups of rows.
-private struct MenuDivider: View {
-    let palette = MenuPalette()
     var body: some View {
-        // Etched, Aqua-style: dark line over a light one.
-        EtchedDivider()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+        GeometryReader { proxy in
+            let page = proxy.frame(in: .global)
+            // `.global` follows the interface size (⌘+ / ⌘−), this view doesn't.
+            let scale = page.width / max(proxy.size.width, 1)
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: proxy.size))
+                if let card = CardFrameTracker.frames[assetID] {
+                    let hole = CGRect(x: (card.minX - page.minX) / scale, y: (card.minY - page.minY) / scale,
+                                      width: card.width / scale, height: card.height / scale)
+                    path.addRoundedRect(in: hole, cornerSize: CGSize(width: CardStyle.radius, height: CardStyle.radius))
+                }
+            }
+            .fill(MagpieTheme.scrim, style: FillStyle(eoFill: true))
+        }
+        .allowsHitTesting(false)
     }
+}
+
+private enum MenuMetrics {
+    static let row: CGFloat = 30
+    static let padding: CGFloat = 5
+    static let submenuGap: CGFloat = 6
+    static let thumb: CGFloat = 20
 }
 
 // MARK: - Menu panel
 
-/// The menu panel: rows highlight in blue under the pointer; a submenu row
-/// opens its entries in a second panel beside this one.
+/// The menu panel. A submenu row opens its entries in a second panel beside
+/// this one.
 struct MagpieMenu: View {
     let entries: [MenuEntry]
-    /// Narrowest the panel gets; it grows to fit its longest row.
-    var minWidth: CGFloat = 180
+    /// Narrowest a panel gets; it grows to fit its longest row.
+    static let width: CGFloat = 232
+
     /// Open submenus to the left (when the menu sits near the right edge).
     var submenuOnLeft = false
     let onDismiss: () -> Void
@@ -216,15 +203,16 @@ struct MagpieMenu: View {
     @State private var openSubmenu: String?
     #endif
 
-    /// Panel padding (5) + gap between the two panels (4).
-    private let submenuGap: CGFloat = 9
-
     var body: some View {
         VStack(spacing: 0) {
             ForEach(entries) { entry in
                 switch entry.kind {
                 case .divider:
-                    MenuDivider()
+                    Rectangle()
+                        .fill(MagpieTheme.floatingDivider)
+                        .frame(height: 1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                 case .custom(let view):
                     view
                 case .action(let action):
@@ -262,8 +250,8 @@ struct MagpieMenu: View {
                     // first row lines up with this one.
                     .overlay {
                         if openSubmenu == entry.id {
-                            FlyoutLayout(onLeft: submenuOnLeft, gap: submenuGap) {
-                                MagpieMenu(entries: children, minWidth: minWidth, onDismiss: onDismiss)
+                            FlyoutLayout(onLeft: submenuOnLeft, gap: MenuMetrics.padding + MenuMetrics.submenuGap) {
+                                MagpieMenu(entries: children, onDismiss: onDismiss)
                             }
                             .transition(.opacity)
                         }
@@ -272,10 +260,10 @@ struct MagpieMenu: View {
                 }
             }
         }
-        .frame(minWidth: minWidth - 10)
-        .padding(5)
+        .frame(minWidth: Self.width - 2 * MenuMetrics.padding)
+        .padding(MenuMetrics.padding)
         .fixedSize()
-        .menuPanelChrome()
+        .floatingSurface(RoundedRectangle(cornerRadius: FloatingMetrics.menuRadius, style: .continuous))
     }
 }
 
@@ -294,57 +282,50 @@ struct FlyoutLayout: Layout {
         guard let menu = subviews.first else { return }
         let size = menu.sizeThatFits(.unspecified)
         let x = onLeft ? bounds.minX - gap - size.width : bounds.maxX + gap
-        // The fly-out's own 5 pt padding sits above its first row.
-        menu.place(at: CGPoint(x: x, y: bounds.minY - 5), proposal: ProposedViewSize(size))
+        // The fly-out's own padding sits above its first row.
+        menu.place(at: CGPoint(x: x, y: bounds.minY - MenuMetrics.padding), proposal: ProposedViewSize(size))
     }
 }
 
-/// The look of one menu row: title, optional leading icon, faint detail text,
-/// check mark or submenu chevron, blue pill when highlighted.
+/// The look of one menu row: optional round picture, title, faint detail text,
+/// check mark or submenu chevron.
 struct MenuRowLabel: View {
     let entry: MenuEntry
     let isHighlighted: Bool
     let showsChevron: Bool
-    private let palette = MenuPalette()
 
     var body: some View {
-        let ink: Color = isHighlighted ? .white : (entry.isDestructive ? palette.destructive : palette.label)
-        HStack(spacing: 8) {
-            if let icon = entry.icon {
-                Image(systemName: icon)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .frame(width: 14)
+        HStack(spacing: 10) {
+            if let cover = entry.cover {
+                PlaceThumb(cover: cover, size: MenuMetrics.thumb)
             }
             Text(entry.title)
-                .font(.system(size: 13))
                 .lineLimit(1)
                 .fixedSize()
             Spacer(minLength: 16)
             if let detail = entry.detail {
                 Text(detail)
-                    .font(.system(size: 12))
-                    .foregroundStyle(isHighlighted ? palette.detailHighlighted : palette.detail)
+                    .foregroundStyle(MagpieTheme.floatingMuted)
                     .lineLimit(1)
                     .fixedSize()
             }
             if entry.isChecked {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 11, weight: .medium))
             }
             if showsChevron {
-                // Classic Aqua submenu arrow: a solid triangle.
-                Image(systemName: "arrowtriangle.right.fill")
-                    .font(.system(size: 8))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .medium))
             }
         }
-        .foregroundStyle(ink)
-        .shadow(color: isHighlighted ? MagpieTheme.aquaNavy.opacity(0.4) : .clear, radius: 0, y: -0.5)
-        .padding(.horizontal, 9)
-        .frame(height: 26)
+        .font(.system(size: FloatingMetrics.menuText))
+        .foregroundStyle(entry.isDestructive ? MagpieTheme.destructive : MagpieTheme.floatingInk)
+        .padding(.horizontal, 10)
+        .frame(height: MenuMetrics.row)
         .background {
-            // Glossy Aqua highlight bar (red for destructive rows).
             if isHighlighted {
-                AquaHighlightBar(shape: RoundedRectangle(cornerRadius: 5, style: .continuous), destructive: entry.isDestructive)
+                RoundedRectangle(cornerRadius: FloatingMetrics.rowRadius, style: .continuous)
+                    .fill(MagpieTheme.floatingHighlight)
             }
         }
         .contentShape(Rectangle())
@@ -358,14 +339,13 @@ private struct NewCollectionMenuField: View {
     @State private var name = ""
     @State private var isHovered = false
     @FocusState private var focused: Bool
-    private let palette = MenuPalette()
 
     var body: some View {
         if isEditing {
             TextField("Collection name", text: $name)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundStyle(palette.label)
+                .font(.system(size: FloatingMetrics.menuText))
+                .foregroundStyle(MagpieTheme.floatingInk)
                 .focused($focused)
                 .onSubmit {
                     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -374,9 +354,12 @@ private struct NewCollectionMenuField: View {
                     name = ""
                 }
                 .onExitCommand { isEditing = false }
-                .padding(.horizontal, 9)
-                .frame(height: 26)
-                .aquaField(focused: focused)
+                .padding(.horizontal, 10)
+                .frame(height: MenuMetrics.row)
+                .background(
+                    RoundedRectangle(cornerRadius: FloatingMetrics.rowRadius, style: .continuous)
+                        .fill(MagpieTheme.floatingHighlight)
+                )
                 .onAppear { DispatchQueue.main.async { focused = true } }
         } else {
             Button {
@@ -392,12 +375,12 @@ private struct NewCollectionMenuField: View {
 
 // MARK: - Add (+) menu
 
-/// The menu shown by the toolbar "+" button.
+/// The menu of the bottom menu's "+".
 struct AddMenuView: View {
-    let isDarkMode: Bool
     let onDismiss: () -> Void
     let onImport: () -> Void
     let onWebLink: () -> Void
+    let onPaste: () -> Void
     let onCodeSnippet: () -> Void
     let onSkill: () -> Void
     let onMCPServer: () -> Void
@@ -405,7 +388,8 @@ struct AddMenuView: View {
     var body: some View {
         var entries: [MenuEntry] = [
             .action("Import files…", detail: "Images, video", onImport),
-            .action("Web link", onWebLink),
+            .action("Web link…", onWebLink),
+            .action("Paste", detail: "⌘V", onPaste),
         ]
         if AppFeatures.textAssets {
             entries += [
@@ -419,40 +403,11 @@ struct AddMenuView: View {
     }
 }
 
-// MARK: - Library switcher menu
-
-/// The menu under the "My Library" capsule: every library (a check marks the
-/// open one), plus creating or importing a library.
-struct LibraryMenuView: View {
-    let isDarkMode: Bool
-    let libraries: [Library]
-    let activeID: UUID?
-    let onSelect: (Library) -> Void
-    let onNewLibrary: () -> Void
-    let onImport: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        var entries: [MenuEntry] = libraries.map { library in
-            var entry = MenuEntry.action(library.name, checked: library.id == activeID) {
-                onSelect(library)
-            }
-            entry.id = "lib:" + library.id.uuidString
-            return entry
-        }
-        entries.append(.divider("1"))
-        entries.append(.action("New library", onNewLibrary))
-        entries.append(.action("Import library…", detail: "ZIP", onImport))
-        return MagpieMenu(entries: entries, onDismiss: onDismiss)
-    }
-}
-
 // MARK: - Asset right-click menu
 
 struct AssetContextMenuView: View {
     let asset: AssetItem
-    let isDarkMode: Bool
-    let collections: [String]
+    let collections: [CollectionCover]
     /// Create a brand-new collection object with this name (the row also assigns
     /// the asset to it). Lets you make a collection straight from the right-click
     /// menu instead of having to open the inspector first.
@@ -500,23 +455,46 @@ struct AssetContextMenuView: View {
     /// Collections submenu: tap toggles membership and keeps the menu open, so
     /// several collections can be ticked in one go.
     private var collectionEntries: [MenuEntry] {
-        var list: [MenuEntry] = [
-            .custom("new", NewCollectionMenuField { name in
-                onCreateCollection(name)
-                if !asset.inCollection(name) { asset.toggleCollection(name) }
-                onDismiss()
-            }),
-        ]
-        if !collections.isEmpty {
-            list.append(.divider("c1"))
-            for name in collections {
-                list.append(.action(name, checked: asset.collectionNames.contains(name), dismisses: false) {
-                    asset.toggleCollection(name)
-                })
+        MenuEntry.collections(of: asset, in: collections, onCreate: onCreateCollection, onDismiss: onDismiss)
+    }
+}
+
+extension MenuEntry {
+    /// Every collection with a check on those `isMember` says, then "New
+    /// collection…". The one list for a card, a selection and the inspector.
+    static func collections(
+        _ collections: [CollectionCover],
+        isMember: (String) -> Bool,
+        dismisses: Bool,
+        onToggle: @escaping (String) -> Void,
+        onCreate: @escaping (String) -> Void
+    ) -> [MenuEntry] {
+        var list: [MenuEntry] = collections.map { collection in
+            .action(collection.name, cover: collection, checked: isMember(collection.name), dismisses: dismisses) {
+                onToggle(collection.name)
             }
         }
+        if !collections.isEmpty { list.append(.divider("collections")) }
+        list.append(.custom("new", NewCollectionMenuField(onCreate: onCreate)))
+        return list
+    }
+
+    static func collections(
+        of asset: AssetItem,
+        in collections: [CollectionCover],
+        onCreate: @escaping (String) -> Void,
+        onDismiss: @escaping () -> Void
+    ) -> [MenuEntry] {
+        var list = Self.collections(
+            collections, isMember: { asset.inCollection($0) }, dismisses: false,
+            onToggle: { asset.toggleCollection($0) },
+            onCreate: { name in
+                onCreate(name)
+                if !asset.inCollection(name) { asset.toggleCollection(name) }
+                onDismiss()
+            }
+        )
         if !asset.collectionNames.isEmpty {
-            list.append(.divider("c2"))
             list.append(.action("Remove from all") { asset.setCollections([]) })
         }
         return list
@@ -529,7 +507,7 @@ struct AssetContextMenuView: View {
 /// collection list (the bottom bar's "Add to Collection").
 struct SelectionMenuView: View {
     let assets: [AssetItem]
-    let collections: [String]
+    let collections: [CollectionCover]
     let isTrash: Bool
     let collectionsOnly: Bool
     var submenuOnLeft = false
@@ -563,18 +541,13 @@ struct SelectionMenuView: View {
     }
 
     private var collectionEntries: [MenuEntry] {
-        var list: [MenuEntry] = [
-            .custom("new", NewCollectionMenuField { name in
+        MenuEntry.collections(
+            collections, isMember: { name in assets.allSatisfy { $0.inCollection(name) } }, dismisses: true,
+            onToggle: onToggleCollection,
+            onCreate: { name in
                 onNewCollection(name)
                 onDismiss()
-            }),
-        ]
-        if !collections.isEmpty { list.append(.divider("c1")) }
-        for name in collections {
-            list.append(.action(name, checked: assets.allSatisfy { $0.inCollection(name) }) {
-                onToggleCollection(name)
-            })
-        }
-        return list
+            }
+        )
     }
 }

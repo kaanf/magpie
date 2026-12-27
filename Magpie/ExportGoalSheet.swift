@@ -124,32 +124,13 @@ struct ExportGoalSheet: View {
             }
             .toggleStyle(.aqua)
 
-            HStack(spacing: 12) {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.microAnimated)
-                    .font(.system(size: 12, weight: .medium))
-                    .aquaSecondaryInk()
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
-
-                Button {
-                    let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-                    dismiss()
-                    onExport(text, gitInit)
-                } label: {
-                    Text("Export")
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .sheetPrimaryFace(enabled: true)
-                }
-                .buttonStyle(.microAnimated)
+            SheetFooter(primaryTitle: "Export", onCancel: { dismiss() }) {
+                let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+                dismiss()
+                onExport(text, gitInit)
             }
-            .padding(.top, 2)
         }
-        .sheetCard(width: 460)
+        .sheetCard()
         .onAppear { isFocused = true }
     }
 

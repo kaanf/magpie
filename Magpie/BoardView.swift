@@ -544,7 +544,7 @@ struct BoardView: View {
         MagpieToolbar(owner: .board) {
             ToolbarIconButton(icon: "chevron.left", help: "Back to boards", action: close)
 
-            ToolbarTitle(subtitle: "\(BoardCard.editedLabel(board.dateModified)) · \(board.items.count) \(board.items.count == 1 ? "item" : "items")") {
+            ToolbarTitle(subtitle: "\(board.editedLabel) · \(board.items.count) \(board.items.count == 1 ? "item" : "items")") {
                 TextField("Untitled board", text: $board.title)
                     .textFieldStyle(.plain)
                     .focused($isTitleFocused)

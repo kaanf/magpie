@@ -31,6 +31,8 @@ final class AssetCollection {
     /// Exported with the collection as `design.md`. nil = not extracted yet.
     var designLanguage: String? = nil
     var designLanguageDate: Date? = nil
+    /// Shown before the name, and instead of the cover where that is a small circle.
+    var emoji: String? = nil
 
     init(name: String, libraryID: UUID? = nil) {
         self.id = UUID()

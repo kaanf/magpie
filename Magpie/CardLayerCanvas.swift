@@ -18,7 +18,7 @@
 //  What a card shows is drawn natively for the media types (image, GIF,
 //  video, a web link with its screenshot). Anything else (text cards, a link
 //  still without a screenshot) is rendered once by SwiftUI into a bitmap
-//  (`AssetCardView` in raster mode) and shown as the layer's contents.
+//  (`AssetCardView`) and shown as the layer's contents.
 //
 
 import AppKit
@@ -121,6 +121,8 @@ struct CardLook: Equatable {
     let title: String
     let sourceURL: String
     let tint: String?
+    /// A link whose screenshot is being taken.
+    let isCapturing: Bool
     /// Text-card content (only read for text cards).
     let text: Int
 
@@ -130,6 +132,7 @@ struct CardLook: Equatable {
         title = asset.title
         sourceURL = asset.sourceURL
         tint = asset.dominantColorsHex?.first
+        isCapturing = type == .webLink && path.isEmpty && WebsiteScreenshotManager.shared.capturing.contains(asset.id)
         if asset.isTextAsset {
             var hasher = Hasher()
             hasher.combine(asset.codeContent)
@@ -170,10 +173,10 @@ enum CardLayerMotion {
         return a
     }
 
-    /// Hover lift (`MagpieTheme.microMotion`-like).
+    /// The check appearing under the pointer.
     static func hover(keyPath: String) -> CABasicAnimation {
         let a = CABasicAnimation(keyPath: keyPath)
-        a.duration = 0.22
+        a.duration = CardStyle.hoverDuration
         a.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
         return a
     }
@@ -208,10 +211,12 @@ final class CardCanvasView: NSView {
     private var selectedID: UUID?
     private var dark = true
     private var hovered: UUID?
+    /// The pointer is the hand because of a card.
+    private var showsHand = false
     private var pressed: UUID?
     private var scrollObserver: NSObjectProtocol?
     /// While the grid scrolls the hovered card is still tracked (right-click,
-    /// dust frame) but not drawn lifted: cards sliding under a still pointer
+    /// dust frame) but not drawn hovered: cards sliding under a still pointer
     /// would otherwise pop up one after another. Back 0.25 s after it stops.
     private var hoverQuiet = false
     private var hoverQuietEnd: DispatchWorkItem?
@@ -448,13 +453,9 @@ final class CardCanvasView: NSView {
     /// minus the stage padding (AssetDetailView.stage). The viewer always opens
     /// with its inspector closed.
     private var viewerStage: CGRect {
-        // In macOS's toolbar mode the grid also runs under the toolbar.
-        let windowTop = window?.contentView.map { $0.bounds.height } ?? 0
-        let gridTop = convert(visibleRect, to: nil).maxY
-        let covered = max(0, WindowChrome.shared.toolbarHeight - max(0, windowTop - gridTop))
-        return CGRect(x: visibleRect.minX + 48, y: visibleRect.minY + covered + 36,
-                      width: max(200, visibleRect.width - 96),
-                      height: max(200, visibleRect.height - covered - 140))
+        CGRect(x: visibleRect.minX + ViewerMetrics.side, y: visibleRect.minY + ViewerMetrics.top,
+               width: max(200, visibleRect.width - 2 * ViewerMetrics.side),
+               height: max(200, visibleRect.height - ViewerMetrics.top - ViewerMetrics.bottom))
     }
 
     /// The card's shape fitted into the viewer's stage, in window coordinates.
@@ -557,7 +558,7 @@ final class CardCanvasView: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
             owner: self
         ))
     }
@@ -592,6 +593,7 @@ final class CardCanvasView: NSView {
             }
             reportFrame(of: id)
         }
+        updateCursor()
         onHover?(id.flatMap { id in items.first { $0.asset.id == id }?.asset })
     }
 
@@ -613,7 +615,7 @@ final class CardCanvasView: NSView {
             hoverQuiet = true
             if let hovered { cards[hovered]?.setHovered(false, dark: dark, selected: hovered == selectedID) }
         }
-        // Keep tracking the card under the pointer (no lift drawn).
+        // Keep tracking the card under the pointer (no hover drawn).
         refreshHoverFromPointer()
         hoverQuietEnd?.cancel()
         let end = DispatchWorkItem { [weak self] in
@@ -721,6 +723,19 @@ final class CardCanvasView: NSView {
     override func mouseMoved(with event: NSEvent) {
         guard interactive else { return }
         setHovered(item(at: convert(event.locationInWindow, from: nil))?.asset.id)
+        updateCursor()
+    }
+
+    override func cursorUpdate(with event: NSEvent) { updateCursor() }
+
+    /// The pointing hand over a card, unless something floating covers it.
+    private func updateCursor() {
+        guard let window, window.isKeyWindow else { return }
+        let isOnCard = interactive && hovered != nil
+            && window.contentView?.hitTest(window.mouseLocationOutsideOfEventStream) === self
+        guard isOnCard || showsHand else { return }
+        showsHand = isOnCard
+        (isOnCard ? NSCursor.pointingHand : .arrow).set()
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -741,9 +756,12 @@ final class CardCanvasView: NSView {
     override func mouseUp(with event: NSEvent) {
         defer { pressed = nil }
         guard interactive else { return }
-        let hit = item(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        let hit = item(at: point)
         if let hit, hit.asset.id == pressed {
-            onSelect?(hit.asset, event.modifierFlags)
+            // The circle in a card's corner selects it, like a ⌘-click.
+            let onCheck = cards[hit.asset.id]?.checkContains(point) ?? false
+            onSelect?(hit.asset, onCheck ? event.modifierFlags.union(.command) : event.modifierFlags)
         } else if hit == nil, pressed == nil {
             onBackgroundClick?()
         }
@@ -773,6 +791,7 @@ final class CardCanvasView: NSView {
         self.pressed = nil      // letting go is a drop, not a click
         setHovered(nil)
         drag.begin(dragged)
+        dragged.forEach { cards[$0.id]?.setLifted(true) }
         let session = beginDraggingSession(with: draggingItems, event: event, source: self)
         session.draggingFormation = .pile
     }
@@ -783,9 +802,9 @@ final class CardCanvasView: NSView {
             ?? ImageCache.shared.anyCachedImage(for: asset.relativeFilePath)?
                 .cgImage(forProposedRect: nil, context: nil, hints: nil)
         let aspect = max(0.2, min(5, asset.aspectRatio))
-        let size = aspect >= 1 ? NSSize(width: 132, height: 132 / aspect) : NSSize(width: 132 * aspect, height: 132)
+        let size = aspect >= 1 ? NSSize(width: 120, height: 120 / aspect) : NSSize(width: 120 * aspect, height: 120)
         return NSImage(size: size, flipped: false) { rect in
-            NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).addClip()
+            NSBezierPath(roundedRect: rect, xRadius: CardStyle.radius, yRadius: CardStyle.radius).addClip()
             NSColor.gray.setFill()
             rect.fill()
             if let contents {
@@ -803,9 +822,7 @@ final class CardCanvasView: NSView {
     /// Screen point → window point with a top-left origin (SwiftUI `.global`);
     /// nil outside the window.
     private func windowPoint(fromScreen point: NSPoint) -> CGPoint? {
-        guard let window, let content = window.contentView, window.frame.contains(point) else { return nil }
-        let p = window.convertPoint(fromScreen: point)
-        return CGPoint(x: p.x, y: content.bounds.height - p.y)
+        window?.topLeftPoint(fromScreen: point)
     }
 
     // MARK: Selection (LibrarySelection.swift)
@@ -878,6 +895,7 @@ extension CardCanvasView: NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        cards.values.forEach { $0.setLifted(false) }
         drag?.end(at: operation.isEmpty ? windowPoint(fromScreen: screenPoint) : nil)
     }
 }
@@ -922,7 +940,7 @@ final class CardLayer: CALayer {
 
     private func commonInit() {
         anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        body.cornerRadius = 12
+        body.cornerRadius = CardStyle.radius
         body.cornerCurve = .continuous
         body.masksToBounds = true
         image.contentsGravity = .resizeAspectFill
@@ -964,6 +982,7 @@ final class CardLayer: CALayer {
         hoverFill.frame = rect
         gradient.frame = rect
         layoutRing()
+        layoutCheck()
         layoutExtras()
     }
 
@@ -1073,58 +1092,101 @@ final class CardLayer: CALayer {
 
     private var isSelected = false
 
-    /// Selection ring just outside the card (graphite / white, never blue).
-    /// Made for the first card that needs it.
+    // MARK: Selection and hover
+
+    /// Frame just outside a selected card. Made for the first card that needs it.
     private var ring: CALayer?
-    private static let ringGap: CGFloat = 3.5
+    /// The circle in the corner: empty under the pointer, checked when selected.
+    private var check: CardCheckLayer?
+
+    private var isPicked: Bool { ring.map { !$0.isHidden } ?? false }
 
     func setPicked(_ picked: Bool, dark: Bool) {
-        guard picked else { ring?.isHidden = true; return }
-        let ring: CALayer
-        if let existing = self.ring {
-            ring = existing
+        guard picked || ring != nil else { return }
+        let wasPicked = isPicked
+        if picked {
+            let ring = self.ring ?? makeRing()
+            ring.isHidden = false
+            ring.borderColor = CardStyle.selection(dark: dark).cgColor
         } else {
-            ring = CALayer()
-            ring.cornerRadius = 12 + Self.ringGap
-            ring.cornerCurve = .continuous
-            ring.borderWidth = 2.5
-            insertSublayer(ring, at: 0)
-            self.ring = ring
-            layoutRing()
+            ring?.isHidden = true
         }
-        ring.isHidden = false
-        ring.borderColor = (dark ? NSColor(white: 0.92, alpha: 1) : NSColor(white: 0.25, alpha: 1)).cgColor
+        guard picked || wasPicked else { return }
+        updateCheck(dark: dark)
+    }
+
+    private func makeRing() -> CALayer {
+        let ring = CALayer()
+        ring.cornerRadius = CardStyle.radius + CardStyle.frameWidth
+        ring.cornerCurve = .continuous
+        ring.borderWidth = CardStyle.frameWidth
+        insertSublayer(ring, at: 0)
+        self.ring = ring
+        layoutRing()
+        return ring
     }
 
     private func layoutRing() {
         guard let ring else { return }
         let rect = CGRect(origin: .zero, size: size)
-        ring.bounds = rect.insetBy(dx: -Self.ringGap, dy: -Self.ringGap)
+        ring.bounds = rect.insetBy(dx: -CardStyle.frameWidth, dy: -CardStyle.frameWidth)
         ring.position = CGPoint(x: rect.midX, y: rect.midY)
     }
 
+    /// A point of the canvas on the check (with some room around it).
+    func checkContains(_ point: CGPoint) -> Bool {
+        let reach = CardStyle.checkSize + 2 * CardStyle.checkInset
+        return isHovered || isPicked
+            ? CGRect(x: frame.maxX - reach, y: frame.maxY - reach, width: reach, height: reach).contains(point)
+            : false
+    }
+
+    private func updateCheck(dark: Bool) {
+        let isShown = isPicked || isHovered
+        if check == nil, isShown {
+            let layer = CardCheckLayer()
+            layer.setContentsScale(contentsScale)
+            body.addSublayer(layer)
+            check = layer
+            layoutCheck()
+        }
+        guard let check else { return }
+        if isShown { check.show(checked: isPicked, dark: dark) }
+        Self.fade(check, to: isShown ? 1 : 0)
+    }
+
+    private func layoutCheck() {
+        let inset = CardStyle.checkInset + CardStyle.checkSize / 2
+        check?.position = CGPoint(x: size.width - inset, y: size.height - inset)
+    }
+
+    private static func fade(_ layer: CALayer, to opacity: Float) {
+        let shown = layer.animation(forKey: "fade") != nil ? layer.presentation()?.opacity : nil
+        let from = shown ?? (layer.superlayer == nil || layer.value(forKey: "wasShown") == nil ? 0 : layer.opacity)
+        layer.setValue(true, forKey: "wasShown")
+        layer.opacity = opacity
+        guard from != opacity, !MotionPreference.isReduced else { return }
+        let animation = CardLayerMotion.hover(keyPath: "opacity")
+        animation.fromValue = from
+        animation.toValue = opacity
+        layer.add(animation, forKey: "fade")
+    }
+
+    /// Being dragged: only a trace of the card stays in its place.
+    func setLifted(_ lifted: Bool) { body.opacity = lifted ? 0.35 : 1 }
+
     func setSelected(_ selected: Bool, dark: Bool) {
         isSelected = selected
-        body.borderWidth = selected ? 2 : 0.8
-        body.borderColor = selected
-            ? NSColor(red: 59/255, green: 130/255, blue: 246/255, alpha: 1).cgColor
-            : (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.08)).cgColor
+        body.borderWidth = 1
+        body.borderColor = CardStyle.outline(dark: dark).cgColor
     }
 
     func setHovered(_ hovered: Bool, dark: Bool, selected: Bool) {
         isHovered = hovered
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // A selected card stays put: lifted, it would grow over its ring.
-        let picked = ring.map { !$0.isHidden } ?? false
-        let lift = hovered && !picked ? CATransform3DMakeScale(1.02, 1.02, 1) : CATransform3DIdentity
-        let fromLift = (body.presentation() ?? body).transform
-        body.transform = lift
-        let a = CardLayerMotion.hover(keyPath: "transform")
-        a.fromValue = NSValue(caTransform3D: fromLift)
-        a.toValue = NSValue(caTransform3D: lift)
-        body.add(a, forKey: "hover")
         hoverFill.backgroundColor = Self.hoverColor(dark: dark, on: hovered && !selected)
+        updateCheck(dark: dark)
         CATransaction.commit()
     }
 
@@ -1237,6 +1299,8 @@ final class CardLayer: CALayer {
             }
             layers.append(Self.text(look.title, size: 13, weight: .bold, color: .white, lines: 2))
             extras = layers
+        case .webLink where look.isCapturing:
+            extras = [Self.spinner()]
         default:
             break
         }
@@ -1254,8 +1318,8 @@ final class CardLayer: CALayer {
             }
         case .video:
             if let play = extras.first {
-                play.frame.origin = CGPoint(x: size.width - play.frame.width - 8,
-                                            y: size.height - play.frame.height - 8)
+                // The lower right corner belongs to the check.
+                play.frame.origin = CGPoint(x: 8, y: 8)
             }
         case .webLink:
             // Bottom-up: title, then the host above it.
@@ -1271,6 +1335,36 @@ final class CardLayer: CALayer {
         default:
             break
         }
+    }
+
+    private static func spinner() -> CALayer {
+        let size: CGFloat = 18
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        func ring(from start: CGFloat, to end: CGFloat, opacity: CGFloat) -> CAShapeLayer {
+            let ring = CAShapeLayer()
+            ring.frame = bounds
+            ring.path = CGPath(ellipseIn: bounds.insetBy(dx: 1, dy: 1), transform: nil)
+            ring.strokeStart = start
+            ring.strokeEnd = end
+            ring.fillColor = nil
+            ring.strokeColor = NSColor.gray.withAlphaComponent(opacity).cgColor
+            ring.lineWidth = 2
+            ring.lineCap = .round
+            return ring
+        }
+        let layer = CALayer()
+        layer.frame = bounds.offsetBy(dx: 16, dy: 16)
+        layer.addSublayer(ring(from: 0, to: 1, opacity: 0.3))
+        layer.addSublayer(ring(from: 0, to: 0.28, opacity: 1))
+        if !MotionPreference.isReduced {
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.toValue = 2 * CGFloat.pi
+            turn.duration = 0.9
+            turn.repeatCount = .infinity
+            turn.isRemovedOnCompletion = false
+            layer.add(turn, forKey: "turn")
+        }
+        return layer
     }
 
     private static func badge(_ label: String) -> CALayer {
@@ -1340,11 +1434,7 @@ final class CardLayer: CALayer {
     private func renderRaster(asset: AssetItem, look: CardLook, dark: Bool, backing: CGFloat) {
         if let key = rasterKey, key.0 == look, key.1 == size, key.2 == dark { return }
         guard size.width > 0, size.height > 0 else { return }
-        let view = AssetCardView(
-            asset: asset, isSelected: false, isTrashView: false,
-            slotHeight: size.height, rasterOnly: true,
-            onSelect: {}, onHoverChange: { _ in }
-        )
+        let view = AssetCardView(asset: asset)
         .frame(width: size.width, height: size.height, alignment: .top)
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
@@ -1354,5 +1444,60 @@ final class CardLayer: CALayer {
         raster.contentsScale = backing
         raster.contents = cgImage
         rasterKey = (look, size, dark)
+    }
+}
+
+// MARK: - Check
+
+/// The circle in the corner of a card.
+private final class CardCheckLayer: CALayer {
+    private let mark = CAShapeLayer()
+
+    override init() {
+        super.init()
+        bounds = CGRect(x: 0, y: 0, width: CardStyle.checkSize, height: CardStyle.checkSize)
+        cornerRadius = CardStyle.checkSize / 2
+        borderWidth = 1.5
+        borderColor = .white
+        shadowOffset = CGSize(width: 0, height: 2)
+        shadowRadius = 3
+        shadowOpacity = 0.25
+        shadowPath = CGPath(ellipseIn: bounds, transform: nil)
+
+        // "M5 12.5l4.5 4.5L19 7" in a 24 pt box, drawn 12 pt large.
+        let path = CGMutablePath()
+        path.addLines(between: [CGPoint(x: 5, y: 12.5), CGPoint(x: 9.5, y: 17), CGPoint(x: 19, y: 7)])
+        mark.path = path
+        mark.fillColor = nil
+        mark.strokeColor = .white
+        mark.lineWidth = 3.2
+        mark.lineCap = .round
+        mark.lineJoin = .round
+        mark.bounds = CGRect(x: 0, y: 0, width: 24, height: 24)
+        mark.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        mark.setAffineTransform(CGAffineTransform(scaleX: 0.5, y: 0.5))
+        addSublayer(mark)
+    }
+
+    override init(layer: Any) { super.init(layer: layer) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setContentsScale(_ scale: CGFloat) {
+        contentsScale = scale
+        mark.contentsScale = scale * 2
+    }
+
+    func show(checked: Bool, dark: Bool) {
+        let pops = checked && mark.isHidden && superlayer != nil && !MotionPreference.isReduced
+        mark.isHidden = !checked
+        backgroundColor = checked ? CardStyle.selection(dark: dark).cgColor
+                                  : NSColor.black.withAlphaComponent(0.18).cgColor
+        guard pops else { return }
+        let pop = CABasicAnimation(keyPath: "transform.scale")
+        pop.fromValue = 0.6
+        pop.toValue = 1
+        pop.duration = 0.14
+        pop.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.3)
+        add(pop, forKey: "pop")
     }
 }

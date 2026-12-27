@@ -11,7 +11,6 @@
 //    • `ToolbarTitle`         — title + secondary line ("My Library · 12 of 48")
 //    • `ToolbarIconButton`    — round Aqua lens with a glyph; pressed = grey
 //    • `ToolbarTextButton`    — lens capsule with a label ("Library", "Share")
-//    • `ToolbarPrimaryButton` — the blue gel (one per screen: "+ Add", "Export PNG")
 //    • `ToolbarSegments` / `ToolbarSegment` — lens capsule split by etched
 //      dividers (‹ ›, − 100% +, share · save)
 //    • `ToolbarDivider`       — etched separator between groups
@@ -86,13 +85,10 @@ struct MagpieToolbar<Leading: View, Center: View, Trailing: View>: View {
         .background(band.ignoresSafeArea(edges: .top))
     }
 
-    /// The band, melting into the content below. The viewer is see-through and
-    /// lies over the library's band, so that one's melt serves both.
+    /// The band, melting into the content below.
     private var band: some View {
         ToolbarBand()
-            .overlay(alignment: .bottom) {
-                if owner != .detail { ToolbarMelt() }
-            }
+            .overlay(alignment: .bottom) { ToolbarMelt() }
     }
 
     private var leadingSlot: some View {
@@ -106,8 +102,9 @@ struct MagpieToolbar<Leading: View, Center: View, Trailing: View>: View {
     // macOS's toolbar lives in the title bar; this keeps the content clear of
     // it, paints our band behind it, and hands the slots to the root.
     private var nativeHost: some View {
-        NativeToolbarClearance(owner: owner)
+        Color.clear
             .frame(maxWidth: .infinity)
+            .frame(height: 0)
             .background(band.ignoresSafeArea(edges: .top))
             .preference(key: NativeToolbarSlotsKey.self, value: [owner: NativeToolbarSlots(
                 leading: AnyView(leadingSlot),
@@ -119,7 +116,7 @@ struct MagpieToolbar<Leading: View, Center: View, Trailing: View>: View {
 
 /// Which screen a toolbar belongs to.
 enum ToolbarOwner: Hashable {
-    case library, detail, board
+    case library, board
 }
 
 struct NativeToolbarSlots {
@@ -190,6 +187,11 @@ private struct NativeWindowToolbar: View {
                     // would sit at the leading edge).
                     ToolbarItem(placement: .automatic) { slots.trailing.padding(NativeToolbarExperiment.glowRoom) }
                         .withoutToolbarGlass()
+                } else {
+                    // The library has no toolbar. An empty one keeps the title
+                    // bar's height, so the window buttons never move.
+                    ToolbarItem(placement: .navigation) { Color.clear.frame(width: 1, height: 1) }
+                        .withoutToolbarGlass()
                 }
             }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -201,22 +203,15 @@ private struct NativeWindowToolbar: View {
 /// The window's one inspector column (`-nativeToolbar YES`). macOS splits the
 /// window toolbar around it: the screen's actions over the content, the
 /// inspector's own toggle over the inspector column. Lives at the root, next
-/// to the window toolbar, so it follows the screen on top at once.
-struct WindowInspector<Detail: View, Board: View>: ViewModifier {
+/// to the window toolbar, so it follows the screen on top at once. Only boards
+/// have one (their Library panel).
+struct WindowInspector<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
-    /// Whose content the column shows (kept while it collapses).
-    let owner: ToolbarOwner
-    @ViewBuilder let detail: () -> Detail
-    @ViewBuilder let board: () -> Board
+    @ViewBuilder let panel: () -> Panel
 
     func body(content: Content) -> some View {
         if NativeToolbarExperiment.isOn {
-            content.inspector(isPresented: $isPresented) {
-                switch owner {
-                case .board: board()
-                default: detail()
-                }
-            }
+            content.inspector(isPresented: $isPresented, content: panel)
         } else {
             content
         }
@@ -250,20 +245,6 @@ extension View {
 /// board (the board registers its `add` when it appears).
 final class BoardPanelBridge {
     var add: ([AssetItem]) -> Void = { _ in }
-}
-
-/// Keeps content clear of macOS's toolbar. The library and the board are laid
-/// out below it already; only the viewer runs under it and reserves the room.
-/// Fixed per screen on purpose: it used to be measured (`minY` in a
-/// GeometryReader), and SwiftUI dropped the last update while a page settled —
-/// Boards and Collections kept a 42 pt empty strip under the toolbar.
-private struct NativeToolbarClearance: View {
-    let owner: ToolbarOwner
-
-    var body: some View {
-        Color.clear
-            .frame(height: owner == .detail ? WindowChrome.shared.toolbarHeight : 0)
-    }
 }
 
 extension MagpieToolbar where Center == EmptyView {
@@ -408,41 +389,6 @@ struct ToolbarTextButton: View {
     }
 }
 
-/// The blue gel: the screen's one primary action.
-struct ToolbarPrimaryButton: View {
-    let title: String
-    let icon: String
-    let help: String
-    /// Rotation of the glyph (the "+" turns into "×" while its menu is open).
-    var iconRotation: Double = 0
-    /// Fixed width, for a button whose title changes in place.
-    var width: CGFloat? = nil
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .bold))
-                    .rotationEffect(.degrees(iconRotation))
-                Text(title)
-                    .font(.system(size: ToolbarMetrics.label, weight: .semibold))
-            }
-            .foregroundStyle(MagpieTheme.accentGlassInk)
-            .aquaInk()
-            .padding(.leading, 13)
-            .padding(.trailing, 15)
-            .frame(width: width, height: ToolbarMetrics.control)
-            .background(AccentGlassCapsule())
-            .contentShape(Capsule())
-            .animation(MagpieTheme.menuMotion, value: iconRotation)
-        }
-        .buttonStyle(.microAnimated)
-        .focusable(false)
-        .help(help)
-    }
-}
-
 // MARK: - Native toolbar experiment
 
 /// Experiment: macOS's own toolbar instead of the custom Golden Gate band.
@@ -478,7 +424,7 @@ extension ToolbarContent {
 /// items pass under it, and it stands still while screens fade below it.
 struct ToolbarBand: View {
     var body: some View {
-        MagpieTheme.viewerBackground
+        MagpieTheme.page
             .allowsHitTesting(false)
     }
 }
@@ -488,12 +434,12 @@ struct ToolbarBand: View {
 /// Not a `.shadow`: that one is already half faded where the band ends.
 private struct ToolbarMelt: View {
     /// The room a page leaves above its content: at rest nothing is covered.
-    private static let height: CGFloat = ScrollEdgeFade.topHeight
+    private static let height: CGFloat = 28
 
     /// 1 − smoothstep: flat at both ends, so neither end reads as a line.
     private static let stops: [Gradient.Stop] = (0...12).map { i in
         let t = Double(i) / 12
-        return .init(color: MagpieTheme.viewerBackground.opacity(1 - t * t * (3 - 2 * t)), location: CGFloat(t))
+        return .init(color: MagpieTheme.page.opacity(1 - t * t * (3 - 2 * t)), location: CGFloat(t))
     }
 
     var body: some View {

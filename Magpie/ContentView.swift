@@ -25,10 +25,6 @@ enum MagpieTheme {
         light: Color(red: 0.97, green: 0.97, blue: 0.96),
         dark: Color(red: 0.08, green: 0.09, blue: 0.11)
     )
-    static let paperDeep = Color.dynamic(
-        light: Color(red: 0.93, green: 0.94, blue: 0.92),
-        dark: Color(red: 0.05, green: 0.06, blue: 0.07)
-    )
     static let ink = Color.dynamic(
         light: Color(red: 0.06, green: 0.07, blue: 0.07),
         dark: Color(red: 0.95, green: 0.95, blue: 0.95)
@@ -40,10 +36,6 @@ enum MagpieTheme {
     static let hairline = Color.dynamic(
         light: Color.black.opacity(0.07),
         dark: Color.white.opacity(0.08)
-    )
-    static let softPanel = Color.dynamic(
-        light: Color.white.opacity(0.58),
-        dark: Color.black.opacity(0.40)
     )
     /// Magpie blue (#3B82F6): selection, highlighted menu rows, focus rings.
     static let accent = Color(red: 59/255, green: 130/255, blue: 246/255)
@@ -91,13 +83,16 @@ enum MagpieTheme {
     private static func motion(response: Double, damping: Double) -> Animation {
         MotionPreference.isReduced ? .linear(duration: 0.01) : .spring(response: response, dampingFraction: damping)
     }
+    /// The bottom menu changing its content and width.
+    static var stretchMotion: Animation { motion(response: 0.22, damping: 0.92) }
     static let fade = Animation.easeOut(duration: 0.18)
 
     // Viewer / inspector surfaces. Dark: neutral charcoal (no teal/blue tint);
     // light: paper. See Theme.swift for the rest of the adaptive palette.
-    static let viewerBackground = Color.dynamic(
-        light: Color(red: 0.95, green: 0.95, blue: 0.94),
-        dark: Color(red: 0.075, green: 0.08, blue: 0.09)
+    /// The page behind everything.
+    static let page = Color.dynamic(
+        light: Color(white: 246/255),
+        dark: Color(red: 20/255, green: 20/255, blue: 21/255)
     )
     static let viewerPanel = Color.dynamic(
         light: Color(red: 0.985, green: 0.985, blue: 0.98),
@@ -112,79 +107,11 @@ enum MagpieTheme {
         dark: Color.white.opacity(0.10)
     )
 
-    static func glassStroke(_ tint: Color = .black, opacity: Double = 0.08) -> Color {
-        tint.opacity(opacity)
-    }
-}
-
-struct GlassSurface: ViewModifier {
-    var cornerRadius: CGFloat = 10
-    var material: Material = .thinMaterial
-    var tint: Color = .white.opacity(0.10)
-    var stroke: Color = MagpieTheme.hairline
-
-    func body(content: Content) -> some View {
-        content
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(material)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(tint)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .stroke(stroke, lineWidth: 1)
-                    )
-            )
-    }
-}
-
-extension View {
-    func magpieGlass(
-        cornerRadius: CGFloat = 10,
-        material: Material = .thinMaterial,
-        tint: Color = .white.opacity(0.10),
-        stroke: Color = MagpieTheme.hairline
-    ) -> some View {
-        modifier(
-            GlassSurface(
-                cornerRadius: cornerRadius,
-                material: material,
-                tint: tint,
-                stroke: stroke
-            )
-        )
-    }
-}
-
-/// The frosted pill behind every toolbar group (library switcher, search,
-/// tabs, app actions, filters). Light: milky white; dark: smoked glass.
-struct ToolbarPill: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    var cornerRadius: CGFloat = 999
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let dark = scheme == .dark
-        content
-            .background(
-                shape
-                    .fill(.ultraThinMaterial)
-                    .overlay(shape.fill(dark
-                        ? Color(red: 36/255, green: 36/255, blue: 40/255).opacity(0.66)
-                        : Color.white.opacity(0.82)))
-                    .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09), lineWidth: 0.5))
-                    .elevation(.low) // bordered pill: a hint is enough
-            )
-    }
 }
 
 /// Classic Mac OS X Aqua gel, modelled as a translucent lens lit from above:
 /// soft blue rim · saturated blue body · white gloss on the top half · cyan
 /// "caustic" glow pooling at the bottom · soft blue halo around it.
-/// Used by `AccentGlassCircle` and `AccentGlassCapsule` so every primary
-/// button in the app shares one look.
 struct AquaGel<S: InsettableShape>: View {
     let shape: S
 
@@ -372,109 +299,6 @@ extension View {
     }
 }
 
-/// Round Aqua gel button face.
-struct AccentGlassCircle: View {
-    var body: some View {
-        AquaGel(shape: Circle())
-    }
-}
-
-extension View {
-    func toolbarPill(cornerRadius: CGFloat = 999) -> some View {
-        modifier(ToolbarPill(cornerRadius: cornerRadius))
-    }
-}
-
-/// Subtle "lift" on hover — a small scale-up plus the next elevation step.
-/// Used to give every card in the app the same tactile response.
-struct HoverLift: ViewModifier {
-    var scale: CGFloat = 1.02
-    @State private var isHovered = false
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(isHovered ? scale : 1.0)
-            .elevation(isHovered ? .mid : .low)
-            .animation(MagpieTheme.microMotion, value: isHovered)
-            .onHover { isHovered = $0 }
-    }
-}
-
-extension View {
-    func hoverLift(scale: CGFloat = 1.02) -> some View {
-        modifier(HoverLift(scale: scale))
-    }
-}
-
-struct LibraryAmbientBackground: View {
-    let featuredAsset: AssetItem?
-    /// Pre-blurred 64 px copy (see `ViewerBackdrop`). Was a live 76 pt blur
-    /// over a window-sized image: the render server recomputed it on every
-    /// frame anything moved above it (grid scroll, viewer fade-out).
-    @State private var backgroundImage: CGImage?
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    MagpieTheme.paper,
-                    colorScheme == .dark ? Color(red: 0.06, green: 0.07, blue: 0.09) : Color(red: 0.96, green: 0.96, blue: 0.95),
-                    MagpieTheme.paperDeep
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            if let backgroundImage {
-                ViewerBackdropLayer(
-                    image: backgroundImage,
-                    opacity: colorScheme == .dark ? 0.18 : 0.24,
-                    overscan: 0.12
-                )
-                .allowsHitTesting(false)
-            }
-
-            LinearGradient(
-                colors: [
-                    colorScheme == .dark ? Color.black.opacity(0.4) : Color.white.opacity(0.82),
-                    colorScheme == .dark ? Color.black.opacity(0.2) : Color.white.opacity(0.50),
-                    MagpieTheme.paper.opacity(0.88)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .ignoresSafeArea()
-        .onAppear(perform: loadBackgroundImage)
-        .onChange(of: featuredAsset?.id) { _, _ in
-            loadBackgroundImage()
-        }
-    }
-
-    private func loadBackgroundImage() {
-        guard let featuredAsset,
-              !featuredAsset.relativeFilePath.isEmpty,
-              featuredAsset.assetType != .codeSnippet,
-              featuredAsset.assetType != .webLink else {
-            backgroundImage = nil
-            return
-        }
-
-        Task {
-            let image = await ViewerBackdrop.image(for: featuredAsset.relativeFilePath, style: .library)
-            await MainActor.run {
-                if featuredAsset.id == self.featuredAsset?.id {
-                    backgroundImage = image
-                }
-            }
-        }
-    }
-}
-
 /// Rescues the window onto whatever display the user is actually looking at.
 /// On a multi-monitor setup SwiftUI tends to (re)open the window on the last
 /// "active" screen — which may be a monitor the user isn't watching, making the
@@ -515,13 +339,27 @@ final class WindowChrome {
         return max(0, lightsTrailing + Self.lightsGap - ToolbarMetrics.sidePadding)
     }
 
+    /// The three window buttons, measured from the window's top-left corner
+    /// (`WindowButtonsPill` goes behind them).
+    private(set) var buttonsFrame: CGRect = .zero
+
+    private func measureButtons(_ window: NSWindow) {
+        guard let content = window.contentView?.superview,
+              let close = window.standardWindowButton(.closeButton),
+              let zoom = window.standardWindowButton(.zoomButton) else { return }
+        let rect = content.convert(close.bounds, from: close).union(content.convert(zoom.bounds, from: zoom))
+        let y = content.isFlipped ? rect.minY : content.bounds.height - rect.maxY
+        let frame = CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height)
+        if frame != buttonsFrame { buttonsFrame = frame }
+    }
+
     private var observers: [NSObjectProtocol] = []
     private var appearanceObservation: NSKeyValueObservation?
 
     func observe(_ window: NSWindow) {
         // In full screen macOS moves the toolbar to a window of its own and
         // paints it with this color: keep it equal to `ToolbarBand`.
-        window.backgroundColor = NSColor(MagpieTheme.viewerBackground)
+        window.backgroundColor = NSColor(MagpieTheme.page)
         // A window restored straight into full screen posts no notification.
         isFullScreen = window.styleMask.contains(.fullScreen)
         layoutTrafficLights(window)
@@ -565,6 +403,7 @@ final class WindowChrome {
     /// technique Electron uses for `trafficLightPosition`): grow the titlebar
     /// container to the band's height and place the three buttons inside it.
     func layoutTrafficLights(_ window: NSWindow) {
+        defer { if !window.styleMask.contains(.fullScreen) { measureButtons(window) } }
         guard !window.styleMask.contains(.fullScreen),
               !NativeToolbarExperiment.isOn,
               let close = window.standardWindowButton(.closeButton),
@@ -621,11 +460,13 @@ private struct WindowConfigurator: NSViewRepresentable {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             #if DEBUG
-            // Screenshot hooks: `-debugFullScreen YES`, `-debugWindowWidth 900`
+            // Screenshot hooks: `-debugFullScreen YES`, `-debugWindowWidth 900 -debugWindowHeight 832`
             let debugWidth = defaults.double(forKey: "debugWindowWidth")
             if debugWidth > 0 {
                 var frame = window.frame
                 frame.size.width = debugWidth
+                let debugHeight = defaults.double(forKey: "debugWindowHeight")
+                if debugHeight > 0 { frame.size.height = debugHeight }
                 window.setFrame(frame, display: true)
             }
             if defaults.bool(forKey: "debugFullScreen") {
@@ -677,10 +518,9 @@ struct ContentView: View {
         // here, the closure reuses the same array and the gallery sees unchanged
         // input.
         let assets = libraryAssets
-        let featuredAsset = assets.first { !$0.isTrash }
         return GeometryReader { geo in
             ZStack {
-                LibraryAmbientBackground(featuredAsset: featuredAsset)
+                MagpieTheme.page
 
                 GalleryGridView(
                     assets: assets,

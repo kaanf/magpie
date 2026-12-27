@@ -448,31 +448,12 @@ struct DesignLanguageSheet: View {
     }
 
     private func secondaryButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .aquaSecondaryInk()
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
-        }
-        .buttonStyle(.microAnimated)
+        SheetButton(title: title, role: .secondary, action: action)
     }
 
     private func primaryButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .sheetPrimaryFace(enabled: enabled)
-        }
-        .buttonStyle(.microAnimated)
-        .disabled(!enabled)
+        SheetButton(title: title, role: .primary, action: action)
+            .disabled(!enabled)
     }
 
     // MARK: Actions

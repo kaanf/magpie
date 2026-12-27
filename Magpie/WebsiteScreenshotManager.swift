@@ -45,11 +45,15 @@ enum AppCache {
 }
 
 @MainActor
+@Observable
 final class WebsiteScreenshotManager {
     static let shared = WebsiteScreenshotManager()
     
-    private var activeTasks: [UUID: ScreenshotTask] = [:]
-    private var pendingAssets: [(UUID, URL, ModelContext)] = []
+    /// Links whose picture is on its way; their cards say so.
+    private(set) var capturing: Set<UUID> = []
+
+    @ObservationIgnored private var activeTasks: [UUID: ScreenshotTask] = [:]
+    @ObservationIgnored private var pendingAssets: [(UUID, URL, ModelContext)] = []
     private let maxConcurrent = 2 // Limit WKWebViews to prevent memory spikes
     
     private init() {}
@@ -72,6 +76,8 @@ final class WebsiteScreenshotManager {
             return
         }
         
+        capturing.insert(assetID)
+
         // Queue if at capacity
         if activeTasks.count >= maxConcurrent {
             pendingAssets.append((assetID, url, context))
@@ -89,7 +95,10 @@ final class WebsiteScreenshotManager {
             // Process next pending task
             self.processPending()
             
-            guard let nsImage = nsImage else { return }
+            guard let nsImage = nsImage else {
+                self.capturing.remove(assetID)
+                return
+            }
             
             // Save image to sandbox
             let filename = "web_\(assetID.uuidString).jpg"
@@ -118,6 +127,7 @@ final class WebsiteScreenshotManager {
                         // Silently fail
                     }
                 }
+                await MainActor.run { _ = self.capturing.remove(assetID) }
             }
         }
         
@@ -132,6 +142,8 @@ final class WebsiteScreenshotManager {
             let descriptor = FetchDescriptor<AssetItem>(predicate: #Predicate { $0.id == assetID })
             if let asset = try? context.fetch(descriptor).first, asset.relativeFilePath.isEmpty {
                 startTask(for: assetID, url: url, in: context)
+            } else {
+                capturing.remove(assetID)
             }
         }
     }

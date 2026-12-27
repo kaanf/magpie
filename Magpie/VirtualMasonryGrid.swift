@@ -47,15 +47,18 @@ struct VirtualMasonryLayout {
     /// Narrowest column the grid allows; sets the most columns a width fits.
     static let minColumnWidth: CGFloat = 80
 
+    /// Gap between cards in the densest grids.
+    private static let densestSpacing: CGFloat = 10
+
     /// Gap between cards: tighter as cards get smaller, so a dense grid
     /// reads as one surface instead of a field of gaps.
     static func spacing(forColumns count: Int) -> CGFloat {
-        count <= 4 ? 16 : (count <= 6 ? 12 : 8)
+        count <= 5 ? 18 : (count <= 7 ? 14 : densestSpacing)
     }
 
     /// Most columns that fit `width` (content width, without side margins).
     static func maxColumns(width: CGFloat) -> Int {
-        max(1, Int((width + 8) / (minColumnWidth + 8)))
+        max(1, Int((width + densestSpacing) / (minColumnWidth + densestSpacing)))
     }
 
     /// Column width for `count` columns at `width`, with that count's gap.
@@ -345,11 +348,9 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     @ViewBuilder let header: () -> Header
 
     private static var contentSpace: String { "virtualMasonryContent" }
-    // Top: the content starts below the fixed top fade (`ScrollEdgeFade`).
-    // Bottom: clear of the floating navigation dock.
-    private static var topPadding: CGFloat { ScrollEdgeFade.topHeight }
-    private static var bottomPadding: CGFloat { GalleryGridView.dockClearance }
-    private static var sidePadding: CGFloat { 28 }
+    private static var topPadding: CGFloat { PageMetrics.top }
+    private static var bottomPadding: CGFloat { PageMetrics.bottom }
+    private static var sidePadding: CGFloat { PageMetrics.side }
 
     /// The layout currently on screen. Lags `layout` by one frame during a
     /// column change (see `applyColumnChange`).
@@ -424,15 +425,15 @@ private struct VirtualMasonryGridBody<Header: View>: View {
             window = new
         }
         .onChange(of: layout.key) { _, _ in apply(layout) }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            gridFrame = frame
-            // A grid that appears after an empty screen (launch, switching
-            // library) can get its only scroll geometry from a first pass with
-            // zero height: just the first row was drawn until a scroll.
-            if tracker.visible.height < 1, frame.height > 1 {
-                tracker.visible.size = frame.size
-                window = ChunkWindow(visible: tracker.visible, originY: canvasOriginY)
-            }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { gridFrame = $0 }
+        // A grid that appears after an empty screen (launch, the first save,
+        // switching library) can get its only scroll geometry while it is still
+        // small, and nothing corrects it until a scroll: cards further down
+        // were left out. The view's own size is always right.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            guard size.height > 1, tracker.visible.size != size else { return }
+            tracker.visible.size = size
+            window = ChunkWindow(visible: tracker.visible, originY: canvasOriginY)
         }
         .onAppear { magnify.install() }
         .onDisappear {

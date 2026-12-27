@@ -12,43 +12,22 @@ import SwiftUI
 
 // MARK: - Sheet card chrome
 
-/// Aqua sheet body (design: Cape → "Golden Gate × Aqua" → 04): hangs from the
-/// toolbar's lower edge, so the top corners are square and the bottom ones
-/// round; a soft shade under the toolbar edge; a high drop shadow. Width
-/// hugs to `width`; height hugs its content. Use `.sheetCard()`.
+/// The card every dialog has: at most `width` wide, as tall as its content.
 private struct SheetCard: ViewModifier {
     let width: CGFloat
 
     func body(content: Content) -> some View {
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: 0, bottomLeadingRadius: 12,
-            bottomTrailingRadius: 12, topTrailingRadius: 0,
-            style: .continuous
-        )
         content
-            .padding(.horizontal, 22)
-            .padding(.top, 22)
-            .padding(.bottom, 18)
-            .frame(width: width)
-            .background(
-                shape
-                    .fill(MagpieTheme.adaptive(light: Color(white: 0.985), dark: Color(red: 34/255, green: 34/255, blue: 37/255)))
-                    .overlay(alignment: .top) {
-                        // Shade cast by the toolbar the sheet slides out from.
-                        LinearGradient(colors: [Color.black.opacity(0.14), .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 7)
-                    }
-                    .clipShape(shape)
-                    .overlay(shape.strokeBorder(MagpieTheme.fg(0.16), lineWidth: 0.5))
-            )
-            .elevation(.high)
+            .padding(22)
+            .frame(maxWidth: width)
+            .floatingSurface(RoundedRectangle(cornerRadius: FloatingMetrics.panelRadius, style: .continuous), isSolid: true)
             .magpieColorScheme()
     }
 }
 
 extension View {
-    /// Wraps a sheet's content in the Aqua sheet body (light/dark aware).
-    func sheetCard(width: CGFloat = 460) -> some View {
+    /// Wraps a sheet's content in the card every dialog has.
+    func sheetCard(width: CGFloat = 440) -> some View {
         modifier(SheetCard(width: width))
     }
 }
@@ -56,20 +35,18 @@ extension View {
 // MARK: - Header
 
 /// Left-aligned bold title with an optional one-line explanation under it.
-/// (`icon` is kept for call sites; Aqua sheets show no header icon.)
 struct SheetHeader: View {
-    var icon: String? = nil
     let title: String
     var subtitle: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(MagpieTheme.ink)
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(MagpieTheme.mutedInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -126,73 +103,60 @@ extension View {
 
 // MARK: - Footer
 
-/// Standard Cancel / primary action row at the bottom of a sheet. The primary
-/// button can show a spinner (`isPrimaryLoading`) for sheets that do async work.
+/// Cancel and the main button at the bottom of a sheet. The main one can show a
+/// spinner (`isPrimaryLoading`) for sheets that do async work.
 struct SheetFooter: View {
     var primaryTitle: String
-    var primaryEnabled: Bool
-    var isPrimaryLoading: Bool = false
+    var primaryEnabled = true
+    var isPrimaryLoading = false
     let onCancel: () -> Void
     let onPrimary: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    private var isDarkMode: Bool { colorScheme == .dark }
-
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Spacer()
-
-            Button("Cancel", action: onCancel)
-                .buttonStyle(.microAnimated)
-                .font(.system(size: 12, weight: .medium))
-                .aquaSecondaryInk()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
-
-            Button(action: onPrimary) {
-                Group {
-                    if isPrimaryLoading {
-                        ProgressView()
-                            .controlSize(.mini)
-                    } else {
-                        Text(primaryTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .sheetPrimaryFace(enabled: primaryEnabled)
-            }
-            .buttonStyle(.microAnimated)
-            .disabled(!primaryEnabled || isPrimaryLoading)
+            SheetButton(title: "Cancel", role: .secondary, action: onCancel)
+            SheetButton(title: primaryTitle, role: .primary, isBusy: isPrimaryLoading, action: onPrimary)
+                .disabled(!primaryEnabled || isPrimaryLoading)
         }
         .padding(.top, 4)
     }
 }
 
-extension View {
-    /// Face of a sheet's primary button: blue Aqua gel when enabled, the grey
-    /// lens (dimmed) when not. Same 7 pt rounded rect as the sheet's Cancel.
-    func sheetPrimaryFace(enabled: Bool) -> some View {
-        modifier(SheetPrimaryFace(enabled: enabled))
-    }
-}
+/// The one button of dialogs: the blue Aqua gel for the main action, the grey
+/// lens for the ones beside it.
+struct SheetButton: View {
+    let title: String
+    let role: PillButton.Role
+    var isBusy = false
+    let action: () -> Void
 
-private struct SheetPrimaryFace: ViewModifier {
-    let enabled: Bool
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        if enabled {
-            content
-                .foregroundStyle(MagpieTheme.accentGlassInk)
-                .aquaInk()
-                .background(AquaGel(shape: shape))
-        } else {
-            content
-                .aquaSecondaryInk()
-                .opacity(0.5)
-                .background(AquaSecondary(shape: shape).opacity(0.6))
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .opacity(isEnabled || isBusy ? 1 : 0.35)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.microAnimated)
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        let text = Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .opacity(isBusy ? 0 : 1)
+            .overlay { if isBusy { ProgressView().controlSize(.mini) } }
+            .padding(.horizontal, 16)
+            .frame(height: 32)
+        switch role {
+        case .primary:
+            text.foregroundStyle(MagpieTheme.accentGlassInk).aquaInk().background(AquaGel(shape: Capsule()))
+        case .secondary:
+            text.aquaSecondaryInk().background(AquaSecondary(shape: Capsule()))
         }
     }
 }

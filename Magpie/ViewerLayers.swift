@@ -87,7 +87,7 @@ final class ViewerImageView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        imageLayer.cornerRadius = 10
+        imageLayer.cornerRadius = CardStyle.radius
         imageLayer.cornerCurve = .continuous
         imageLayer.masksToBounds = true
         imageLayer.contentsGravity = .resize
@@ -305,78 +305,6 @@ final class ViewerImageView: NSView {
 
 // MARK: - Blurred backdrop
 
-/// The viewer's ambient backdrop: the asset blurred, saturated and scaled
-/// past the window edges. A pre-blurred 64 px image stretched by the GPU,
-/// cross-faded when the asset changes.
-struct ViewerBackdropLayer: NSViewRepresentable {
-    let image: CGImage?
-    var opacity: Float = 0.55
-    /// How far past the edges the image extends (0.1 = 1.2× like `.scaleEffect(1.2)`).
-    var overscan: CGFloat = 0.1
-
-    func makeNSView(context: Context) -> ViewerBackdropView { ViewerBackdropView() }
-
-    func updateNSView(_ view: ViewerBackdropView, context: Context) {
-        view.overscan = overscan
-        view.setOpacity(opacity)
-        view.show(image)
-    }
-}
-
-final class ViewerBackdropView: NSView {
-    private let imageLayer = CALayer()
-    private var current: CGImage?
-    var overscan: CGFloat = 0.1 {
-        didSet { if overscan != oldValue { needsLayout = true } }
-    }
-
-    func setOpacity(_ value: Float) {
-        guard imageLayer.opacity != value else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        imageLayer.opacity = value
-        CATransaction.commit()
-    }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.masksToBounds = true
-        imageLayer.contentsGravity = .resizeAspectFill
-        imageLayer.magnificationFilter = .linear
-        imageLayer.opacity = 0.55
-        layer?.addSublayer(imageLayer)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        // 1.2× like the old `.scaleEffect(1.20)`: the blurred edges stay outside.
-        imageLayer.frame = bounds.insetBy(dx: -bounds.width * overscan, dy: -bounds.height * overscan)
-        CATransaction.commit()
-    }
-
-    func show(_ image: CGImage?) {
-        guard image !== current else { return }
-        if current != nil || image != nil {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = 0.3
-            imageLayer.add(fade, forKey: "contents")
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        imageLayer.contents = image
-        CATransaction.commit()
-        current = image
-    }
-}
-
 /// The open viewer's background: base colour, blurred image, vignette. It sits
 /// in the gallery UNDER the library's cards, so on open it can fade in from the
 /// first frame while the cards are still flying off above it. (On top of them
@@ -385,20 +313,25 @@ final class ViewerBackdropView: NSView {
 struct ViewerStageBackdrop: NSViewRepresentable {
     /// The open asset's file (nil: viewer closed; "": an asset without a file).
     let path: String?
+    /// The side the inspector's text stands on is lighter (darker in dark).
+    let isInspectorOpen: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> ViewerStageBackdropView { ViewerStageBackdropView() }
 
     func updateNSView(_ view: ViewerStageBackdropView, context: Context) {
         view.update(path: path, dark: colorScheme == .dark)
+        view.setInspectorVeil(isInspectorOpen)
     }
 }
 
 final class ViewerStageBackdropView: NSView {
     private let stack = CALayer()
-    private let fallback = CAGradientLayer()   // assets without an image
     private let imageLayer = CALayer()
-    private let vignette = CAGradientLayer()
+    /// Page color over the image's colors.
+    private let veil = CALayer()
+    /// More of it on the right, under the inspector.
+    private let inspectorVeil = CAGradientLayer()
     private var path: String?
     private var dark: Bool?
     private var loadTask: Task<Void, Never>?
@@ -411,12 +344,11 @@ final class ViewerStageBackdropView: NSView {
         stack.masksToBounds = true
         imageLayer.contentsGravity = .resizeAspectFill
         imageLayer.magnificationFilter = .linear
-        imageLayer.opacity = 0.55
-        fallback.startPoint = CGPoint(x: 0, y: 0)
-        fallback.endPoint = CGPoint(x: 1, y: 1)
-        vignette.startPoint = CGPoint(x: 0.5, y: 0)
-        vignette.endPoint = CGPoint(x: 0.5, y: 1)
-        [fallback, imageLayer, vignette].forEach(stack.addSublayer)
+        inspectorVeil.startPoint = CGPoint(x: 0, y: 0.5)
+        inspectorVeil.endPoint = CGPoint(x: 1, y: 0.5)
+        inspectorVeil.locations = [0.3, 0.52, 0.72, 1]
+        inspectorVeil.opacity = 0
+        [imageLayer, veil, inspectorVeil].forEach(stack.addSublayer)
         layer?.addSublayer(stack)
     }
 
@@ -430,8 +362,8 @@ final class ViewerStageBackdropView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stack.frame = bounds
-        fallback.frame = bounds
-        vignette.frame = bounds
+        veil.frame = bounds
+        inspectorVeil.frame = bounds
         // 1.2×: the blurred edges stay outside.
         imageLayer.frame = bounds.insetBy(dx: -bounds.width * 0.1, dy: -bounds.height * 0.1)
         CATransaction.commit()
@@ -490,17 +422,27 @@ final class ViewerStageBackdropView: NSView {
         CATransaction.commit()
     }
 
-    private func applyColors(dark: Bool) {
-        self.dark = dark
-        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
-        let veil: (CGFloat) -> CGColor = { CGColor(gray: dark ? 0 : 1, alpha: $0) }
+    func setInspectorVeil(_ isShown: Bool) {
+        let opacity: Float = isShown ? 1 : 0
+        guard inspectorVeil.opacity != opacity else { return }
+        let fade = HeroMotion.fade(duration: 0.22)
+        fade.fromValue = (inspectorVeil.presentation() ?? inspectorVeil).opacity
+        fade.toValue = opacity
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        stack.backgroundColor = dark ? rgb(0, 0, 0) : rgb(0.95, 0.95, 0.94)
-        fallback.colors = dark
-            ? [rgb(0.05, 0.08, 0.12), rgb(0.02, 0.03, 0.05)]
-            : [rgb(0.97, 0.97, 0.97), rgb(0.95, 0.95, 0.94)]
-        vignette.colors = [veil(0.65), veil(0.15), veil(0.70)]
+        inspectorVeil.opacity = opacity
+        inspectorVeil.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
+
+    private func applyColors(dark: Bool) {
+        self.dark = dark
+        let page = NSColor(MagpieTheme.page).resolved(dark: dark)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stack.backgroundColor = page.cgColor
+        veil.backgroundColor = page.withAlphaComponent(dark ? 0.55 : 0.45).cgColor
+        inspectorVeil.colors = [0, 0.27, 0.58, 0.71].map { page.withAlphaComponent($0).cgColor }
         CATransaction.commit()
     }
 }
@@ -517,10 +459,7 @@ enum ViewerBackdrop {
         var radius: CGFloat
         var saturation: CGFloat
         var key: String
-        /// The viewer: old live `.blur(radius: 60).saturation(1.5)` at 1.2×.
-        static let viewer = Style(radius: 0.036, saturation: 1.5, key: "v")
-        /// The library window: old live `.blur(radius: 76).saturation(1.12)` at 1.24×.
-        static let library = Style(radius: 0.045, saturation: 1.12, key: "l")
+        static let viewer = Style(radius: 0.05, saturation: 1.15, key: "v2")
     }
 
     static func cached(for path: String, style: Style = .viewer) -> CGImage? { cache[style.key + path] }
@@ -576,5 +515,16 @@ enum ViewerBackdrop {
             .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: style.saturation])
             .cropped(to: extent)
         return context.createCGImage(output, from: extent)
+    }
+}
+
+private extension NSColor {
+    /// The color of one theme, for layers (they don't follow it themselves).
+    func resolved(dark: Bool) -> NSColor {
+        var color = self
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            color = usingColorSpace(.sRGB) ?? self
+        }
+        return color
     }
 }

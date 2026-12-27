@@ -22,7 +22,7 @@ struct AddCodeSnippetSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SheetHeader(icon: "curlybraces", title: "Add Code Snippet")
+            SheetHeader(title: "Add Code Snippet")
 
             // Title
             VStack(alignment: .leading, spacing: 6) {

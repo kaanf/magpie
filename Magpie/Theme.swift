@@ -170,6 +170,32 @@ extension MagpieTheme {
         dark: Color(red: 0.11, green: 0.115, blue: 0.125)
     )
 
+    // Everything that floats over the cards (`floatingSurface`).
+    /// Over the page while a menu or a window has the word.
+    static let scrim = page.opacity(0.65)
+
+    static let floating = adaptive(light: .white, dark: Color(red: 42/255, green: 42/255, blue: 45/255))
+    static let floatingStroke = adaptive(light: Color.black.opacity(0.10), dark: Color.white.opacity(0.20))
+    static let floatingInk = adaptive(light: Color(white: 17/255), dark: Color(red: 242/255, green: 242/255, blue: 243/255))
+    /// Strong enough to read on the blur, whatever card lies below.
+    static let floatingMuted = adaptive(light: Color(white: 0.32), dark: Color(white: 0.80))
+    /// Icons of the places you are not in.
+    static let floatingIdle = adaptive(light: Color(white: 0.28), dark: Color(white: 0.80))
+    /// The row under the pointer.
+    static let floatingHighlight = adaptive(light: Color.black.opacity(0.07), dark: Color.white.opacity(0.10))
+    static let floatingDivider = fg(0.10)
+    static let floatingTrack = adaptive(light: Color(red: 220/255, green: 220/255, blue: 223/255), dark: Color.white.opacity(0.18))
+
+    /// Tooltips, notices and the main button of a page.
+    static let inverted = floatingInk
+    static let onInverted = adaptive(light: .white, dark: Color(white: 17/255))
+
+    static let destructive = adaptive(light: Color(red: 193/255, green: 39/255, blue: 45/255),
+                                      dark: Color(red: 1, green: 123/255, blue: 123/255))
+    /// Frame and check of selected cards, like Photos.
+    static let selection = adaptive(light: Color(nsColor: CardStyle.selection(dark: false)),
+                                    dark: Color(nsColor: CardStyle.selection(dark: true)))
+
     /// Text on an accent-filled control (white in both themes).
     static let onAccent = Color.white
 }
@@ -187,6 +213,8 @@ enum Elevation {
     case low
     /// Hovered cards, floating toolbars and controls.
     case mid
+    /// Menus and panels floating over the cards (`floatingSurface`).
+    case floating
     /// Modal windows and the image in the viewer.
     case high
 }
@@ -206,6 +234,7 @@ private struct ElevationShadow: ViewModifier {
         case nil:   return (0, 0, 0)
         case .low:  return dark ? (0.22, 3, 1)  : (0.05, 2, 1)
         case .mid:  return dark ? (0.30, 10, 4) : (0.07, 8, 3)
+        case .floating: return dark ? (0.50, 12, 8) : (0.14, 11, 6)
         case .high: return dark ? (0.40, 28, 14) : (0.10, 20, 8)
         }
     }
@@ -216,5 +245,14 @@ extension View {
     /// hover: `.elevation(isHovered ? .mid : .low)`).
     func elevation(_ level: Elevation?) -> some View {
         modifier(ElevationShadow(elevation: level))
+    }
+}
+
+extension Color {
+    /// "#1BA79C"; white when it isn't a color.
+    init(hex: String) {
+        let digits = hex.trimmingCharacters(in: .alphanumerics.inverted)
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { self = .white; return }
+        self.init(red: Double(value >> 16) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
     }
 }

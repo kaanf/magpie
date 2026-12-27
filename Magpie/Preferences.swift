@@ -49,9 +49,10 @@ enum NewSaves {
         "newSaves.collection.\(libraryID?.uuidString ?? "none")"
     }
 
-    /// Call right before inserting a freshly saved asset.
-    static func prepare(_ asset: AssetItem, in context: ModelContext) {
-        file(asset, in: context)
+    /// Call right before inserting a freshly saved asset. `collection`: where
+    /// it was put on purpose, instead of the chosen default.
+    static func prepare(_ asset: AssetItem, to collection: String? = nil, in context: ModelContext) {
+        if let collection { asset.addToCollection(collection) } else { file(asset, in: context) }
         if UserDefaults.standard.bool(forKey: autoTagKey) { enqueueTagging(asset) }
     }
 

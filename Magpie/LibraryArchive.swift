@@ -42,7 +42,7 @@ enum LibraryArchive {
     /// Shows a save panel and writes the library as a `.zip`. Runs synchronously
     /// on the main actor so it can safely read the SwiftData asset objects.
     @MainActor
-    static func export(libraryName: String, assets: [AssetItem], collections: [String]) {
+    static func export(libraryName: String, assets: [AssetItem], collections: [AssetCollection]) {
         let panel = NSSavePanel()
         panel.title = "Export Library"
         panel.allowedContentTypes = [.zip]
@@ -60,7 +60,7 @@ enum LibraryArchive {
     }
 
     @MainActor
-    private static func writeArchive(to dest: URL, libraryName: String, assets: [AssetItem], collections: [String]) throws {
+    private static func writeArchive(to dest: URL, libraryName: String, assets: [AssetItem], collections: [AssetCollection]) throws {
         let fm = FileManager.default
         let tmpRoot = fm.temporaryDirectory.appendingPathComponent("magpie-export-\(UUID().uuidString)", isDirectory: true)
         let root = tmpRoot.appendingPathComponent(sanitized(libraryName), isDirectory: true)
@@ -107,7 +107,11 @@ enum LibraryArchive {
             "version": 1,
             "exportedAt": iso(Date()),
             "library": ["name": libraryName],
-            "collections": collections.map { ["name": $0] },
+            "collections": collections.map { collection in
+                var entry = ["name": collection.name]
+                entry["emoji"] = collection.emoji
+                return entry
+            },
             "assets": assetEntries
         ]
         let json = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
@@ -168,7 +172,9 @@ enum LibraryArchive {
         if let collections = manifest["collections"] as? [[String: Any]] {
             for entry in collections {
                 if let name = entry["name"] as? String, !name.isEmpty {
-                    context.insert(AssetCollection(name: name, libraryID: library.id))
+                    let collection = AssetCollection(name: name, libraryID: library.id)
+                    collection.emoji = entry["emoji"] as? String
+                    context.insert(collection)
                 }
             }
         }

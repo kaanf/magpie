@@ -49,7 +49,8 @@ enum DebugSeed {
                     relativeFilePath: image.path,
                     imageWidth: image.width,
                     imageHeight: image.height,
-                    typeRaw: image.path.lowercased().hasSuffix(".gif") ? "gif" : "image"
+                    typeRaw: image.path.lowercased().hasSuffix(".gif") ? "gif" : "image",
+                    collectionNames: i % 4 == 0 ? [] : [["Dark & neon", "Portfolio refs", "Typography"][i % 3]]
                 )
             }
             // Spread dates so "Most recent" keeps the seeded order.

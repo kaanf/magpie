@@ -29,7 +29,7 @@ struct AddMCPServerSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SheetHeader(icon: "server.rack", title: "Add MCP Server")
+            SheetHeader(title: "Add MCP Server")
 
             SheetFieldLabel("Name")
             TextField("e.g. filesystem, github, puppeteer", text: $name)

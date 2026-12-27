@@ -36,30 +36,10 @@ enum CardFrameTracker {
     static var frames: [UUID: CGRect] = [:]
 }
 
-/// Invisible reader placed on a card only while it is hovered.
-struct CardFrameProbe: View {
-    let id: UUID
-
-    var body: some View {
-        GeometryReader { geo in
-            let frame = geo.frame(in: .global)
-            Color.clear
-                .onAppear { CardFrameTracker.frames[id] = frame }
-                .onChange(of: frame) { _, newFrame in CardFrameTracker.frames[id] = newFrame }
-                .onDisappear { CardFrameTracker.frames[id] = nil }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
 // MARK: - Effect entry point
 
 final class DustEffect {
     static let shared = DustEffect()
-
-    /// Card lift on hover (`AssetCardView`: `.scaleEffect(1.02)`).
-    private let hoverScale: CGFloat = 1.02
-    private let cornerRadius: CGFloat = 12
 
     private struct Pending {
         let id: UUID
@@ -88,10 +68,7 @@ final class DustEffect {
 
         let zoom = UserDefaults.standard.double(forKey: "uiZoom")
         let scale = zoom > 0 ? zoom : 1
-        // The card is drawn lifted around its centre while hovered.
-        let rect = frame.insetBy(dx: -frame.width * (hoverScale - 1) / 2,
-                                 dy: -frame.height * (hoverScale - 1) / 2)
-        guard let shot = snapshot(of: content, rect: rect, radius: cornerRadius * hoverScale * scale)
+        guard let shot = snapshot(of: content, rect: frame, radius: CardStyle.radius * scale)
         else { return }
         pending = Pending(id: id, image: shot.image, rect: shot.rect, window: window, date: Date())
         #if DEBUG
@@ -109,7 +86,7 @@ final class DustEffect {
     /// a fixed area of the window a few seconds after launch.
     func debugDissolve(rect: CGRect) {
         guard let window = NSApp.mainWindow ?? NSApp.keyWindow, let content = window.contentView,
-              let shot = snapshot(of: content, rect: rect, radius: cornerRadius)
+              let shot = snapshot(of: content, rect: rect, radius: CardStyle.radius)
         else { print("DUST debug: no snapshot"); return }
         let id = UUID()
         pending = Pending(id: id, image: shot.image, rect: shot.rect, window: window, date: Date())

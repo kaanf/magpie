@@ -63,8 +63,8 @@ enum HeroMotion {
     static let pushFalloff: CGFloat = 840
 
     /// Corner radius of a grid card and of the viewer's image.
-    static let cardCorner: CGFloat = 12
-    static let viewerCorner: CGFloat = 10
+    static let cardCorner = CardStyle.radius
+    static let viewerCorner = CardStyle.radius
 
     /// 1 normally; 6 with `-debugHeroSlow YES` (DEBUG) to watch the motion.
     static var slow: Double {
@@ -270,9 +270,7 @@ private extension CGRect {
 // MARK: - The flying image
 
 /// A transparent view over the window's content (in the window's frame view,
-/// above the SwiftUI content) holding one image layer. It ends at the toolbar
-/// and clips there: a card half scrolled under the toolbar used to be drawn on
-/// top of it until the copy landed.
+/// above the SwiftUI content, below the title bar) holding one image layer.
 private final class HeroOverlayView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -291,16 +289,11 @@ final class HeroFlight {
 
     /// `rect` in window coordinates. `lifted`: starts with the viewer's shadow.
     init?(window: NSWindow, contents: CGImage, from rect: CGRect, corner: CGFloat, dark: Bool, lifted: Bool = false) {
-        guard let frameView = window.contentView?.superview else { return nil }
-        var area = frameView.bounds
-        let toolbar = WindowChrome.shared.toolbarHeight
-        area.size.height -= toolbar
-        if frameView.isFlipped { area.origin.y += toolbar }
-        overlay = HeroOverlayView(frame: area)
+        guard let content = window.contentView, let frameView = content.superview else { return nil }
+        overlay = HeroOverlayView(frame: frameView.bounds)
         overlay.autoresizingMask = [.width, .height]
         overlay.wantsLayer = true
-        overlay.clipsToBounds = true
-        frameView.addSubview(overlay, positioned: .above, relativeTo: nil)
+        frameView.addSubview(overlay, positioned: .above, relativeTo: content)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)

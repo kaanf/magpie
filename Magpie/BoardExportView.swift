@@ -16,7 +16,7 @@ struct BoardExportView: View {
 
     var body: some View {
         ZStack {
-            MagpieTheme.viewerBackground
+            MagpieTheme.page
 
             ForEach(items.sorted { $0.zIndex < $1.zIndex }, id: \.id) { item in
                 BoardItemView(

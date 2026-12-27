@@ -67,11 +67,8 @@ final class GalleryDerivedCache {
     struct FilterKey: Equatable {
         /// Fingerprint of only the fields the current filter/sort reads.
         var signature: Int
-        var category: SidebarCategory
-        var collectionFilter: String?
-        var colorFilter: BaseColor?
-        var search: String
-        var sort: SortOrder
+        var options: LibraryViewOptions
+        var query: String
     }
 
     private var filterKey: FilterKey?

@@ -26,7 +26,7 @@ struct AddSkillSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SheetHeader(icon: "sparkles.rectangle.stack", title: "Add Skill")
+            SheetHeader(title: "Add Skill")
 
             SheetFieldLabel("Skill Name")
             TextField("e.g. pixel-perfect-landing, api-error-handling", text: $name)

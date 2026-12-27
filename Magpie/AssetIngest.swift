@@ -21,14 +21,16 @@ enum AssetIngest {
 
     /// Copy a file into the sandbox and create the matching asset (image / gif /
     /// video / code snippet), extracting dimensions and code content as needed.
-    static func ingestFile(at url: URL, into context: ModelContext) {
+    /// The task ends with the new asset, or nil for a file that can't be saved.
+    @discardableResult
+    static func ingestFile(at url: URL, to collection: String? = nil, into context: ModelContext) -> Task<AssetItem?, Never> {
         Task {
             let type = FileManagerHelper.detectAssetType(for: url)
 
             var codeContent: String? = nil
             var codeLanguage: String? = nil
             if type == "codeSnippet" {
-                guard AppFeatures.textAssets else { return }
+                guard AppFeatures.textAssets else { return nil }
                 codeContent = await FileManagerHelper.readTextAsync(at: url)
                 codeLanguage = url.pathExtension.capitalized
             }
@@ -36,7 +38,7 @@ enum AssetIngest {
             // Reading, copying (possibly a multi-GB video) and probing dimensions
             // all run on background threads; only the insert touches the main actor.
             let dims = await FileManagerHelper.imageDimensions(from: url)
-            guard let relativePath = await FileManagerHelper.copyFileToSandboxAsync(from: url) else { return }
+            guard let relativePath = await FileManagerHelper.copyFileToSandboxAsync(from: url) else { return nil }
             let title = FileManagerHelper.displayName(from: url)
             let finalDims: (width: Double, height: Double)?
             if let dims {
@@ -45,20 +47,19 @@ enum AssetIngest {
                 finalDims = await FileManagerHelper.imageDimensions(relativePath: relativePath)
             }
 
-            await MainActor.run {
-                let asset = AssetItem(
-                    title: title,
-                    relativeFilePath: relativePath,
-                    imageWidth: finalDims?.width ?? 0,
-                    imageHeight: finalDims?.height ?? 0,
-                    typeRaw: type,
-                    codeLanguage: codeLanguage,
-                    codeContent: codeContent
-                )
-                NewSaves.prepare(asset, in: context)
-                withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
-                ColorIndexer.shared.ensureColors(for: asset)
-            }
+            let asset = AssetItem(
+                title: title,
+                relativeFilePath: relativePath,
+                imageWidth: finalDims?.width ?? 0,
+                imageHeight: finalDims?.height ?? 0,
+                typeRaw: type,
+                codeLanguage: codeLanguage,
+                codeContent: codeContent
+            )
+            NewSaves.prepare(asset, to: collection, in: context)
+            withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
+            ColorIndexer.shared.ensureColors(for: asset)
+            return asset
         }
     }
 
@@ -115,7 +116,7 @@ enum AssetIngest {
     /// it really has more pixels. Falls back to the clipboard bytes on any failure
     /// so paste never breaks or hangs indefinitely.
     static func ingestClipboardImage(_ clipboardData: Data, ext: String, sourceURL: URL?,
-                                     title: String, into context: ModelContext) {
+                                     title: String, to collection: String? = nil, into context: ModelContext) {
         Task {
             var data = clipboardData
             var finalExt = ext
@@ -136,42 +137,38 @@ enum AssetIngest {
                 imageHeight: dims?.height ?? 0,
                 typeRaw: finalExt.lowercased() == "gif" ? "gif" : "image"
             )
-            NewSaves.prepare(asset, in: context)
+            NewSaves.prepare(asset, to: collection, in: context)
             withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
             ColorIndexer.shared.ensureColors(for: asset)
         }
     }
 
-    // MARK: - Web link (mirrors AddWebLinkSheet)
+    // MARK: - Web link
 
-    static func ingestWebLink(_ url: URL, into context: ModelContext) {
+    /// The card is there at once under the site's address; its title and
+    /// picture follow.
+    @discardableResult
+    static func ingestWebLink(_ url: URL, to collection: String? = nil, into context: ModelContext) -> AssetItem {
+        let host = url.host() ?? "Web Link"
+        let asset = AssetItem(title: host, relativeFilePath: "", sourceURL: url.absoluteString, typeRaw: "webLink")
+        NewSaves.prepare(asset, to: collection, in: context)
+        withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
+        WebsiteScreenshotManager.shared.generateScreenshot(for: asset, in: context)
         Task {
-            var pageTitle = url.host ?? "Web Link"
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                if let html = String(data: data, encoding: .utf8),
-                   let clean = HTMLTitle.extract(from: html) {
-                    pageTitle = clean
-                }
-            } catch { /* keep host as fallback */ }
-
-            await MainActor.run {
-                let asset = AssetItem(
-                    title: pageTitle,
-                    relativeFilePath: "",
-                    sourceURL: url.absoluteString,
-                    typeRaw: "webLink"
-                )
-                NewSaves.prepare(asset, in: context)
-                context.insert(asset)
-                WebsiteScreenshotManager.shared.generateScreenshot(for: asset, in: context)
-            }
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  let html = String(data: data, encoding: .utf8),
+                  let title = HTMLTitle.extract(from: html),
+                  // Not if it was renamed or deleted meanwhile.
+                  asset.modelContext != nil, !asset.isDeleted, asset.title == host
+            else { return }
+            asset.title = title
         }
+        return asset
     }
 
     // MARK: - Plain text → code snippet
 
-    static func ingestText(_ text: String, into context: ModelContext) {
+    static func ingestText(_ text: String, to collection: String? = nil, into context: ModelContext) {
         guard AppFeatures.textAssets else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -184,7 +181,7 @@ enum AssetIngest {
             codeLanguage: "Text",
             codeContent: trimmed
         )
-        NewSaves.prepare(asset, in: context)
+        NewSaves.prepare(asset, to: collection, in: context)
         withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
     }
 
@@ -194,11 +191,11 @@ enum AssetIngest {
     /// real files first (preserve the original), then raw image data, then a URL
     /// string, then any other text.
     @discardableResult
-    static func ingestPasteboard(_ pb: NSPasteboard, into context: ModelContext) -> Bool {
+    static func ingestPasteboard(_ pb: NSPasteboard, to collection: String? = nil, into context: ModelContext) -> Bool {
         // 1. File(s) copied in Finder.
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            for url in urls { ingestFile(at: url, into: context) }
+            for url in urls { ingestFile(at: url, to: collection, into: context) }
             return true
         }
 
@@ -208,7 +205,7 @@ enum AssetIngest {
         if let bitmap = pasteboardImageData(pb) {
             ingestClipboardImage(bitmap.data, ext: bitmap.ext,
                                  sourceURL: webImageURL(from: pb),
-                                 title: "Pasted Image", into: context)
+                                 title: "Pasted Image", to: collection, into: context)
             return true
         }
 
@@ -216,9 +213,9 @@ enum AssetIngest {
         if let raw = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !raw.isEmpty {
             if let url = webURL(from: raw) {
-                ingestWebLink(url, into: context)
+                ingestWebLink(url, to: collection, into: context)
             } else if AppFeatures.textAssets {
-                ingestText(raw, into: context)
+                ingestText(raw, to: collection, into: context)
             } else {
                 return false
             }
@@ -324,15 +321,14 @@ enum AssetIngest {
 
     /// Treats a single-line, space-free string that looks like a domain/URL as a
     /// web address; returns nil for ordinary text.
-    private static func webURL(from string: String) -> URL? {
+    static func webURL(from string: String) -> URL? {
         guard !string.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         let lower = string.lowercased()
         if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
-            return URL(string: string)
+            return URL(string: string).flatMap { $0.host()?.isEmpty == false ? $0 : nil }
         }
         // Bare domain like "example.com/path" → assume https.
-        if string.contains("."),
-           string.range(of: #"^[\w-]+(\.[\w-]+)+(/.*)?$"#, options: .regularExpression) != nil {
+        if string.range(of: #"^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#].*)?$"#, options: .regularExpression) != nil {
             return URL(string: "https://" + string)
         }
         return nil

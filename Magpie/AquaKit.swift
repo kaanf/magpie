@@ -11,7 +11,7 @@
 //    • `AquaFieldBezel` / `.aquaField`      — inset white well, blue glow on focus
 //    • `AquaSegmented`                      — lens segments, selected one pressed grey
 //    • `AquaPopUpLabel`                     — lens capsule + etched double-arrow cap
-//    • `AquaStepper`, `AquaBead`, `AquaLED`, `AquaHighlightBar`, `EtchedDivider`,
+//    • `AquaBead`, `AquaLED`, `AquaHighlightBar`, `EtchedDivider`,
 //      `AquaTrafficLights`
 //  Selection is pressed grey, never blue. The blue highlight bar is only for menu
 //  rows and the settings source list.
@@ -90,11 +90,6 @@ extension View {
             focused: focused,
             invalid: invalid
         ))
-    }
-
-    /// Capsule Aqua text well (search fields).
-    func aquaSearchField(focused: Bool = false) -> some View {
-        background(AquaFieldBezel(shape: Capsule(), focused: focused))
     }
 }
 
@@ -249,42 +244,6 @@ struct AquaPopUpLabel: View {
         .frame(height: height)
         .background(AquaSecondary(shape: Capsule()))
         .contentShape(Capsule())
-    }
-}
-
-// MARK: - Stepper
-
-/// Classic Aqua stepper: two stacked lens halves with solid triangles.
-struct AquaStepper: View {
-    var canIncrement: Bool = true
-    var canDecrement: Bool = true
-    var height: CGFloat = 26
-    let onIncrement: () -> Void
-    let onDecrement: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            half(up: true, enabled: canIncrement, action: onIncrement)
-            EtchedDivider()
-            half(up: false, enabled: canDecrement, action: onDecrement)
-        }
-        .frame(width: 17, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .background(AquaSecondary(shape: RoundedRectangle(cornerRadius: 6, style: .continuous)))
-    }
-
-    private func half(up: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: up ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-                .font(.system(size: 6.5))
-                .aquaSecondaryInk()
-                .opacity(enabled ? 1 : 0.3)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .focusable(false)
     }
 }
 

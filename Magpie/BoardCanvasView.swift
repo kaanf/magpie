@@ -53,7 +53,7 @@ struct BoardCanvasView: View {
             Canvas { context, size in
                 drawDotGrid(context: context, size: size, zoom: zoom, pan: pan)
             }
-            .background(MagpieTheme.viewerBackground)
+            .background(MagpieTheme.page)
             .contentShape(Rectangle())
             .gesture(backgroundDragGesture)
             .gesture(magnifyGesture)

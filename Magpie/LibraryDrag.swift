@@ -8,7 +8,7 @@
 //
 //  The drag itself is an AppKit session started by `CardCanvasView`. Inside
 //  Magpie nothing accepts it as a drop: the canvas reports the pointer here
-//  and this object finds the collection under it (`targets`). As a normal drop
+//  and this object finds the collection under it (`spots`). As a normal drop
 //  the window would also import the dragged files again.
 //
 
@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 @Observable
 final class LibraryDrag {
     enum Target: Hashable {
+        case library
         case collection(String)
         case newCollection
         case more
@@ -28,10 +29,15 @@ final class LibraryDrag {
     private(set) var hovered: Target?
     /// "More" was reached: every collection is shown until the drag ends.
     private(set) var isExpanded = false
+    /// Files from another app are over the window: how many, and where they go
+    /// when dropped on nothing in particular.
+    private(set) var files: (count: Int, home: Target)?
 
     @ObservationIgnored private(set) var assets: [AssetItem] = []
     /// Drop spots on screen, in window coordinates (SwiftUI `.global`).
-    @ObservationIgnored var targets: [Target: CGRect] = [:]
+    /// One entry per spot, not per target: the same collection can be in the
+    /// menu and under "More". Spots remove themselves when they go.
+    @ObservationIgnored var spots: [UUID: (target: Target, frame: CGRect)] = [:]
     @ObservationIgnored var onDrop: (([AssetItem], Target) -> Void)?
 
     func begin(_ assets: [AssetItem]) {
@@ -41,9 +47,23 @@ final class LibraryDrag {
         isActive = true
     }
 
+    func beginFiles(count: Int, home: Target) {
+        begin([])
+        files = (count, home)
+        hovered = home
+    }
+
+    /// Ends a drag of files: where they were dropped.
+    func endFiles() -> Target? {
+        let target = hovered == .more ? files?.home : hovered
+        reset()
+        return target
+    }
+
     /// Returns true over something that takes the cards.
+    @discardableResult
     func move(to point: CGPoint?) -> Bool {
-        let hit = point.flatMap { point in targets.first { $0.value.contains(point) }?.key }
+        let hit = point.flatMap { point in spots.values.first { $0.frame.contains(point) }?.target } ?? files?.home
         if hit != hovered { hovered = hit }
         if hit == .more, !isExpanded { isExpanded = true }
         return hit != nil && hit != .more
@@ -52,12 +72,16 @@ final class LibraryDrag {
     func end(at point: CGPoint?) {
         let takes = move(to: point)
         let dropped = assets, target = hovered
+        reset()
+        if takes, let target { onDrop?(dropped, target) }
+    }
+
+    private func reset() {
         isActive = false
+        files = nil
         hovered = nil
         isExpanded = false
         assets = []
-        targets = [:]
-        if takes, let target { onDrop?(dropped, target) }
     }
 
     /// What another app receives: the file, or the address of a link.
@@ -76,97 +100,222 @@ final class LibraryDrag {
 /// session's operation mask says) and the collection under them got nothing.
 struct WindowDrop: DropDelegate {
     let drag: LibraryDrag
-    @Binding var isTargeted: Bool
-    let onDrop: ([NSItemProvider]) -> Void
+    /// Where files go that are dropped on the page.
+    let home: LibraryDrag.Target
+    let onDrop: ([URL], LibraryDrag.Target) -> Void
+
+    static let types: [UTType] = [.image, .movie, .fileURL]
+
+    /// One of our own cards is being dragged. SwiftUI reports entering and
+    /// leaving for it too, though the drop is refused: answering that ended the
+    /// card's drag as soon as the pointer left the window.
+    private var isOwnDrag: Bool { drag.isActive && drag.files == nil }
 
     func validateDrop(info: DropInfo) -> Bool {
-        !drag.isActive && info.hasItemsConforming(to: [.image, .movie, .fileURL])
+        !isOwnDrag && info.hasItemsConforming(to: Self.types)
     }
-    func dropEntered(info: DropInfo) { isTargeted = true }
-    func dropExited(info: DropInfo) { isTargeted = false }
+    func dropEntered(info: DropInfo) {
+        guard !isOwnDrag else { return }
+        drag.beginFiles(count: info.itemProviders(for: Self.types).count, home: home)
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard !isOwnDrag else { return DropProposal(operation: .forbidden) }
+        drag.move(to: Self.pointer)
+        return DropProposal(operation: .copy)
+    }
+    func dropExited(info: DropInfo) {
+        if !isOwnDrag { _ = drag.endFiles() }
+    }
     func performDrop(info: DropInfo) -> Bool {
-        isTargeted = false
-        onDrop(info.itemProviders(for: [.image, .movie, .fileURL]))
+        guard !isOwnDrag else { return false }
+        drag.move(to: Self.pointer)
+        let target = drag.endFiles() ?? home
+        // Read now: the drag's pasteboard is only ours during the drop. The item
+        // providers often offer a file's contents without its address.
+        let dragged = NSPasteboard(name: .drag)
+            .readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !dragged.isEmpty {
+            onDrop(dragged, target)
+            return true
+        }
+        // A picture that is no file yet (a browser, Photos).
+        let contents = info.itemProviders(for: Self.types).map(Self.copy(of:))
+        Task {
+            var files: [URL] = []
+            for file in contents {
+                if let url = await file.value { files.append(url) }
+            }
+            if !files.isEmpty { onDrop(files, target) }
+        }
         return true
+    }
+
+    /// The dragged contents, saved as a temporary file.
+    private static func copy(of provider: NSItemProvider) -> Task<URL?, Never> {
+        Task {
+            guard let type = [UTType.image, .movie].first(where: {
+                provider.hasItemConformingToTypeIdentifier($0.identifier)
+            }) else { return nil }
+            return await withCheckedContinuation { continuation in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                    // The file is deleted as soon as this returns.
+                    let copy = url.flatMap { url -> URL? in
+                        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                        let copy = folder.appendingPathComponent(url.lastPathComponent)
+                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                        return (try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : copy
+                    }
+                    continuation.resume(returning: copy)
+                }
+            }
+        }
+    }
+
+    /// In the coordinates of `LibraryDrag.spots`. Not `info.location`: that
+    /// one doesn't know the interface zoom.
+    private static var pointer: CGPoint? {
+        let point = NSEvent.mouseLocation
+        return NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.frame.contains(point) }?
+            .topLeftPoint(fromScreen: point)
     }
 }
 
-// MARK: - Drop bar
+extension NSWindow {
+    /// Screen point → window point with a top-left origin (SwiftUI `.global`);
+    /// nil outside the window.
+    func topLeftPoint(fromScreen point: NSPoint) -> CGPoint? {
+        guard let contentView, frame.contains(point) else { return nil }
+        let p = convertPoint(fromScreen: point)
+        return CGPoint(x: p.x, y: contentView.bounds.height - p.y)
+    }
+}
 
-/// The bottom bar during a drag: newest collections first, the rest behind
-/// "More", and a new collection at the end.
-struct CollectionDropBar: View {
+/// Pales the page while files are over it, so the places to drop them stand out.
+struct FileDropScrim: View {
     let drag: LibraryDrag
-    let collections: [String]
-
-    private static let shown = 3
-    private static let columns = 4
 
     var body: some View {
-        let first = Array(collections.prefix(Self.shown))
-        let rest = Array(collections.dropFirst(Self.shown).prefix(24))
-        VStack(spacing: 8) {
-            if drag.isExpanded, !rest.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(stride(from: 0, to: rest.count, by: Self.columns)), id: \.self) { start in
-                        HStack(spacing: 4) {
-                            ForEach(rest[start..<min(start + Self.columns, rest.count)], id: \.self) { name in
-                                DropSpot(drag: drag, target: .collection(name), icon: "folder", title: name)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            }
-                        }
-                    }
-                }
-                .padding(6)
-                .menuPanelChrome()
-                .transition(.opacity.combined(with: .offset(y: 8)))
-            }
+        MagpieTheme.scrim
+            .opacity(drag.files == nil ? 0 : 1)
+            .animation(MagpieTheme.uiMotion, value: drag.files == nil)
+            .allowsHitTesting(false)
+    }
+}
 
-            HStack(spacing: 0) {
-                ForEach(first, id: \.self) { name in
-                    DropSpot(drag: drag, target: .collection(name), icon: "folder", title: name)
-                    LeopardDivider()
+// MARK: - Drop spots
+
+/// A collection as menus and drop spots show it: name and emoji or round picture.
+struct CollectionCover: Identifiable, Equatable {
+    let name: String
+    let emoji: String?
+    let coverPath: String?
+    var id: String { name }
+}
+
+/// The bottom menu during a drag: the newest collections, the rest behind
+/// "More", and a new collection at the end. For files, first the place they go
+/// to when dropped anywhere else. (Design: Cape → "Redesign flow" → 3.3, 8.4)
+struct CollectionDropSpots: View {
+    let drag: LibraryDrag
+    let collections: [CollectionCover]
+
+    var body: some View {
+        // As many collections as the window has room for.
+        ViewThatFits(in: .horizontal) {
+            row(shown: 3)
+            row(shown: 2)
+            row(shown: 1)
+        }
+        .padding(8)
+        .overlay(alignment: .top) {
+            // The guide goes on the stack: inside the branches it was ignored
+            // and the hint covered the menu.
+            ZStack {
+                if drag.isExpanded {
+                    MoreDropSpots(drag: drag, collections: collections)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                } else if let count = drag.files?.count {
+                    HintPill(text: count == 1 ? "Drop to add 1 file" : "Drop to add \(count) files")
                 }
-                if !rest.isEmpty {
-                    DropSpot(drag: drag, target: .more, icon: "ellipsis", title: "More")
-                    LeopardDivider()
-                }
-                DropSpot(drag: drag, target: .newCollection, icon: "plus", title: "New")
             }
             .fixedSize()
-            .frame(height: LeopardCapsule.height)
-            .modifier(LeopardCapsule())
+            .alignmentGuide(.top) { $0[.bottom] + FloatingMetrics.gap }
         }
         .animation(MagpieTheme.uiMotion, value: drag.isExpanded)
     }
+
+    private func row(shown: Int) -> some View {
+        HStack(spacing: 4) {
+            switch drag.files?.home {
+            case .library:
+                DropSpot(drag: drag, target: .library, title: "Library") { MenuGlyph(icon: .library, isFilled: true) }
+            case .collection(let name):
+                DropSpot(drag: drag, target: .collection(name), title: name) { MenuGlyph(icon: .collections, isFilled: true) }
+            default:
+                EmptyView()
+            }
+            ForEach(collections.prefix(shown)) { collection in
+                DropSpot(drag: drag, target: .collection(collection.name), title: collection.name) {
+                    PlaceThumb(cover: collection)
+                }
+            }
+            if collections.count > shown {
+                DropSpot(drag: drag, target: .more, title: "More") { EmptyView() }
+            }
+            DropSpot(drag: drag, target: .newCollection, title: "New") { MenuGlyph(icon: .add, size: 18) }
+        }
+        .fixedSize()
+    }
 }
 
-private struct DropSpot: View {
+/// Every collection, once "More" was reached.
+private struct MoreDropSpots: View {
     let drag: LibraryDrag
-    let target: LibraryDrag.Target
-    let icon: String
-    let title: String
+    let collections: [CollectionCover]
 
-    @Environment(\.colorScheme) private var colorScheme
+    private static let columns = 3
+    private static let limit = 24
 
     var body: some View {
-        let dark = colorScheme == .dark
+        let columns = Array(repeating: GridItem(.fixed(190), spacing: 4, alignment: .leading), count: Self.columns)
+        LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(collections.prefix(Self.limit)) { collection in
+                DropSpot(drag: drag, target: .collection(collection.name), title: collection.name) {
+                    PlaceThumb(cover: collection)
+                }
+            }
+        }
+        .padding(10)
+        .fixedSize()
+        .floatingSurface(RoundedRectangle(cornerRadius: FloatingMetrics.panelRadius, style: .continuous))
+    }
+}
+
+private struct DropSpot<Icon: View>: View {
+    let drag: LibraryDrag
+    let target: LibraryDrag.Target
+    let title: String
+    @ViewBuilder let icon: Icon
+
+    @State private var id = UUID()
+
+    var body: some View {
         let isHovered = drag.hovered == target
-        HStack(spacing: 6) {
-            Image(systemName: isHovered && icon == "folder" ? "folder.fill" : icon)
-                .font(.system(size: 11.5, weight: .semibold))
+        HStack(spacing: 10) {
+            icon
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .frame(maxWidth: 130)
+                .fixedSize()
         }
-        .foregroundStyle(isHovered ? Color.white.opacity(0.96) : dark ? Color.white.opacity(0.85) : Color(white: 0.2))
-        .padding(.horizontal, 12)
-        // Five spots have to fit the narrowest window (720).
-        .frame(width: 128, height: LeopardCapsule.height)
-        // The dock's pressed segment: "let go here".
-        .background { if isHovered { LeopardPressedFill(dark: dark) } }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drag.targets[target] = $0 }
-        .onDisappear { drag.targets[target] = nil }
+        .foregroundStyle(isHovered ? MagpieTheme.onInverted : MagpieTheme.floatingInk)
+        .padding(.leading, Icon.self == PlaceThumb.self ? 8 : 18)
+        .padding(.trailing, 18)
+        .frame(height: FloatingMetrics.height)
+        .background { if isHovered { Capsule().fill(MagpieTheme.inverted) } }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drag.spots[id] = (target, $0) }
+        .onDisappear { drag.spots[id] = nil }
     }
 }
