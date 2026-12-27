@@ -42,6 +42,7 @@ struct ShortcutsSheet: View {
                                 Row("Move to Trash", "⌘⌫"),
                                 Row("Undo", "⌘Z"),
                                 Row("Clear selection", "Esc"),
+                                Row("To an app or a collection", "drag"),
                             ])
                             section("Open image", [
                                 Row("Previous, next", "←", "→"),

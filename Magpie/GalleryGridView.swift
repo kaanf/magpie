@@ -172,6 +172,10 @@ struct GalleryGridView: View {
     @State private var selection = LibrarySelection()
     @State private var selectionMenu: SelectionMenuTarget?
     @State private var undo = LibraryUndo()
+    /// Cards being dragged out of the grid.
+    @State private var drag = LibraryDrag()
+    /// Dropped on "New Collection": they join it once it has a name.
+    @State private var assetsForNewCollection: [AssetItem] = []
     /// ⌘K: the list of keys and gestures.
     @State private var showShortcuts = false
     /// Right-click menu of a collection / board card.
@@ -554,7 +558,7 @@ struct GalleryGridView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(MagpieTheme.accent.opacity(0.85), lineWidth: 2)
                 .padding(14)
-                .opacity(isDropTargeted ? 1 : 0)
+                .opacity(isDropTargeted && !drag.isActive ? 1 : 0)
                 .scaleEffect(isDropTargeted ? 1.01 : 1.0)
                 .animation(MagpieTheme.uiMotion, value: isDropTargeted)
         )
@@ -588,7 +592,10 @@ struct GalleryGridView: View {
         }
         .aquaSheet(isPresented: $showShortcuts) { ShortcutsSheet() }
         .aquaSheet(isPresented: $showNewCollectionSheet) {
-            NewCollectionSheet(existingNames: collectionNames) { _ in }
+            NewCollectionSheet(existingNames: collectionNames) { name in
+                add(assetsForNewCollection, to: name)
+            }
+            .onDisappear { assetsForNewCollection = [] }
         }
         .aquaSheet(item: $designLanguageTarget) { target in
             if let collection = activeCollections.first(where: { $0.name == target.name }) {
@@ -997,13 +1004,15 @@ struct GalleryGridView: View {
     private var navigationDock: some View {
         VStack(spacing: 10) {
             LibraryNotice(undo: undo)
-            BottomBar(selection: selection) {
+            BottomBar(selection: selection, drag: drag) {
                 LeopardSegmented(
                     tabs: MainTab.allCases,
                     selection: selectedTab
                 ) { tab in
                     withAnimation(MagpieTheme.uiMotion) { selectedTab = tab }
                 }
+            } dropBar: {
+                CollectionDropBar(drag: drag, collections: dropCollections)
             } actions: { count in
                 SelectionBar(
                     count: count,
@@ -1559,8 +1568,12 @@ struct GalleryGridView: View {
     private func createCollectionEntity(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let exists = activeCollections.contains {
-            $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+        // Ask the context, not the query: the query doesn't list a collection
+        // made a moment ago (New Collection sheet), and it was created twice.
+        let saved = (try? modelContext.fetch(FetchDescriptor<AssetCollection>())) ?? savedCollections
+        let exists = saved.contains {
+            (activeLibraryID == nil || $0.libraryID == activeLibraryID)
+                && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
         }
         if !exists {
             modelContext.insert(AssetCollection(name: trimmed))
@@ -1790,6 +1803,13 @@ struct GalleryGridView: View {
                thumbnailMaxSize(colWidth: size.width, aspectRatio: asset.aspectRatio)
            },
            selection: selection,
+           drag: drag,
+           dragItems: { asset in
+               // Things in the trash stay there; a selected card takes the
+               // whole selection along.
+               guard !showsTrash else { return [] }
+               return selection.ids.contains(asset.id) ? selectedAssets : [asset]
+           },
            onSelect: { asset, flags in
                // A plain click opens the card, ⌘ / ⇧ select it.
                if flags.contains(.command) || flags.contains(.shift) {
@@ -2042,6 +2062,7 @@ struct GalleryGridView: View {
     }
 
     private func handleDrop(providers: [NSItemProvider]) {
+        guard !drag.isActive else { return }    // our own cards
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 provider.loadItem(
@@ -2428,6 +2449,7 @@ extension GalleryGridView {
     /// the root's modifier chain (the compiler gives up on a longer one).
     @ViewBuilder
     private var selectionLayer: some View {
+        let _ = (drag.onDrop = { dropped($0, on: $1) })
         if let target = selectionMenu {
             menuLayer(at: target.point, above: target.collectionsOnly, dismiss: { dismissSelectionMenu() }) { submenuOnLeft in
                 SelectionMenuView(
@@ -2735,8 +2757,34 @@ extension GalleryGridView {
     }
 
     private func addSelection(to name: String) {
-        let assets = selectedAssets
+        add(selectedAssets, to: name)
+    }
+
+    /// Collections offered while cards are dragged: the newest first.
+    private var dropCollections: [String] {
+        let saved = activeCollections.map(\.name)
+        let known = Set(saved)
+        return (saved + collectionNames.filter { !known.contains($0) }).filter { $0 != openCollection }
+    }
+
+    private func dropped(_ assets: [AssetItem], on target: LibraryDrag.Target) {
+        switch target {
+        case .collection(let name):
+            add(assets, to: name)
+        case .newCollection:
+            assetsForNewCollection = assets
+            showNewCollectionSheet = true
+        case .more:
+            break
+        }
+    }
+
+    private func add(_ assets: [AssetItem], to name: String) {
         guard !assets.isEmpty else { return }
+        if assets.allSatisfy({ $0.inCollection(name) }) {
+            undo.note("Already in \(name)")
+            return
+        }
         createCollectionEntity(name)
         changeCollections(of: assets, notice: "Added to \(name)") { $0.addToCollection(name) }
     }
@@ -2744,31 +2792,39 @@ extension GalleryGridView {
     private func changeCollections(of assets: [AssetItem], notice: String, _ change: (AssetItem) -> Void) {
         let before = assets.map { ($0, $0.collectionNames) }
         assets.forEach(change)
+        try? modelContext.save()    // autosave can take 10+ s
         undo.note(notice) {
             for (asset, names) in before where asset.modelContext != nil && !asset.isDeleted {
                 asset.setCollections(names)
             }
+            try? modelContext.save()
         }
     }
 }
 
-/// The one bar at the bottom: the dock, or the selection's actions. A view of
-/// its own so only it re-renders when the selection changes.
-private struct BottomBar<Dock: View, Actions: View>: View {
+/// The one bar at the bottom: the dock, the selection's actions, or during a
+/// drag the collections to drop on. A view of its own so only it re-renders
+/// when the selection changes.
+private struct BottomBar<Dock: View, DropBar: View, Actions: View>: View {
     let selection: LibrarySelection
+    let drag: LibraryDrag
     @ViewBuilder let dock: () -> Dock
+    @ViewBuilder let dropBar: () -> DropBar
     @ViewBuilder let actions: (Int) -> Actions
 
     var body: some View {
         let count = selection.ids.count
         ZStack {
-            if count == 0 {
+            if drag.isActive {
+                dropBar().transition(.opacity.combined(with: .scale(scale: 0.97)))
+            } else if count == 0 {
                 dock().transition(.opacity.combined(with: .scale(scale: 0.97)))
             } else {
                 actions(count).transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
         }
         .animation(MagpieTheme.uiMotion, value: count == 0)
+        .animation(MagpieTheme.uiMotion, value: drag.isActive)
     }
 }
 
@@ -3196,7 +3252,7 @@ private struct LeopardSegment: View {
 
 /// The pressed-in segment: dark graphite, darker at the top, with an inner
 /// top shadow and hard dark edges where it meets the track.
-private struct LeopardPressedFill: View {
+struct LeopardPressedFill: View {
     let dark: Bool
 
     var body: some View {

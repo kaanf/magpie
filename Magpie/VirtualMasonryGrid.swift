@@ -283,6 +283,8 @@ struct VirtualMasonryGrid<Header: View>: View {
     /// The selected cards (drawn with a ring); read only where the canvas is
     /// built, so a change redraws just that.
     let selection: LibrarySelection
+    let drag: LibraryDrag
+    let dragItems: (AssetItem) -> [AssetItem]
     /// A card was clicked, with the modifier keys held.
     let onSelect: (AssetItem, NSEvent.ModifierFlags) -> Void
     /// The card under the pointer (nil = none), for the shared right-click catcher.
@@ -306,6 +308,8 @@ struct VirtualMasonryGrid<Header: View>: View {
             selectedID: selectedID,
             thumbnailSize: thumbnailSize,
             selection: selection,
+            drag: drag,
+            dragItems: dragItems,
             onSelect: onSelect,
             onHover: onHover,
             header: header
@@ -332,6 +336,8 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     /// The selected cards (drawn with a ring); read only where the canvas is
     /// built, so a change redraws just that.
     let selection: LibrarySelection
+    let drag: LibraryDrag
+    let dragItems: (AssetItem) -> [AssetItem]
     /// A card was clicked, with the modifier keys held.
     let onSelect: (AssetItem, NSEvent.ModifierFlags) -> Void
     /// The card under the pointer (nil = none), for the shared right-click catcher.
@@ -473,6 +479,8 @@ private struct VirtualMasonryGridBody<Header: View>: View {
             picked: selection.ids,
             onSelect: onSelect,
             onBackgroundClick: { selection.clear() },
+            dragItems: dragItems,
+            drag: drag,
             onHover: onHover,
             onUpdate: { selection.canvas = $0 }
         )

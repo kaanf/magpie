@@ -61,6 +61,9 @@ struct CardLayerCanvas: NSViewRepresentable {
     /// The mouse was clicked on a card (with these modifier keys).
     var onSelect: (AssetItem, NSEvent.ModifierFlags) -> Void
     var onBackgroundClick: () -> Void
+    /// The cards a drag starting on this one takes along (empty = no drag).
+    var dragItems: (AssetItem) -> [AssetItem]
+    var drag: LibraryDrag
     var onHover: (AssetItem?) -> Void
     /// Hands the view to the selection (Quick Look, scrolling to a card).
     var onUpdate: (CardCanvasView) -> Void
@@ -77,6 +80,8 @@ struct CardLayerCanvas: NSViewRepresentable {
         view.onSelect = onSelect
         view.onHover = onHover
         view.onBackgroundClick = onBackgroundClick
+        view.dragItems = dragItems
+        view.drag = drag
         onUpdate(view)
         // Reading the card fields here (inside updateNSView) lets SwiftUI
         // call this again when one of them changes — a renamed link, a
@@ -186,6 +191,9 @@ final class CardCanvasView: NSView {
 
     var onSelect: ((AssetItem, NSEvent.ModifierFlags) -> Void)?
     var onBackgroundClick: (() -> Void)?
+    var dragItems: ((AssetItem) -> [AssetItem])?
+    var drag: LibraryDrag?
+    private var pressPoint: NSPoint = .zero
     /// True while Quick Look previews cards of this grid.
     var controlsPreviewPanel = false
     var onHover: ((AssetItem?) -> Void)?
@@ -725,6 +733,7 @@ final class CardCanvasView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard interactive else { pressed = nil; return }
+        pressPoint = event.locationInWindow
         pressed = item(at: convert(event.locationInWindow, from: nil))?.asset.id
         if let pressed { prepareBackdrop(pressed) }
     }
@@ -738,6 +747,65 @@ final class CardCanvasView: NSView {
         } else if hit == nil, pressed == nil {
             onBackgroundClick?()
         }
+    }
+
+    // MARK: Dragging out (LibraryDrag.swift)
+
+    override func mouseDragged(with event: NSEvent) {
+        guard interactive, let pressed, let drag, !drag.isActive,
+              hypot(event.locationInWindow.x - pressPoint.x, event.locationInWindow.y - pressPoint.y) > 5,
+              let asset = items.first(where: { $0.asset.id == pressed })?.asset else { return }
+        // Keep the pressed card on top of the pile.
+        let assets = (dragItems?(asset) ?? []).sorted { a, _ in a.id == pressed }
+        let point = convert(event.locationInWindow, from: nil)
+        var dragged: [AssetItem] = []
+        let draggingItems: [NSDraggingItem] = assets.compactMap { asset in
+            guard let writer = LibraryDrag.pasteboardItem(for: asset) else { return nil }
+            dragged.append(asset)
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            let preview = dragPreview(for: asset)
+            item.setDraggingFrame(NSRect(x: point.x - preview.size.width / 2, y: point.y - preview.size.height / 2,
+                                         width: preview.size.width, height: preview.size.height),
+                                  contents: preview)
+            return item
+        }
+        guard !draggingItems.isEmpty else { return }
+        self.pressed = nil      // letting go is a drop, not a click
+        setHovered(nil)
+        drag.begin(dragged)
+        let session = beginDraggingSession(with: draggingItems, event: event, source: self)
+        session.draggingFormation = .pile
+    }
+
+    /// The card's picture, small enough to see what is under it.
+    private func dragPreview(for asset: AssetItem) -> NSImage {
+        let contents = cards[asset.id]?.heroContents
+            ?? ImageCache.shared.anyCachedImage(for: asset.relativeFilePath)?
+                .cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let aspect = max(0.2, min(5, asset.aspectRatio))
+        let size = aspect >= 1 ? NSSize(width: 132, height: 132 / aspect) : NSSize(width: 132 * aspect, height: 132)
+        return NSImage(size: size, flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).addClip()
+            NSColor.gray.setFill()
+            rect.fill()
+            if let contents {
+                // Fill the frame, like the card does.
+                let scale = max(rect.width / CGFloat(contents.width), rect.height / CGFloat(contents.height))
+                let drawn = NSSize(width: CGFloat(contents.width) * scale, height: CGFloat(contents.height) * scale)
+                NSImage(cgImage: contents, size: drawn).draw(in: NSRect(
+                    x: rect.midX - drawn.width / 2, y: rect.midY - drawn.height / 2,
+                    width: drawn.width, height: drawn.height))
+            }
+            return true
+        }
+    }
+
+    /// Screen point → window point with a top-left origin (SwiftUI `.global`);
+    /// nil outside the window.
+    private func windowPoint(fromScreen point: NSPoint) -> CGPoint? {
+        guard let window, let content = window.contentView, window.frame.contains(point) else { return nil }
+        let p = window.convertPoint(fromScreen: point)
+        return CGPoint(x: p.x, y: content.bounds.height - p.y)
     }
 
     // MARK: Selection (LibrarySelection.swift)
@@ -793,6 +861,25 @@ final class CardCanvasView: NSView {
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { controlsPreviewPanel }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { LibraryQuickLook.shared.begin(panel) }
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { LibraryQuickLook.shared.end(panel) }
+}
+
+extension CardCanvasView: NSDraggingSource {
+    /// Other apps only ever get a copy: the library keeps its file.
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        let takes = drag?.move(to: windowPoint(fromScreen: screenPoint)) ?? false
+        // Dropped on a collection the picture just goes; elsewhere it slides back.
+        session.animatesToStartingPositionsOnCancelOrFail = !takes
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        drag?.end(at: operation.isEmpty ? windowPoint(fromScreen: screenPoint) : nil)
+    }
 }
 
 // MARK: - One card
