@@ -14,9 +14,8 @@
 //     transparent Metal overlay over the window and plays the snapshot as
 //     grains (one per point), simulated on the GPU: DustEffectShaders.metal
 //     (grains), DustFluidSimulation.swift + DustFluidShaders.metal (the air
-//     that carries them), loki.metal (random numbers) — used unchanged from
-//     the reference. The card itself leaves the grid at once; the overlay
-//     goes away when the last grain fades (~4 s).
+//     that carries them). The card itself leaves the grid at once; the
+//     overlay goes away when the last grain fades (~2.5 s).
 //
 //  Skipped with Reduce Motion, or if Metal is unavailable — the card then
 //  simply disappears as before.
@@ -169,10 +168,8 @@ final class DustEffect {
 // MARK: - Overlay view
 
 /// Transparent, click-through Metal layer over the window that draws the
-/// dust of one or more cards. A macOS host for the original dust pipeline:
-/// it drives DustEffectShaders.metal (grains), DustFluidSimulation (the air
-/// that carries them) and loki.metal (random numbers) unchanged, the way
-/// the iOS reference DustEffectLayer did.
+/// dust of one or more cards: DustEffectShaders.metal (grains) carried by
+/// DustFluidSimulation (the air).
 final class DustOverlayView: NSView {
     private final class Item {
         /// Card rect in overlay points, top-left origin.
@@ -180,7 +177,6 @@ final class DustOverlayView: NSView {
         let texture: MTLTexture
         let particleBuffer: MTLBuffer
         var phase: Float = 0
-        var duration: Double = 0
         var particleBufferIsInitialized = false
 
         init(frame: CGRect, texture: MTLTexture, particleBuffer: MTLBuffer) {
@@ -204,8 +200,9 @@ final class DustOverlayView: NSView {
 
     var onEmpty: (() -> Void)?
 
-    private let animationSpeed: Float = 1.0
-    private let animateDown = false
+    /// The front takes `DustFluidSimulation.sweepDuration`; a grain then lives
+    /// up to 1.65 s (its lifetime in DustEffectShaders.metal).
+    private static let duration = DustFluidSimulation.sweepDuration + 1.7
 
     private let metalLayer = CAMetalLayer()
     private var items: [Item] = []
@@ -258,8 +255,8 @@ final class DustOverlayView: NSView {
               let texture = try? renderer.loader.newTexture(cgImage: image, options: [.SRGB: false as NSNumber])
         else { return false }
         let count = Int(rect.width) * Int(rect.height)
-        // Particle in DustEffectShaders.metal: offset, velocity, lifetime, age, displacement.
-        guard let buffer = renderer.device.makeBuffer(length: count * 4 * (2 + 2 + 1 + 1 + 2),
+        // Particle in DustEffectShaders.metal: offset, velocity, lifetime, age.
+        guard let buffer = renderer.device.makeBuffer(length: count * 4 * (2 + 2 + 1 + 1),
                                                       options: .storageModePrivate)
         else { return false }
 
@@ -291,17 +288,13 @@ final class DustOverlayView: NSView {
         lastTimestamp = now
 
         let containerHeight = Float(bounds.height)
-        let verticalDirection: Float = animateDown ? -1.0 : 1.0
 
         for i in (0 ..< items.count).reversed() {
             let item = items[i]
             let previousPhase = item.phase
-            item.phase += Float(deltaTime) * animationSpeed
-            item.duration += deltaTime
+            item.phase += Float(deltaTime)
 
-            // The last grains come loose when the sweep ends, at phase 0.8, and
-            // then live for up to 2.1 seconds whatever the speed.
-            if item.phase >= 4.0 && item.duration >= 0.8 / Double(animationSpeed) + 2.1 {
+            if item.phase >= Self.duration {
                 items.remove(at: i)
             } else {
                 let itemOrigin = SIMD2<Float>(Float(item.frame.minX), containerHeight - Float(item.frame.maxY))
@@ -309,7 +302,7 @@ final class DustOverlayView: NSView {
                 pendingFluidSplats.append(contentsOf: DustFluidSimulation.dissolveSplats(
                     itemOrigin: itemOrigin, itemSize: itemSize,
                     previousPhase: previousPhase, phase: item.phase,
-                    verticalDirection: verticalDirection, generator: &randomGenerator
+                    generator: &randomGenerator
                 ))
             }
         }
@@ -332,7 +325,6 @@ final class DustOverlayView: NSView {
         else { return }
 
         let containerSize = bounds.size
-        var verticalDirection: Float = animateDown ? -1.0 : 1.0
 
         let fluidSize = SIMD2<Float>(Float(containerSize.width), Float(containerSize.height))
         if !items.isEmpty && fluid?.size != fluidSize {
@@ -360,8 +352,7 @@ final class DustOverlayView: NSView {
                 if !item.particleBufferIsInitialized {
                     item.particleBufferIsInitialized = true
                     computeEncoder.setComputePipelineState(renderer.initializeParticle)
-                    computeEncoder.setBytes(&verticalDirection, length: 4, index: 1)
-                    computeEncoder.setBytes(&particleCount, length: 4 * 2, index: 2)
+                    computeEncoder.setBytes(&particleCount, length: 4 * 2, index: 1)
                     computeEncoder.dispatchThreadgroups(threadgroupCount, threadsPerThreadgroup: threadgroupSize)
                 }
 
@@ -370,9 +361,8 @@ final class DustOverlayView: NSView {
                     computeEncoder.setBytes(&particleCount, length: 4 * 2, index: 1)
                     var phase = item.phase
                     computeEncoder.setBytes(&phase, length: 4, index: 2)
-                    var timeStep = Float(lastTimeStep) * 2.0
+                    var timeStep = Float(lastTimeStep)
                     computeEncoder.setBytes(&timeStep, length: 4, index: 3)
-                    computeEncoder.setBytes(&verticalDirection, length: 4, index: 4)
 
                     var fluidParams = ParticleFluidParams(
                         itemOrigin: SIMD2<Float>(Float(itemFrame.minX), Float(itemFrame.minY)),
@@ -380,7 +370,7 @@ final class DustOverlayView: NSView {
                         cellSize: fluid?.cellSize ?? 1.0,
                         isEnabled: fluid != nil ? 1.0 : 0.0
                     )
-                    computeEncoder.setBytes(&fluidParams, length: MemoryLayout<ParticleFluidParams>.stride, index: 5)
+                    computeEncoder.setBytes(&fluidParams, length: MemoryLayout<ParticleFluidParams>.stride, index: 4)
                     // Without a fluid the kernel does not read the texture, but one must still be bound.
                     computeEncoder.setTexture(fluid?.streamFunctionTexture ?? item.texture, index: 0)
                     computeEncoder.dispatchThreadgroups(threadgroupCount, threadsPerThreadgroup: threadgroupSize)
@@ -416,7 +406,6 @@ final class DustOverlayView: NSView {
                 encoder.setVertexBuffer(item.particleBuffer, offset: 0, index: 3)
                 encoder.setFragmentTexture(item.texture, index: 0)
 
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
                 encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: item.particleCount)
             }
             encoder.endEncoding()
@@ -438,7 +427,11 @@ final class DustRenderer {
     static func warmUp() {
         Task.detached(priority: .utility) {
             buildShaders()
-            await MainActor.run { _ = DustRenderer.shared }
+            await MainActor.run {
+                _ = DustRenderer.shared
+                _ = BirthRenderer.shared
+                _ = LensRenderer.shared
+            }
         }
     }
 
@@ -484,7 +477,7 @@ final class DustRenderer {
         color.sourceRGBBlendFactor = .one
         color.sourceAlphaBlendFactor = .one
         color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        color.destinationAlphaBlendFactor = .one
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
         guard let renderPipeline = try? device.makeRenderPipelineState(descriptor: desc) else { return nil }
 
         self.device = device

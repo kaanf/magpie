@@ -184,55 +184,35 @@ final class DustFluidSimulation {
 }
 
 extension DustFluidSimulation {
-    // Follows the sweep in dustEffectUpdateParticle: a band of `releaseWindow` (in fractions of the item width) moves
-    // from left to right while the phase goes from 0 to `sweepDuration`, setting the pixels under it in motion. (The
-    // shader also mixes some noise into where each grain comes loose; the pushes only need to land roughly there.)
-    static let sweepDuration: Float = 0.8
-    static let releaseWindow: Float = 0.8
+    // Follows the front in DustEffectShaders.metal, which crosses the item from its top right corner to its bottom
+    // left one while the phase goes from 0 to `sweepDuration`. (The shader also bends the front with noise; the pushes
+    // only need to land roughly there.)
+    static let sweepDuration: Float = 0.9
     
-    private static let areaPerSplat: Float = 700.0
-    private static let initialSplatCount: Int = 3
+    private static let areaPerSplat: Float = 1400.0
     
     static func sweepProgress(phase: Float) -> Float {
         return max(0.0, min(1.0, phase / DustFluidSimulation.sweepDuration))
     }
     
-    // The pushes that stir the air where an item is coming apart. `itemOrigin` and `itemSize` are in layer points
+    // The gusts that stir the air where an item is coming apart. `itemOrigin` and `itemSize` are in layer points
     // (origin at the bottom left); the sweep has advanced from `previousPhase` to `phase`.
-    static func dissolveSplats<Generator: RandomNumberGenerator>(itemOrigin: SIMD2<Float>, itemSize: SIMD2<Float>, previousPhase: Float, phase: Float, verticalDirection: Float, generator: inout Generator) -> [Splat] {
+    static func dissolveSplats<Generator: RandomNumberGenerator>(itemOrigin: SIMD2<Float>, itemSize: SIMD2<Float>, previousPhase: Float, phase: Float, generator: inout Generator) -> [Splat] {
         let previousProgress = DustFluidSimulation.sweepProgress(phase: previousPhase)
         let progress = DustFluidSimulation.sweepProgress(phase: phase)
-        if progress <= previousProgress && previousPhase > 0.0 {
-            return []
-        }
-        
-        var result: [Splat] = []
-        
-        func makeSplat(xFraction: Float, magnitude: ClosedRange<Float>, spread: Float) -> Splat {
-            let position = itemOrigin + SIMD2<Float>(xFraction * itemSize.x, Float.random(in: 0.0 ... 1.0, using: &generator) * itemSize.y)
-            let angle = Float.pi * 0.5 + Float.random(in: -spread ... spread, using: &generator)
-            let force = SIMD2<Float>(cos(angle), sin(angle) * verticalDirection) * Float.random(in: magnitude, using: &generator)
-            return Splat(position: position, force: force, radius: Float.random(in: 10.0 ... 18.0, using: &generator))
-        }
-        
-        if previousPhase <= 0.0 {
-            for _ in 0 ..< DustFluidSimulation.initialSplatCount {
-                result.append(makeSplat(xFraction: Float.random(in: 0.0 ... 1.0, using: &generator), magnitude: 9.0 ... 22.0, spread: Float.pi))
-            }
-        }
-        
         let totalCount = max(4.0, itemSize.x * itemSize.y / DustFluidSimulation.areaPerSplat)
         let count = Int(totalCount * progress) - Int(totalCount * previousProgress)
-        if count > 0 {
-            let windowPosition = -DustFluidSimulation.releaseWindow + (1.0 + DustFluidSimulation.releaseWindow) * progress
-            let lowerBound = max(0.0, windowPosition)
-            let upperBound = min(1.0, windowPosition + DustFluidSimulation.releaseWindow)
-            for _ in 0 ..< count {
-                let xFraction = lowerBound < upperBound ? Float.random(in: lowerBound ... upperBound, using: &generator) : lowerBound
-                result.append(makeSplat(xFraction: xFraction, magnitude: 22.0 ... 56.0, spread: Float.pi * 0.3))
-            }
+        if count <= 0 {
+            return []
         }
-        
-        return result
+        return (0 ..< count).map { _ in
+            let yFraction = Float.random(in: 0.0 ... 1.0, using: &generator)
+            // Same slant as the front: the lower the row, the later it is reached.
+            let xFraction = 1.0 - (progress - 0.32 * (1.0 - yFraction)) / 0.68
+            let position = itemOrigin + SIMD2<Float>(max(0.0, min(1.0, xFraction)), yFraction) * itemSize
+            let angle = Float.pi * 0.22 + Float.random(in: -0.9 ... 0.9, using: &generator)
+            let force = SIMD2<Float>(cos(angle), sin(angle)) * Float.random(in: 18.0 ... 46.0, using: &generator)
+            return Splat(position: position, force: force, radius: Float.random(in: 14.0 ... 26.0, using: &generator))
+        }
     }
 }

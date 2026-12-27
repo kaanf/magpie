@@ -273,8 +273,34 @@ final class CardCanvasView: NSView {
         cards.values.forEach { $0.setContentsScale(scale) }
     }
 
+    /// The grid on the page shown last.
+    private(set) static weak var current: CardCanvasView?
+
+    /// Where these cards are in the visible part of the page (y down); not those out of view.
+    func visibleFrames(of ids: Set<UUID>) -> [CGRect] {
+        let visible = visibleRect
+        return items.filter { ids.contains($0.asset.id) && $0.frame.intersects(visible) }
+            .map { $0.frame.offsetBy(dx: -visible.minX, dy: -visible.minY) }
+    }
+
+    /// What a card shows, also when it is scrolled away and has no layer. `size`: its size on the page.
+    func picture(of asset: AssetItem, size: CGSize) -> CGImage? {
+        if let shown = cards[asset.id]?.shownContents { return shown }
+        let backing = window?.backingScaleFactor ?? 2
+        let path = asset.relativeFilePath
+        if !path.isEmpty, let cached = CardLayer.bestCached(path: path, wanted: ImageCache.bucket(for: size.width * backing)) {
+            return cached.image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+        return CardLayer.drawing(of: asset, size: size, dark: dark, backing: backing)
+    }
+
+    #if DEBUG || SCROLLBENCH
+    var debugVisibleIDs: [UUID] { items.filter { $0.frame.intersects(visibleRect) }.map(\.asset.id) }
+    #endif
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window != nil { Self.current = self }
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         scrollObserver = nil
         // Content moving under a still pointer (scrolling) changes the
@@ -1110,6 +1136,13 @@ final class CardLayer: CALayer {
         return (contents as! CGImage)
     }
 
+    /// The thumbnail, or the drawing of a card without one.
+    var shownContents: CGImage? {
+        if let heroContents { return heroContents }
+        guard let contents = raster.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+        return (contents as! CGImage)
+    }
+
     // MARK: Content
 
     func configure(asset: AssetItem, look newLook: CardLook, thumbnail: CGFloat,
@@ -1316,7 +1349,7 @@ final class CardLayer: CALayer {
         return canvas.visibleRect.intersects(frame)
     }
 
-    private static func bestCached(path: String, wanted: Int) -> (image: NSImage, bucket: Int)? {
+    static func bestCached(path: String, wanted: Int) -> (image: NSImage, bucket: Int)? {
         if let full = ImageCache.shared.cachedFullImage(for: path) { return (full, Int.max) }
         for bucket in ImageCache.thumbnailBuckets.reversed() where bucket >= wanted {
             if let image = ImageCache.shared.cachedThumbnail(for: path, maxSize: CGFloat(bucket)) {
@@ -1480,15 +1513,20 @@ final class CardLayer: CALayer {
 
     // MARK: SwiftUI bitmap (non-native cards)
 
+    static func drawing(of asset: AssetItem, size: CGSize, dark: Bool, backing: CGFloat) -> CGImage? {
+        let view = AssetCardView(asset: asset)
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .environment(\.colorScheme, dark ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = backing
+        return renderer.cgImage
+    }
+
     private func renderRaster(asset: AssetItem, look: CardLook, dark: Bool, backing: CGFloat) {
         if let key = rasterKey, key.0 == look, key.1 == size, key.2 == dark { return }
         guard size.width > 0, size.height > 0 else { return }
-        let view = AssetCardView(asset: asset)
-        .frame(width: size.width, height: size.height, alignment: .top)
-        .environment(\.colorScheme, dark ? .dark : .light)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = backing
-        guard let cgImage = ScrollProbe.measure(.raster, { renderer.cgImage }) else { return }
+        guard let cgImage = ScrollProbe.measure(.raster, { Self.drawing(of: asset, size: size, dark: dark, backing: backing) })
+        else { return }
         raster.frame = CGRect(origin: .zero, size: size)
         raster.contentsScale = backing
         raster.contents = cgImage

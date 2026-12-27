@@ -162,6 +162,13 @@ struct GalleryGridView: View {
     /// When set, the Collections tab shows this collection's contents in-place
     /// (a dedicated browse screen) instead of the grid of collection folders.
     @State private var openCollection: String? = nil
+    /// The new collection coming into focus (BirthEffect).
+    @State private var birth = CollectionBirth()
+    /// Saves going into a new collection while the library stays open.
+    @State private var lens = GlassLens()
+    // The light wave (WaveEffect/) is kept but not in use: the glass lens took its place.
+    // To bring it back, swap the commented lines below for those of the lens.
+    // @State private var wave = LightWave()
 
     @State private var showCodeSnippetSheet = false
     @State private var showMCPServerSheet = false
@@ -440,6 +447,39 @@ struct GalleryGridView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { create(.webLink, "undo.invalid") }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { run(.undo) }
             case "newCollection": selectedTab = .collections; startCreating(.collection)
+            case "birth":
+                // New collections one after another (BirthEffect), only in a test store.
+                guard DebugSeed.storeDirectory != nil else { break }
+                // Not at once: a fresh store's first library resets the tab.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { selectedTab = .collections }
+                for (i, name) in ["Motion", "Icons"].enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(i) * 3) { create(.collection, name) }
+                }
+                // One made elsewhere: plays when the page is opened.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                    show(.library)
+                    addNewCollection("Zines")
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 11) { show(.collections) }
+            case "lens":
+                // Saves into a new collection (GlassLens), only in a test store: as is, scrolled away, in Unsorted.
+                guard DebugSeed.storeDirectory != nil else { break }
+                for (i, name) in ["Motion", "Far", "Icons"].enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(i) * 4) {
+                        if i == 2 { options.category = .unsorted }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            let ids = CardCanvasView.current?.debugVisibleIDs ?? []
+                            let all = (try? modelContext.fetch(FetchDescriptor<AssetItem>())) ?? []
+                            let picked = [1, 4, 6].compactMap { n in ids.indices.contains(n) ? all.first { $0.id == ids[n] } : nil }
+                            if i == 1, let page = CardCanvasView.current?.enclosingScrollView {
+                                page.contentView.scroll(to: CGPoint(x: 0, y: 900))
+                                page.reflectScrolledClipView(page.contentView)
+                            }
+                            startCreating(.collection, contents: NewCollectionContents(assets: picked))
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { create(.collection, name) }
+                        }
+                    }
+                }
             case "newBoard": selectedTab = .spaces; startCreating(.board)
             case "webLink": startCreating(.webLink)
             case "saveLink": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { create(.webLink, UserDefaults.standard.string(forKey: "debugLink") ?? "example.com") }
@@ -580,6 +620,11 @@ struct GalleryGridView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+            if selectedTab == .collections, openCollection == nil { BirthOverlay(birth: birth) }
+            GlassLensOverlay(lens: lens)
+            // LightWaveOverlay(wave: wave)
+        }
         .overlay(alignment: .topLeading) {
             WindowButtonsPill(state: pageScroll, title: openCollection, emoji: openCollection.flatMap(emoji(of:)))
         }
@@ -1002,15 +1047,19 @@ struct GalleryGridView: View {
                     PillButton(title: "New collection", role: .primary) { startCreating(.collection) }
                 }
             } else {
-                PlaceGrid(scroll: pageScroll) {
-                    ForEach(Array(names.enumerated()), id: \.element) { index, name in
+                PlaceGrid(scroll: pageScroll, focus: birth.name, onScrollView: { birth.page = $0 }) {
+                    ForEach(names, id: \.self) { name in
                         let items = groups.items(in: name)
-                        PlaceCard(title: name, emoji: emoji(of: name), detail: "\(items.count)", isMenuTarget: isMenuTarget(collection: name)) {
+                        PlaceCard(title: name, emoji: emoji(of: name), detail: "\(items.count)", isMenuTarget: isMenuTarget(collection: name),
+                                  isHidden: birth.hides(name), onPlace: name != birth.name ? nil : { place in
+                                      birth.arrive(at: place, index: names.firstIndex(of: name) ?? 0,
+                                                   of: names.count + (groups.unassigned.isEmpty ? 0 : 1))
+                                  }) {
                             show(.collections, collection: name)
                         } onMenu: { point in
                             withAnimation(MagpieTheme.menuMotion) { cardMenu = .collection(name: name, point: point) }
                         } preview: {
-                            CollectionMosaic(items: items, index: index)
+                            CollectionMosaic(items: items, name: name)
                         }
                     }
 
@@ -1019,7 +1068,7 @@ struct GalleryGridView: View {
                         PlaceCard(title: "Unassigned", detail: "\(groups.unassigned.count)") {
                             show(.collections, collection: "Unassigned")
                         } preview: {
-                            CollectionMosaic(items: groups.unassigned, index: names.count)
+                            CollectionMosaic(items: groups.unassigned, name: "Unassigned")
                         }
                     }
                 }
@@ -1173,6 +1222,18 @@ struct GalleryGridView: View {
         if let existing { return existing }
         let collection = AssetCollection(name: trimmed)
         modelContext.insert(collection)
+        return collection
+    }
+
+    /// `createCollectionEntity` for a collection the user asked for: its card
+    /// makes an entrance, now or when the Collections page is next opened.
+    @discardableResult
+    private func addNewCollection(_ name: String) -> AssetCollection? {
+        let known = Set(collectionNames.map { $0.lowercased() })
+        let collection = createCollectionEntity(name)
+        if let collection, !known.contains(collection.name.lowercased()) {
+            birth.start(collection.name, isPageOpen: selectedTab == .collections && openCollection == nil)
+        }
         return collection
     }
 
@@ -1388,6 +1449,7 @@ struct GalleryGridView: View {
 
     private func startCreating(_ kind: CreateKind, contents: NewCollectionContents = .init()) {
         contentsOfNewCollection = contents
+        GlassLens.prepare(contents.assets, in: selection.layout)
         withAnimation(MagpieTheme.menuMotion) {
             openPanel = nil
             newEmoji = nil
@@ -1411,8 +1473,8 @@ struct GalleryGridView: View {
             if currentCollection == nil, selectedTab != .library { show(.library) }
             noteAdded([AssetIngest.ingestWebLink(url, to: currentCollection, into: modelContext)], "Link saved")
         case .collection:
-            createCollectionEntity(text)?.emoji = emoji
-            add(contents.assets, to: text)
+            addNewCollection(text)?.emoji = emoji
+            fill(text, with: contents.assets)
             if !contents.files.isEmpty { importFiles(contents.files, to: text) }
         case .board:
             let board = Board(title: text.isEmpty ? "Untitled board" : text, projectName: "")
@@ -1485,7 +1547,12 @@ struct GalleryGridView: View {
             AssetContextMenuView(
                 asset: target.asset,
                 collections: collectionCovers,
-                onCreateCollection: { createCollectionEntity($0) },
+                onCreateCollection: { name in
+                    addNewCollection(name)
+                    // The menu adds the save itself, at once: in Unsorted its card is then gone.
+                    if !leavesGrid { playLens(name, over: [target.asset]) }
+                    // if !leavesGrid { wave.play(over: [target.asset]) }
+                },
                 isTrash: isTrashView,
                 submenuOnLeft: submenuOnLeft,
                 onOpen: { selectedAsset = target.asset },
@@ -1577,7 +1644,7 @@ struct GalleryGridView: View {
             ]
         case .membership(let asset, _):
             return MenuEntry.collections(of: asset, in: collectionCovers,
-                                         onCreate: { createCollectionEntity($0) },
+                                         onCreate: { addNewCollection($0) },
                                          onDismiss: { dismissCardMenu() })
         }
     }
@@ -1644,7 +1711,7 @@ struct GalleryGridView: View {
             copyName = "\(name) copy \(n)"
             n += 1
         }
-        let copy = createCollectionEntity(copyName)
+        let copy = addNewCollection(copyName)
         // Carry the emoji and the design language over to the copy.
         if let source = activeCollections.first(where: { $0.name == name }) {
             copy?.emoji = source.emoji
@@ -1810,7 +1877,10 @@ extension GalleryGridView {
                     submenuOnLeft: submenuOnLeft,
                     onCopy: { copySelection() },
                     onToggleCollection: { toggleCollection($0) },
-                    onNewCollection: { addSelection(to: $0) },
+                    onNewCollection: { name in
+                        addNewCollection(name)
+                        fill(name, with: selectedAssets)
+                    },
                     onTrash: { trashSelection() },
                     onRestore: { restoreSelection() },
                     onDismiss: { dismissSelectionMenu() }
@@ -2146,6 +2216,30 @@ extension GalleryGridView {
         case .library, .more:
             break
         }
+    }
+
+    /// In Unsorted a save leaves the page as soon as it has a collection.
+    private var leavesGrid: Bool { selectedTab == .library && options.category == .unsorted }
+
+    /// Puts saves into a collection just made, their cards fly into it (GlassLens).
+    private func fill(_ name: String, with assets: [AssetItem]) {
+        guard !assets.isEmpty else { return }
+        let showsGrid = selectedAsset == nil && (selectedTab == .library || openCollection != nil)
+        guard showsGrid, playLens(name, over: assets), leavesGrid else { return add(assets, to: name) }
+        // guard showsGrid, wave.play(over: assets, cardsLeave: leavesGrid), leavesGrid else { return add(assets, to: name) }
+        // The cards stay until their copies are in the glass and the page is sharp again.
+        // DispatchQueue.main.asyncAfter(deadline: .now() + LightWave.cardsLeaveAt) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + GlassLens.cardsLeaveAt) {
+            add(assets.filter { $0.modelContext != nil && !$0.isDeleted }, to: name)
+        }
+    }
+
+    @discardableResult
+    private func playLens(_ name: String, over assets: [AssetItem]) -> Bool {
+        lens.play(name: name, emoji: emoji(of: name), assets: assets, layout: selection.layout,
+                  // The Collections icon: one to the left of the middle, less with ‹ before the places.
+                  targetX: !selection.isEmpty ? 0 : (openCollection == nil ? -1 : -0.5) * FloatingMetrics.height,
+                  isRaised: selectedTab == .library && options.isFiltered)
     }
 
     private func add(_ assets: [AssetItem], to name: String) {
