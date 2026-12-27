@@ -84,6 +84,8 @@ extension View {
 struct MenuAnchorLayout: Layout {
     let point: CGPoint
     var margin: CGFloat = 8
+    /// Always above the point (menus of the bottom bar).
+    var above = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -95,7 +97,7 @@ struct MenuAnchorLayout: Layout {
         var x = point.x + 2
         var y = point.y + 2
         if x + size.width > bounds.width - margin { x = point.x - size.width - 2 }
-        if y + size.height > bounds.height - margin { y = point.y - size.height - 2 }
+        if above || y + size.height > bounds.height - margin { y = point.y - size.height - 2 }
         x = min(max(margin, x), max(margin, bounds.width - size.width - margin))
         y = min(max(margin, y), max(margin, bounds.height - size.height - margin))
         menu.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), proposal: ProposedViewSize(size))
@@ -516,6 +518,62 @@ struct AssetContextMenuView: View {
         if !asset.collectionNames.isEmpty {
             list.append(.divider("c2"))
             list.append(.action("Remove from all") { asset.setCollections([]) })
+        }
+        return list
+    }
+}
+
+// MARK: - Menu for several selected cards
+
+/// Entries for a selection of several cards. `collectionsOnly` = just the
+/// collection list (the bottom bar's "Add to Collection").
+struct SelectionMenuView: View {
+    let assets: [AssetItem]
+    let collections: [String]
+    let isTrash: Bool
+    let collectionsOnly: Bool
+    var submenuOnLeft = false
+    let onCopy: () -> Void
+    /// Adds every card to the collection, or removes them if all are in it.
+    let onToggleCollection: (String) -> Void
+    let onNewCollection: (String) -> Void
+    let onTrash: () -> Void
+    let onRestore: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        MagpieMenu(entries: collectionsOnly ? collectionEntries : entries,
+                   submenuOnLeft: submenuOnLeft, onDismiss: onDismiss)
+    }
+
+    private var entries: [MenuEntry] {
+        if isTrash {
+            return [
+                .action("Restore \(assets.count) items", onRestore),
+                .divider("1"),
+                .action("Delete permanently", detail: "⌘⌫", destructive: true, onTrash),
+            ]
+        }
+        return [
+            .action("Copy \(assets.count) items", detail: "⌘C", onCopy),
+            .submenu("Add to collection", collectionEntries),
+            .divider("1"),
+            .action("Move to Trash", detail: "⌘⌫", destructive: true, onTrash),
+        ]
+    }
+
+    private var collectionEntries: [MenuEntry] {
+        var list: [MenuEntry] = [
+            .custom("new", NewCollectionMenuField { name in
+                onNewCollection(name)
+                onDismiss()
+            }),
+        ]
+        if !collections.isEmpty { list.append(.divider("c1")) }
+        for name in collections {
+            list.append(.action(name, checked: assets.allSatisfy { $0.inCollection(name) }) {
+                onToggleCollection(name)
+            })
         }
         return list
     }

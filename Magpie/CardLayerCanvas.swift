@@ -22,6 +22,7 @@
 //
 
 import AppKit
+import Quartz
 import QuartzCore
 import SwiftUI
 
@@ -55,8 +56,14 @@ struct CardLayerCanvas: NSViewRepresentable {
     var interactive: Bool
     var selectedID: UUID?
     var thumbnailSize: (AssetItem, CGSize) -> CGFloat
-    var onSelect: (AssetItem) -> Void
+    /// Cards selected in the library (`LibrarySelection`), drawn with a ring.
+    var picked: Set<UUID>
+    /// The mouse was clicked on a card (with these modifier keys).
+    var onSelect: (AssetItem, NSEvent.ModifierFlags) -> Void
+    var onBackgroundClick: () -> Void
     var onHover: (AssetItem?) -> Void
+    /// Hands the view to the selection (Quick Look, scrolling to a card).
+    var onUpdate: (CardCanvasView) -> Void
 
     func makeNSView(context: Context) -> CardCanvasView {
         CardCanvasView()
@@ -69,6 +76,8 @@ struct CardLayerCanvas: NSViewRepresentable {
     private func apply(to view: CardCanvasView, context: Context) {
         view.onSelect = onSelect
         view.onHover = onHover
+        view.onBackgroundClick = onBackgroundClick
+        onUpdate(view)
         // Reading the card fields here (inside updateNSView) lets SwiftUI
         // call this again when one of them changes — a renamed link, a
         // screenshot that arrived, colors from the backfill.
@@ -89,6 +98,7 @@ struct CardLayerCanvas: NSViewRepresentable {
             anchor: anchor,
             interactive: interactive,
             selectedID: selectedID,
+            picked: picked,
             dark: context.environment.colorScheme == .dark
         )
     }
@@ -174,7 +184,10 @@ final class CardCanvasView: NSView {
         let thumbnail: CGFloat
     }
 
-    var onSelect: ((AssetItem) -> Void)?
+    var onSelect: ((AssetItem, NSEvent.ModifierFlags) -> Void)?
+    var onBackgroundClick: (() -> Void)?
+    /// True while Quick Look previews cards of this grid.
+    var controlsPreviewPanel = false
     var onHover: ((AssetItem?) -> Void)?
 
     /// Holds the card layers; its sublayer transform is the live pinch scale.
@@ -272,7 +285,7 @@ final class CardCanvasView: NSView {
 
     func update(items newItems: [Item], motion: CanvasMotion?, scale newScale: CGFloat,
                 anchor: CGPoint, interactive newInteractive: Bool, selectedID newSelected: UUID?,
-                dark newDark: Bool) {
+                picked: Set<UUID> = [], dark newDark: Bool) {
         let backing = window?.backingScaleFactor ?? 2
         let themeChanged = newDark != dark
         dark = newDark
@@ -315,6 +328,7 @@ final class CardCanvasView: NSView {
             card.configure(asset: item.asset, look: item.look, thumbnail: item.thumbnail,
                            dark: dark, themeChanged: themeChanged, backing: backing)
             card.setSelected(id == selectedID, dark: dark)
+            card.setPicked(picked.contains(id), dark: dark)
         }
         items = newItems
 
@@ -717,11 +731,68 @@ final class CardCanvasView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         defer { pressed = nil }
-        guard interactive, let pressed,
-              let hit = item(at: convert(event.locationInWindow, from: nil)), hit.asset.id == pressed
-        else { return }
-        onSelect?(hit.asset)
+        guard interactive else { return }
+        let hit = item(at: convert(event.locationInWindow, from: nil))
+        if let hit, hit.asset.id == pressed {
+            onSelect?(hit.asset, event.modifierFlags)
+        } else if hit == nil, pressed == nil {
+            onBackgroundClick?()
+        }
     }
+
+    // MARK: Selection (LibrarySelection.swift)
+
+    /// Scrolls just enough to show a card (canvas coordinates) clear of the
+    /// toolbar above and the dock below.
+    func reveal(_ frame: CGRect) {
+        guard let scrollView = enclosingScrollView, let document = scrollView.documentView else { return }
+        let clip = scrollView.contentView
+        let windowTop = window?.contentView.map { $0.bounds.height } ?? 0
+        let gridTop = convert(visibleRect, to: nil).maxY
+        let covered = max(0, WindowChrome.shared.toolbarHeight - max(0, windowTop - gridTop))
+        let top = visibleRect.minY + covered + 16
+        let bottom = visibleRect.maxY - 76
+        var delta: CGFloat = 0
+        // A card taller than the screen shows its top.
+        if frame.minY < top || frame.height > bottom - top {
+            delta = frame.minY - top
+        } else if frame.maxY > bottom {
+            delta = frame.maxY - bottom
+        }
+        guard abs(delta) > 0.5 else { return }
+        let insets = scrollView.contentInsets
+        let lowest = max(-insets.top, document.frame.height + insets.bottom - clip.bounds.height)
+        let y = min(max(-insets.top, clip.bounds.minY + delta), lowest)
+        let target = NSPoint(x: clip.bounds.minX, y: y)
+        if MotionPreference.isReduced {
+            clip.scroll(to: target)
+            scrollView.reflectScrolledClipView(clip)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                clip.animator().setBoundsOrigin(target)
+            }
+            scrollView.reflectScrolledClipView(clip)
+        }
+    }
+
+    func screenFrame(of id: UUID) -> NSRect? {
+        guard let window, let frame = items.first(where: { $0.asset.id == id })?.frame,
+              visibleRect.intersects(frame) else { return nil }
+        return window.convertToScreen(convert(frame, to: nil))
+    }
+
+    // Only while previewing: a focused canvas is not wanted otherwise.
+    override var acceptsFirstResponder: Bool { controlsPreviewPanel }
+    override var focusRingType: NSFocusRingType {
+        get { .none }
+        set {}
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { controlsPreviewPanel }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { LibraryQuickLook.shared.begin(panel) }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { LibraryQuickLook.shared.end(panel) }
 }
 
 // MARK: - One card
@@ -805,6 +876,7 @@ final class CardLayer: CALayer {
         image.frame = rect
         hoverFill.frame = rect
         gradient.frame = rect
+        layoutRing()
         layoutExtras()
     }
 
@@ -914,6 +986,36 @@ final class CardLayer: CALayer {
 
     private var isSelected = false
 
+    /// Selection ring just outside the card (graphite / white, never blue).
+    /// Made for the first card that needs it.
+    private var ring: CALayer?
+    private static let ringGap: CGFloat = 3.5
+
+    func setPicked(_ picked: Bool, dark: Bool) {
+        guard picked else { ring?.isHidden = true; return }
+        let ring: CALayer
+        if let existing = self.ring {
+            ring = existing
+        } else {
+            ring = CALayer()
+            ring.cornerRadius = 12 + Self.ringGap
+            ring.cornerCurve = .continuous
+            ring.borderWidth = 2.5
+            insertSublayer(ring, at: 0)
+            self.ring = ring
+            layoutRing()
+        }
+        ring.isHidden = false
+        ring.borderColor = (dark ? NSColor(white: 0.92, alpha: 1) : NSColor(white: 0.25, alpha: 1)).cgColor
+    }
+
+    private func layoutRing() {
+        guard let ring else { return }
+        let rect = CGRect(origin: .zero, size: size)
+        ring.bounds = rect.insetBy(dx: -Self.ringGap, dy: -Self.ringGap)
+        ring.position = CGPoint(x: rect.midX, y: rect.midY)
+    }
+
     func setSelected(_ selected: Bool, dark: Bool) {
         isSelected = selected
         body.borderWidth = selected ? 2 : 0.8
@@ -926,7 +1028,9 @@ final class CardLayer: CALayer {
         isHovered = hovered
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let lift = hovered ? CATransform3DMakeScale(1.02, 1.02, 1) : CATransform3DIdentity
+        // A selected card stays put: lifted, it would grow over its ring.
+        let picked = ring.map { !$0.isHidden } ?? false
+        let lift = hovered && !picked ? CATransform3DMakeScale(1.02, 1.02, 1) : CATransform3DIdentity
         let fromLift = (body.presentation() ?? body).transform
         body.transform = lift
         let a = CardLayerMotion.hover(keyPath: "transform")

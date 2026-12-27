@@ -280,7 +280,11 @@ struct VirtualMasonryGrid<Header: View>: View {
     var selectedID: UUID? = nil
     /// Thumbnail size (longest edge, px) for a card of the given size.
     let thumbnailSize: (AssetItem, CGSize) -> CGFloat
-    let onSelect: (AssetItem) -> Void
+    /// The selected cards (drawn with a ring); read only where the canvas is
+    /// built, so a change redraws just that.
+    let selection: LibrarySelection
+    /// A card was clicked, with the modifier keys held.
+    let onSelect: (AssetItem, NSEvent.ModifierFlags) -> Void
     /// The card under the pointer (nil = none), for the shared right-click catcher.
     let onHover: (AssetItem?) -> Void
     @ViewBuilder let header: () -> Header
@@ -301,6 +305,7 @@ struct VirtualMasonryGrid<Header: View>: View {
             pinchEnabled: pinchEnabled,
             selectedID: selectedID,
             thumbnailSize: thumbnailSize,
+            selection: selection,
             onSelect: onSelect,
             onHover: onHover,
             header: header
@@ -324,7 +329,11 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     var selectedID: UUID? = nil
     /// Thumbnail size (longest edge, px) for a card of the given size.
     let thumbnailSize: (AssetItem, CGSize) -> CGFloat
-    let onSelect: (AssetItem) -> Void
+    /// The selected cards (drawn with a ring); read only where the canvas is
+    /// built, so a change redraws just that.
+    let selection: LibrarySelection
+    /// A card was clicked, with the modifier keys held.
+    let onSelect: (AssetItem, NSEvent.ModifierFlags) -> Void
     /// The card under the pointer (nil = none), for the shared right-click catcher.
     let onHover: (AssetItem?) -> Void
     @ViewBuilder let header: () -> Header
@@ -461,8 +470,11 @@ private struct VirtualMasonryGridBody<Header: View>: View {
             interactive: pinch == nil && frozen == nil && selectedID == nil,
             selectedID: selectedID,
             thumbnailSize: thumbnailSize,
+            picked: selection.ids,
             onSelect: onSelect,
-            onHover: onHover
+            onBackgroundClick: { selection.clear() },
+            onHover: onHover,
+            onUpdate: { selection.canvas = $0 }
         )
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: max(layout.totalHeight, extentFloor), alignment: .top)
@@ -651,6 +663,7 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     // MARK: Layout changes
 
     private func apply(_ new: VirtualMasonryLayout) {
+        selection.layoutChanged(new)
         // First real layout (width just measured): show it as is.
         guard let old = shown, old.columnCount > 0 else { shown = new; return }
         // Animate only a column-count change at (about) the same width. A live

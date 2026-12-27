@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+#### ⌨️ Keyboard and selection
+- **Select cards.** ⌘-click, ⇧-click or the arrow keys; ⌘A selects everything.
+- **Space previews** the selected cards with Quick Look, Return opens, ⌘C
+  copies, ⌘⌫ moves to the trash.
+- **Undo.** ⌘Z takes back a trashed card or a collection change.
+- **Selection bar.** While cards are selected, the bar at the bottom shows what
+  you can do with them and the key for each action.
+
+#### 🐞 Fixes
+- ⌘F puts the cursor in the search field again.
+
 ## [0.1.19] — 2026-12-27
 
 Redesigned settings, folder cards for collections and much smoother boards.

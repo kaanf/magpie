@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import Quartz
 import UniformTypeIdentifiers
 
 enum SidebarCategory: String, CaseIterable, Identifiable {
@@ -48,6 +49,8 @@ enum SortOrder: String, CaseIterable, Identifiable {
 /// `SettingsTab` to open on.
 extension Notification.Name {
     static let magpieOpenSettings = Notification.Name("magpieOpenSettings")
+    /// ⌘F: put the cursor in the search field.
+    static let magpieFocusSearch = Notification.Name("magpieFocusSearch")
 }
 
 /// The asset whose custom context menu is open, plus where the pointer was
@@ -94,6 +97,13 @@ final class GridColumns {
 struct ContextTarget {
     let asset: AssetItem
     let point: CGPoint
+}
+
+/// The menu of several selected cards: a right-click on one of them, or the
+/// bottom bar's "Add to Collection" (`collectionsOnly`).
+struct SelectionMenuTarget {
+    let point: CGPoint
+    let collectionsOnly: Bool
 }
 
 /// A collection or board card whose right-click menu is open.
@@ -149,14 +159,19 @@ struct GalleryGridView: View {
     /// Whether the toolbar "View" panel (category · color · columns · sort) is open.
     @State private var showViewPanel = false
     @State private var sortOrder: SortOrder = .mostRecent
-    @FocusState private var isSearchFocused: Bool
-    @State private var assetToDelete: AssetItem? = nil
+    /// Waiting for the "delete permanently?" confirmation.
+    @State private var assetsToDelete: [AssetItem] = []
     @State private var showDeleteConfirmation = false
 
     @State private var contextTarget: ContextTarget?
     /// Card under the pointer, read only on right-click. A plain reference
     /// (not observed), so hovering never re-renders the gallery.
     @State private var hoveredCard = HoveredCard()
+    /// Selected cards of the grid (LibrarySelection.swift). Never read `ids` in
+    /// this view's body: only the grid's canvas and the bottom bar follow it.
+    @State private var selection = LibrarySelection()
+    @State private var selectionMenu: SelectionMenuTarget?
+    @State private var undo = LibraryUndo()
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -489,6 +504,8 @@ struct GalleryGridView: View {
                     .zIndex(13)
             }
 
+            selectionLayer
+
             boardLayer
             // Drives the opening steps. Kept off the root's modifier chain: with
             // them there the compiler gives up on this body.
@@ -597,7 +614,6 @@ struct GalleryGridView: View {
             // A TextField becomes first responder when the window opens; give the
             // keyboard back to the library so ⌘V / ⌘⌫ work right away.
             DispatchQueue.main.async {
-                isSearchFocused = false
                 (NSApp.keyWindow ?? NSApp.mainWindow)?.makeFirstResponder(nil)
             }
             #if DEBUG || SCROLLBENCH
@@ -637,6 +653,7 @@ struct GalleryGridView: View {
             case "add": showAddMenu = true
             case "newCollection": selectedTab = .collections; showNewCollectionSheet = true
             case "library": showLibraryMenu = true
+            case "trash": selectedCategory = .trash
             case "collections": selectedTab = .collections
             case "boards": selectedTab = .spaces
             case "board":
@@ -717,18 +734,17 @@ struct GalleryGridView: View {
             Button("Cancel", role: .cancel) { renameTarget = nil }
         }
         .confirmationDialog(
-            "Are you sure you want to permanently delete \"\(assetToDelete?.title ?? "")\"?",
+            deleteQuestion,
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
-                if let asset = assetToDelete {
-                    deleteAssetPermanently(asset)
-                }
+                for asset in assetsToDelete { deleteAssetPermanently(asset) }
+                assetsToDelete = []
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This action cannot be undone and the file will be deleted from your disk.")
+            Text("This action cannot be undone and \(assetsToDelete.count > 1 ? "the files" : "the file") will be deleted from your disk.")
         }
         .background(
             Group {
@@ -763,8 +779,7 @@ struct GalleryGridView: View {
                         // Removed from the open viewer, not the grid: no dust.
                         DustEffect.shared.discard()
                         if isTrashView {
-                            assetToDelete = asset
-                            showDeleteConfirmation = true
+                            confirmDelete([asset])
                         } else {
                             moveAssetToTrash(asset)
                         }
@@ -911,11 +926,11 @@ struct GalleryGridView: View {
     // MARK: - Search (Manather's field, always open)
 
     private var searchControl: some View {
-        GallerySearchField(query: $debouncedSearch, isFocused: $isSearchFocused)
+        GallerySearchField(query: $debouncedSearch)
     }
 
     private func expandSearch() {
-        isSearchFocused = true
+        NotificationCenter.default.post(name: .magpieFocusSearch, object: nil)
     }
 
     // MARK: - Library switcher
@@ -982,6 +997,7 @@ struct GalleryGridView: View {
         activeColorFilter = nil
         openCollection = nil
         selectedAsset = nil
+        undo.reset()    // its changes belong to the library being left
         selectedTab = .library
     }
 
@@ -1024,13 +1040,36 @@ struct GalleryGridView: View {
     /// Floating dock at the bottom centre: Library / Collections / Boards,
     /// drawn as a Leopard-style textured segmented control (`LeopardSegmented`).
     /// Graphite, not blue: the Aqua blue gel stays reserved for "+ Add".
+    /// While cards are selected the selection's actions take its place.
     private var navigationDock: some View {
-        LeopardSegmented(
-            tabs: MainTab.allCases,
-            selection: selectedTab
-        ) { tab in
-            withAnimation(MagpieTheme.uiMotion) { selectedTab = tab }
+        VStack(spacing: 10) {
+            LibraryNotice(undo: undo)
+            BottomBar(selection: selection) {
+                LeopardSegmented(
+                    tabs: MainTab.allCases,
+                    selection: selectedTab
+                ) { tab in
+                    withAnimation(MagpieTheme.uiMotion) { selectedTab = tab }
+                }
+            } actions: { count in
+                SelectionBar(
+                    count: count,
+                    isTrash: showsTrash,
+                    onClear: { selection.clear() },
+                    onPreview: { toggleQuickLook() },
+                    onOpen: { openFocused() },
+                    onCopy: { copySelection() },
+                    onCollections: { frame in
+                        withAnimation(MagpieTheme.menuMotion) {
+                            selectionMenu = SelectionMenuTarget(point: CGPoint(x: frame.minX, y: frame.minY - 6), collectionsOnly: true)
+                        }
+                    },
+                    onRestore: { restoreSelection() },
+                    onTrash: { trashSelection() }
+                )
+            }
         }
+        .padding(.horizontal, 16)
         .padding(.bottom, 22)
     }
 
@@ -1798,12 +1837,20 @@ struct GalleryGridView: View {
             )
         }, columnRange: columnLimits, onPinchColumns: { columns.count = Double($0) },
            pinchEnabled: selectedAsset == nil && !showSettings && contextTarget == nil
-               && cardMenu == nil && !showViewPanel && !showAddMenu,
+               && cardMenu == nil && selectionMenu == nil && !showViewPanel && !showAddMenu,
            selectedID: selectedAsset?.id,
            thumbnailSize: { asset, size in
                thumbnailMaxSize(colWidth: size.width, aspectRatio: asset.aspectRatio)
            },
-           onSelect: { selectedAsset = $0 },
+           selection: selection,
+           onSelect: { asset, flags in
+               // A plain click opens the card, ⌘ / ⇧ select it.
+               if flags.contains(.command) || flags.contains(.shift) {
+                   selection.click(asset.id, flags: flags)
+               } else {
+                   selectedAsset = asset
+               }
+           },
            onHover: { hoveredCard.asset = $0 }) {
             if AppFeatures.libraryCollectionRow && showsCollectionRow && selectedCategory == .all && activeCollectionFilter == nil
                 && debouncedSearch.isEmpty {
@@ -1815,6 +1862,13 @@ struct GalleryGridView: View {
         // re-measured on every scroll frame. The hovered card is the target.
         .onRightClick(in: .named("gallerySpace")) { point in
             guard let asset = hoveredCard.asset, items.contains(where: { $0 === asset }) else { return }
+            // On one of several selected cards the menu acts on all of them.
+            if selection.ids.count > 1, selection.ids.contains(asset.id) {
+                withAnimation(MagpieTheme.menuMotion) {
+                    selectionMenu = SelectionMenuTarget(point: point, collectionsOnly: false)
+                }
+                return
+            }
             // Snapshot the card before the menu covers it (dust on delete).
             DustEffect.shared.capture(assetID: asset.id)
             withAnimation(MagpieTheme.menuMotion) {
@@ -2079,9 +2133,19 @@ struct GalleryGridView: View {
             }
         }
         Task { @MainActor in
-            asset.isTrash = true
-            TrashCleaner.noteTrashed(asset.id)
+            trash([asset])
         }
+    }
+
+    private func confirmDelete(_ assets: [AssetItem]) {
+        assetsToDelete = assets
+        showDeleteConfirmation = true
+    }
+
+    private var deleteQuestion: String {
+        assetsToDelete.count > 1
+            ? "Are you sure you want to permanently delete \(assetsToDelete.count) items?"
+            : "Are you sure you want to permanently delete \"\(assetsToDelete.first?.title ?? "")\"?"
     }
 
     // MARK: - Custom Context Menu
@@ -2091,6 +2155,7 @@ struct GalleryGridView: View {
     /// menu itself opening at the pointer.
     private func menuLayer<Menu: View>(
         at point: CGPoint,
+        above: Bool = false,
         dismiss: @escaping () -> Void,
         @ViewBuilder menu: @escaping (_ submenuOnLeft: Bool) -> Menu
     ) -> some View {
@@ -2101,7 +2166,7 @@ struct GalleryGridView: View {
                     .onTapGesture { dismiss() }
                     .onRightClick(in: .local) { _ in dismiss() }
 
-                MenuAnchorLayout(point: point) {
+                MenuAnchorLayout(point: point, above: above) {
                     // Room for the menu plus a fly-out (~2 × 220 pt) on the right?
                     menu(point.x + 440 > geo.size.width)
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
@@ -2136,8 +2201,7 @@ struct GalleryGridView: View {
                 },
                 onRestore: { restoreAsset(target.asset) },
                 onDeletePermanently: {
-                    assetToDelete = target.asset
-                    showDeleteConfirmation = true
+                    confirmDelete([target.asset])
                 },
                 onDismiss: { dismissContextMenu() }
             )
@@ -2388,6 +2452,278 @@ struct GalleryGridView: View {
     }
 }
 
+// MARK: - Selection and keyboard (LibrarySelection.swift)
+
+extension GalleryGridView {
+    /// A card grid is on screen (the library, or an open collection).
+    private var showsGrid: Bool {
+        selectedTab == .library || (selectedTab == .collections && openCollection != nil)
+    }
+
+    /// The grid on screen shows the trash.
+    private var showsTrash: Bool { isTrashView && selectedTab == .library }
+
+    /// The cards of the grid on screen, in its order.
+    private var gridAssets: [AssetItem] {
+        guard showsGrid else { return [] }
+        return selectedTab == .library ? filteredAssets : openCollectionAssets
+    }
+
+    private var selectedAssets: [AssetItem] {
+        let ids = selection.ids
+        return gridAssets.filter { ids.contains($0.id) }
+    }
+
+    /// Something covers the grid: its keys belong to that.
+    private var gridIsCovered: Bool {
+        selectedAsset != nil || openBoard != nil || showSettings || showViewPanel
+            || showAddMenu || showLibraryMenu || contextTarget != nil || cardMenu != nil
+            || selectionMenu != nil || renameTarget != nil || showDeleteConfirmation
+            || showWebLinkSheet || showCodeSnippetSheet || showMCPServerSheet || showSkillSheet
+            || showNewBoardSheet || showNewCollectionSheet
+            || designLanguageTarget != nil || pendingExport != nil
+    }
+
+    /// The selection's menu, its keyboard, and what ends a selection. Kept off
+    /// the root's modifier chain (the compiler gives up on a longer one).
+    @ViewBuilder
+    private var selectionLayer: some View {
+        if let target = selectionMenu {
+            menuLayer(at: target.point, above: target.collectionsOnly, dismiss: { dismissSelectionMenu() }) { submenuOnLeft in
+                SelectionMenuView(
+                    assets: selectedAssets,
+                    collections: collectionNames,
+                    isTrash: showsTrash,
+                    collectionsOnly: target.collectionsOnly,
+                    submenuOnLeft: submenuOnLeft,
+                    onCopy: { copySelection() },
+                    onToggleCollection: { toggleCollection($0) },
+                    onNewCollection: { addSelection(to: $0) },
+                    onTrash: { trashSelection() },
+                    onRestore: { restoreSelection() },
+                    onDismiss: { dismissSelectionMenu() }
+                )
+            }
+            .zIndex(12)
+        }
+
+        LibraryKeys { handleLibraryKey($0) }
+            .onChange(of: selectedTab) { _, _ in selection.clear() }
+            .onChange(of: openCollection) { _, _ in selection.clear() }
+            .onChange(of: selectedCategory) { _, _ in selection.clear() }
+            // The last card left: the empty state replaces the grid.
+            .onChange(of: gridAssets.isEmpty) { _, empty in if empty { selection.clear() } }
+            .onChange(of: selectedAsset?.id) { old, new in
+                // Closed after ←/→ in the viewer: go on from the last card seen.
+                if new == nil, let old, selection.ids.count == 1, selection.layout.indexByID[old] != nil {
+                    selection.select(old)
+                }
+            }
+    }
+
+    private func dismissSelectionMenu() {
+        withAnimation(MagpieTheme.menuMotion) { selectionMenu = nil }
+    }
+
+    /// One key press in the library window or its Quick Look panel. Returns
+    /// true when the key was used.
+    private func handleLibraryKey(_ event: NSEvent) -> Bool {
+        guard let window = event.window else { return false }
+        let inPreview = window is QLPreviewPanel
+        guard inPreview || window === selection.canvas?.window else { return false }
+        // Typing (search, a name field) keeps its keys.
+        if !inPreview, window.firstResponder is NSText { return false }
+
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53, mods.isEmpty, selectionMenu != nil {
+            dismissSelectionMenu()
+            return true
+        }
+        guard !gridIsCovered else { return false }
+
+        if mods == .command {
+            // The Latin letter of the key, whatever the keyboard layout.
+            switch event.characters(byApplyingModifiers: .command)?.lowercased() {
+            case "z" where undo.canUndo:
+                undo.undoLast()
+                return true
+            case "a" where showsGrid && !inPreview:
+                selection.selectAll()
+                return true
+            case "c" where showsGrid && !selection.isEmpty:
+                copySelection()
+                return true
+            default: break
+            }
+            if event.keyCode == 51 || event.keyCode == 117, showsGrid, !selection.isEmpty {
+                if !event.isARepeat { trashSelection() }
+                return true
+            }
+            return false
+        }
+
+        guard showsGrid else { return false }
+        if let direction = arrow(event.keyCode), mods.isEmpty || mods == .shift {
+            // Quick Look pages through several previewed cards itself.
+            if inPreview, selection.ids.count > 1 { return false }
+            selection.move(direction, extend: mods == .shift && !inPreview)
+            LibraryQuickLook.shared.show(selectedAssets)
+            return true
+        }
+        guard mods.isEmpty else { return false }
+        switch event.keyCode {
+        case 49: // Space
+            if !event.isARepeat { toggleQuickLook() }
+            return true
+        case 36, 76: // Return, Enter
+            guard !inPreview, !selection.isEmpty else { return false }
+            openFocused()
+            return true
+        case 53: // Esc
+            guard !inPreview, !selection.isEmpty else { return false }
+            selection.clear()
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func arrow(_ keyCode: UInt16) -> LibrarySelection.Direction? {
+        switch keyCode {
+        case 123: return .left
+        case 124: return .right
+        case 125: return .down
+        case 126: return .up
+        default: return nil
+        }
+    }
+
+    private func toggleQuickLook() {
+        let preview = LibraryQuickLook.shared
+        if preview.isOpen { preview.close(); return }
+        // Nothing selected: the card under the pointer.
+        if selection.isEmpty {
+            guard let hovered = hoveredCard.asset, gridAssets.contains(where: { $0 === hovered }) else { return }
+            selection.select(hovered.id)
+        }
+        preview.open(selectedAssets, from: selection.canvas)
+    }
+
+    private func openFocused() {
+        let assets = selectedAssets
+        guard let asset = assets.first(where: { $0.id == selection.focus }) ?? assets.first else { return }
+        LibraryQuickLook.shared.close()
+        selectedAsset = asset
+    }
+
+    private func copySelection() {
+        let assets = selectedAssets
+        guard let first = assets.first else { return }
+        if assets.count == 1, canCopyImage(first) {
+            copyImageToPasteboard(first)
+        } else {
+            // Files for media, the address for links.
+            let objects: [NSPasteboardWriting] = assets.compactMap { asset in
+                if asset.assetType == .webLink { return asset.sourceURL as NSString }
+                guard !asset.relativeFilePath.isEmpty else { return asset.codeContent as NSString? }
+                return FileManagerHelper.absolutePath(for: asset.relativeFilePath) as NSURL
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects(objects)
+        }
+        undo.note(assets.count == 1 ? "Copied" : "Copied \(assets.count) items")
+    }
+
+    private func trashSelection() {
+        let assets = selectedAssets
+        guard !assets.isEmpty else { return }
+        if showsTrash {
+            LibraryQuickLook.shared.close()
+            confirmDelete(assets)
+            return
+        }
+        // One card: go on to the next, so several can be sorted out in a row.
+        let next = assets.count == 1 ? selection.successor(of: assets[0].id) : nil
+        trash(assets)
+        if let next { selection.select(next) } else { selection.clear() }
+        LibraryQuickLook.shared.show(selectedAssets)
+    }
+
+    /// Moves to the trash and offers ⌘Z.
+    private func trash(_ assets: [AssetItem]) {
+        for asset in assets {
+            asset.isTrash = true
+            TrashCleaner.noteTrashed(asset.id)
+        }
+        undo.note(assets.count == 1 ? "Moved to Trash" : "\(assets.count) items moved to Trash") {
+            for asset in assets where asset.modelContext != nil && !asset.isDeleted {
+                asset.isTrash = false
+                TrashCleaner.noteRestored(asset.id)
+            }
+        }
+    }
+
+    private func restoreSelection() {
+        let assets = selectedAssets
+        guard !assets.isEmpty else { return }
+        assets.forEach(restoreAsset)
+        selection.clear()
+        undo.note(assets.count == 1 ? "Restored" : "\(assets.count) items restored") {
+            for asset in assets where asset.modelContext != nil && !asset.isDeleted {
+                asset.isTrash = true
+                TrashCleaner.noteTrashed(asset.id)
+            }
+        }
+    }
+
+    private func toggleCollection(_ name: String) {
+        let assets = selectedAssets
+        guard !assets.isEmpty else { return }
+        if assets.allSatisfy({ $0.inCollection(name) }) {
+            changeCollections(of: assets, notice: "Removed from \(name)") { $0.removeFromCollection(name) }
+        } else {
+            addSelection(to: name)
+        }
+    }
+
+    private func addSelection(to name: String) {
+        let assets = selectedAssets
+        guard !assets.isEmpty else { return }
+        createCollectionEntity(name)
+        changeCollections(of: assets, notice: "Added to \(name)") { $0.addToCollection(name) }
+    }
+
+    private func changeCollections(of assets: [AssetItem], notice: String, _ change: (AssetItem) -> Void) {
+        let before = assets.map { ($0, $0.collectionNames) }
+        assets.forEach(change)
+        undo.note(notice) {
+            for (asset, names) in before where asset.modelContext != nil && !asset.isDeleted {
+                asset.setCollections(names)
+            }
+        }
+    }
+}
+
+/// The one bar at the bottom: the dock, or the selection's actions. A view of
+/// its own so only it re-renders when the selection changes.
+private struct BottomBar<Dock: View, Actions: View>: View {
+    let selection: LibrarySelection
+    @ViewBuilder let dock: () -> Dock
+    @ViewBuilder let actions: (Int) -> Actions
+
+    var body: some View {
+        let count = selection.ids.count
+        ZStack {
+            if count == 0 {
+                dock().transition(.opacity.combined(with: .scale(scale: 0.97)))
+            } else {
+                actions(count).transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+        }
+        .animation(MagpieTheme.uiMotion, value: count == 0)
+    }
+}
+
 // MARK: - Color Filter Swatch
 
 /// The toolbar search field. Owns the text being typed, so a keystroke
@@ -2395,7 +2731,9 @@ struct GalleryGridView: View {
 /// ~150 ms after typing pauses (clearing applies immediately).
 struct GallerySearchField: View {
     @Binding var query: String
-    var isFocused: FocusState<Bool>.Binding
+    /// Its own focus state: the field lives in macOS's toolbar, and a focus
+    /// binding from the gallery does not reach in there (⌘F did nothing).
+    @FocusState private var isFocused: Bool
 
     @State private var text: String
     @State private var isHovered = false
@@ -2404,16 +2742,15 @@ struct GallerySearchField: View {
     @State private var clickMonitor: Any?
     @Environment(\.colorScheme) private var colorScheme
 
-    init(query: Binding<String>, isFocused: FocusState<Bool>.Binding) {
+    init(query: Binding<String>) {
         _query = query
-        self.isFocused = isFocused
         // Start from the committed query: when a narrow window hides the field
         // and it comes back, it shows the search that is still applied.
         _text = State(initialValue: query.wrappedValue)
     }
 
     var body: some View {
-        let focused = isFocused.wrappedValue
+        let focused = isFocused
         let dark = colorScheme == .dark
         let ink = dark ? Color.white.opacity(0.55) : Color(red: 110/255, green: 110/255, blue: 116/255)
 
@@ -2425,10 +2762,15 @@ struct GallerySearchField: View {
             TextField("", text: $text, prompt: Text("Search").foregroundStyle(ink))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, weight: .medium))
-                .focused(isFocused)
+                .focused($isFocused)
                 .onKeyPress(.escape) {
                     text = ""
-                    isFocused.wrappedValue = false
+                    leaveField()
+                    return .handled
+                }
+                // Return: keep the search, the arrow keys go to the results.
+                .onKeyPress(.return) {
+                    leaveField()
                     return .handled
                 }
 
@@ -2465,7 +2807,7 @@ struct GallerySearchField: View {
         // Grows a little while typing, like Finder's search.
         .frame(width: focused || !text.isEmpty ? 236 : 184, height: 28)
         .contentShape(Capsule())
-        .onTapGesture { isFocused.wrappedValue = true }
+        .onTapGesture { isFocused = true }
         // Aqua search well: inset white capsule, blue glow while focused.
         .aquaSearchField(focused: focused)
         .onHover { isHovered = $0 }
@@ -2473,6 +2815,10 @@ struct GallerySearchField: View {
             if isNowFocused { startClickMonitor() } else { stopClickMonitor() }
         }
         .onDisappear { stopClickMonitor() }
+        .onReceive(NotificationCenter.default.publisher(for: .magpieFocusSearch)) { _ in
+            // Setting the focus state is ignored inside macOS's toolbar.
+            if !focusFieldInToolbar() { isFocused = true }
+        }
         .animation(MagpieTheme.uiMotion, value: focused)
         .animation(MagpieTheme.microMotion, value: text.isEmpty)
         .animation(MagpieTheme.microMotion, value: isHovered)
@@ -2490,11 +2836,32 @@ struct GallerySearchField: View {
 }
 
 extension GallerySearchField {
+    /// Gives the keyboard back to the grid (the focus state alone does not,
+    /// inside the toolbar).
+    fileprivate func leaveField() {
+        isFocused = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
+    /// Gives the keyboard to the text field in the window's toolbar.
+    fileprivate func focusFieldInToolbar() -> Bool {
+        func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for sub in view.subviews { if let found = field(in: sub) { return found } }
+            return nil
+        }
+        guard let window = NSApp.keyWindow, let items = window.toolbar?.items else { return false }
+        for item in items {
+            if let view = item.view, let field = field(in: view) { return window.makeFirstResponder(field) }
+        }
+        return false
+    }
+
     /// A click that doesn't land in a text field ends the search editing.
     /// The click itself still goes through (cards, buttons… keep working).
     fileprivate func startClickMonitor() {
         guard clickMonitor == nil else { return }
-        let focus = isFocused
+        let focus = $isFocused
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
             guard let window = event.window, let content = window.contentView else { return event }
             let hit = content.hitTest(content.convert(event.locationInWindow, from: nil))
@@ -2623,7 +2990,7 @@ private struct LeopardSegmented: View {
 
     static let segmentWidth: CGFloat = 132
     static let dividerWidth: CGFloat = 2
-    static let height: CGFloat = 34
+    static let height = LeopardCapsule.height
 
     var body: some View {
         let dark = colorScheme == .dark
@@ -2633,7 +3000,7 @@ private struct LeopardSegmented: View {
                 if index > 0 {
                     // Dividers touching the pressed segment are hidden: its own
                     // dark edges take their place.
-                    divider(dark)
+                    LeopardDivider()
                         .opacity(index == selected || index - 1 == selected ? 0 : 1)
                 }
                 LeopardSegment(
@@ -2648,15 +3015,25 @@ private struct LeopardSegmented: View {
             // One pressed fill for the whole control, slid by offset: it
             // covers its segment plus the 2 pt dividers on either side (the
             // capsule clips the overhang at the ends).
-            ZStack(alignment: .leading) {
-                track(dark)
-                LeopardPressedFill(dark: dark)
-                    .frame(width: Self.segmentWidth + 2 * Self.dividerWidth)
-                    .offset(x: CGFloat(selected) * (Self.segmentWidth + Self.dividerWidth) - Self.dividerWidth)
-            }
+            LeopardPressedFill(dark: dark)
+                .frame(width: Self.segmentWidth + 2 * Self.dividerWidth)
+                .offset(x: CGFloat(selected) * (Self.segmentWidth + Self.dividerWidth) - Self.dividerWidth)
         }
         // The pressed segment is a plain rectangle; the track's capsule
         // rounds it at the ends.
+        .modifier(LeopardCapsule())
+    }
+}
+
+/// The glossy capsule of the dock (and of the selection bar that replaces it).
+struct LeopardCapsule: ViewModifier {
+    static let height: CGFloat = 34
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        content
+        .background { track(dark) }
         .clipShape(Capsule(style: .continuous))
         .overlay(
             // Glossy top edge.
@@ -2693,13 +3070,19 @@ private struct LeopardSegmented: View {
         )
     }
 
-    /// Etched divider: a dark line with a light one beside it.
-    private func divider(_ dark: Bool) -> some View {
+}
+
+/// Etched divider: a dark line with a light one beside it.
+struct LeopardDivider: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
         HStack(spacing: 0) {
             Rectangle().fill(Color.black.opacity(dark ? 0.55 : 0.22))
             Rectangle().fill(Color.white.opacity(dark ? 0.06 : 0.55))
         }
-        .frame(width: Self.dividerWidth)
+        .frame(width: LeopardSegmented.dividerWidth)
         .padding(.vertical, 1)
     }
 }
@@ -2793,7 +3176,7 @@ private struct LeopardPressedFill: View {
 }
 
 /// Darkens a segment while the mouse is held down, like a real Aqua control.
-private struct LeopardPressStyle: ButtonStyle {
+struct LeopardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay(Rectangle().fill(Color.black.opacity(configuration.isPressed ? 0.12 : 0)))
