@@ -164,13 +164,14 @@ struct MagpieApp: App {
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
+            MagpieCommands()
             SidebarCommands()
             ToolbarCommands()
             CommandGroup(after: .sidebar) {
                 Button("Zoom In") {
                     uiZoom = min(uiZoom + 0.1, 1.6)
                 }
-                .keyboardShortcut("+", modifiers: .command)
+                .keyboardShortcut(ZoomInKey.shortcut)
 
                 Button("Zoom Out") {
                     uiZoom = max(uiZoom - 0.1, 0.7)

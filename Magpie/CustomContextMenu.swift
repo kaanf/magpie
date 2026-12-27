@@ -480,20 +480,20 @@ struct AssetContextMenuView: View {
             return [
                 .action("Restore", onRestore),
                 .divider("1"),
-                .action("Delete permanently", destructive: true, onDeletePermanently),
+                .action("Delete permanently", detail: "⌘⌫", destructive: true, onDeletePermanently),
             ]
         }
 
-        var list: [MenuEntry] = [.action("Open", onOpen), .divider("1")]
+        var list: [MenuEntry] = [.action("Open", detail: "↩", onOpen), .divider("1")]
         if !asset.prompt.isEmpty { list.append(.action("Copy prompt", onCopyPrompt)) }
-        if let onCopyImage { list.append(.action("Copy image", onCopyImage)) }
+        if let onCopyImage { list.append(.action("Copy image", detail: "⌘C", onCopyImage)) }
         list.append(.submenu("Add to collection", collectionEntries))
         list.append(.divider("2"))
         list.append(.action("Duplicate", onDuplicate))
         if let onRevealInFinder { list.append(.action("Reveal in Finder", onRevealInFinder)) }
         if let onExport { list.append(.action("Export…", onExport)) }
         list.append(.divider("3"))
-        list.append(.action("Move to Trash", destructive: true, onTrash))
+        list.append(.action("Move to Trash", detail: "⌘⌫", destructive: true, onTrash))
         return list
     }
 

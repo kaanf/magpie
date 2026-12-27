@@ -172,6 +172,8 @@ struct GalleryGridView: View {
     @State private var selection = LibrarySelection()
     @State private var selectionMenu: SelectionMenuTarget?
     @State private var undo = LibraryUndo()
+    /// ⌘K: the list of keys and gestures.
+    @State private var showShortcuts = false
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     /// Rename prompt (collections and boards).
@@ -560,12 +562,6 @@ struct GalleryGridView: View {
             handleDrop(providers: providers)
             return true
         }
-        // ⌘V — smart-paste whatever is on the clipboard straight into the library.
-        // Fires only when a text field isn't the paste target, so search/inputs
-        // keep their own paste behaviour.
-        .onPasteCommand(of: [UTType.fileURL, UTType.image, UTType.url, UTType.plainText]) { _ in
-            AssetIngest.ingestPasteboard(.general, into: modelContext)
-        }
         .fileImporter(
             isPresented: $isImporting,
             allowedContentTypes: AppFeatures.textAssets ? [.image, .movie, .text, .sourceCode, .json] : [.image, .movie],
@@ -590,6 +586,7 @@ struct GalleryGridView: View {
                 withAnimation(MagpieTheme.overlayMotion) { openBoard = newBoard }
             }
         }
+        .aquaSheet(isPresented: $showShortcuts) { ShortcutsSheet() }
         .aquaSheet(isPresented: $showNewCollectionSheet) {
             NewCollectionSheet(existingNames: collectionNames) { _ in }
         }
@@ -746,50 +743,6 @@ struct GalleryGridView: View {
         } message: {
             Text("This action cannot be undone and \(assetsToDelete.count > 1 ? "the files" : "the file") will be deleted from your disk.")
         }
-        .background(
-            Group {
-                Button("") {
-                    expandSearch()
-                }
-                .keyboardShortcut("f", modifiers: .command)
-                
-                Button("") {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        selectedTab = .library
-                    }
-                }
-                .keyboardShortcut("1", modifiers: .command)
-                
-                Button("") {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        selectedTab = .collections
-                    }
-                }
-                .keyboardShortcut("2", modifiers: .command)
-                
-                Button("") {
-                    withAnimation(MagpieTheme.uiMotion) {
-                        selectedTab = .spaces
-                    }
-                }
-                .keyboardShortcut("3", modifiers: .command)
-                
-                Button("") {
-                    if let asset = selectedAsset {
-                        // Removed from the open viewer, not the grid: no dust.
-                        DustEffect.shared.discard()
-                        if isTrashView {
-                            confirmDelete([asset])
-                        } else {
-                            moveAssetToTrash(asset)
-                        }
-                    }
-                }
-                .keyboardShortcut(.delete, modifiers: .command)
-            }
-            .opacity(0)
-            .frame(width: 0, height: 0)
-        )
     }
 
     // MARK: - Top Bar
@@ -1116,13 +1069,7 @@ struct GalleryGridView: View {
                 iconRotation: showAddMenu ? 45 : 0,
                 width: 144
             ) {
-                if onCollections {
-                    showNewCollectionSheet = true
-                } else if onBoards {
-                    showNewBoardSheet = true
-                } else {
-                    withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
-                }
+                runPrimaryAction()
             }
             .transaction { $0.animation = nil }
         }
@@ -2191,14 +2138,7 @@ struct GalleryGridView: View {
                 onRevealInFinder: target.asset.relativeFilePath.isEmpty ? nil : { revealInFinder(target.asset) },
                 onDuplicate: { duplicateAsset(target.asset) },
                 onExport: target.asset.relativeFilePath.isEmpty ? nil : { exportAsset(target.asset) },
-                onTrash: {
-                    // Close the menu at once: the card's dust plays right where
-                    // it was, and must not tangle with a fading menu.
-                    var instant = Transaction()
-                    instant.disablesAnimations = true
-                    withTransaction(instant) { contextTarget = nil }
-                    moveAssetToTrash(target.asset)
-                },
+                onTrash: { trashFromMenu(target.asset) },
                 onRestore: { restoreAsset(target.asset) },
                 onDeletePermanently: {
                     confirmDelete([target.asset])
@@ -2480,7 +2420,7 @@ extension GalleryGridView {
             || showAddMenu || showLibraryMenu || contextTarget != nil || cardMenu != nil
             || selectionMenu != nil || renameTarget != nil || showDeleteConfirmation
             || showWebLinkSheet || showCodeSnippetSheet || showMCPServerSheet || showSkillSheet
-            || showNewBoardSheet || showNewCollectionSheet
+            || showNewBoardSheet || showNewCollectionSheet || showShortcuts
             || designLanguageTarget != nil || pendingExport != nil
     }
 
@@ -2507,7 +2447,19 @@ extension GalleryGridView {
             .zIndex(12)
         }
 
+        LibraryMenuSync(
+            selection: selection,
+            newTitle: selectedTab == .spaces ? "New Board…"
+                : selectedTab == .collections && openCollection == nil ? "New Collection…" : "Add to Library…",
+            isFree: !gridIsCovered,
+            viewerOpen: selectedAsset != nil && !showShortcuts,
+            canGoBack: selectedTab == .collections && openCollection != nil
+        )
+
         LibraryKeys { handleLibraryKey($0) }
+            .onReceive(NotificationCenter.default.publisher(for: .magpieCommand)) { note in
+                if let command = note.object as? LibraryCommand { run(command) }
+            }
             .onChange(of: selectedTab) { _, _ in selection.clear() }
             .onChange(of: openCollection) { _, _ in selection.clear() }
             .onChange(of: selectedCategory) { _, _ in selection.clear() }
@@ -2525,6 +2477,92 @@ extension GalleryGridView {
         withAnimation(MagpieTheme.menuMotion) { selectionMenu = nil }
     }
 
+    /// A menu command (MagpieCommands.swift).
+    private func run(_ command: LibraryCommand) {
+        if command == .shortcuts {
+            showViewPanel = false
+            LibraryQuickLook.shared.close()
+            showShortcuts.toggle()
+            return
+        }
+        if command == .trash, let asset = selectedAsset {
+            // Removed from the open viewer, not the grid: no dust.
+            DustEffect.shared.discard()
+            if isTrashView { confirmDelete([asset]) } else { moveAssetToTrash(asset) }
+            return
+        }
+        if command == .paste {
+            // Smart-paste whatever is on the clipboard straight into the library.
+            AssetIngest.ingestPasteboard(.general, into: modelContext)
+            return
+        }
+        guard !gridIsCovered else { return }
+        switch command {
+        case .newItem: runPrimaryAction()
+        case .importFiles: isImporting = true
+        case .webLink: showWebLinkSheet = true
+        case .open: openFocused()
+        case .preview: toggleQuickLook()
+        case .trash: trashSelection()
+        case .undo: undo.undoLast()
+        case .copy: copySelection()
+        case .selectAll: if showsGrid { selection.selectAll() }
+        case .find: expandSearch()
+        case .library: withAnimation(MagpieTheme.uiMotion) { selectedTab = .library }
+        case .collections: withAnimation(MagpieTheme.uiMotion) { selectedTab = .collections }
+        case .boards: withAnimation(MagpieTheme.uiMotion) { selectedTab = .spaces }
+        case .back: withAnimation(MagpieTheme.uiMotion) { openCollection = nil }
+        case .redo, .paste, .shortcuts: break
+        }
+    }
+
+    /// The blue toolbar button, also ⌘N.
+    private func runPrimaryAction() {
+        if selectedTab == .collections && openCollection == nil {
+            showNewCollectionSheet = true
+        } else if selectedTab == .spaces {
+            showNewBoardSheet = true
+        } else if !isTrashView {
+            withAnimation(MagpieTheme.menuMotion) { showAddMenu.toggle() }
+        }
+    }
+
+    /// The keys shown in the right-click menu work while it is open.
+    private func handleMenuKey(_ event: NSEvent, on asset: AssetItem) -> Bool {
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let letter = event.characters(byApplyingModifiers: .command)?.lowercased()
+        switch (event.keyCode, mods) {
+        case (53, []):
+            dismissContextMenu()
+        case (36, []), (76, []):
+            guard !isTrashView else { return false }
+            dismissContextMenu()
+            selectedAsset = asset
+        case (51, .command), (117, .command):
+            if isTrashView {
+                dismissContextMenu()
+                confirmDelete([asset])
+            } else {
+                trashFromMenu(asset)
+            }
+        case (_, .command) where letter == "c" && canCopyImage(asset) && !isTrashView:
+            dismissContextMenu()
+            copyImageToPasteboard(asset)
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Closes the menu at once: the card's dust plays right where it was, and
+    /// must not tangle with a fading menu.
+    private func trashFromMenu(_ asset: AssetItem) {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { contextTarget = nil }
+        moveAssetToTrash(asset)
+    }
+
     /// One key press in the library window or its Quick Look panel. Returns
     /// true when the key was used.
     private func handleLibraryKey(_ event: NSEvent) -> Bool {
@@ -2534,10 +2572,20 @@ extension GalleryGridView {
         // Typing (search, a name field) keeps its keys.
         if !inPreview, window.firstResponder is NSText { return false }
 
-        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if event.keyCode == 53, mods.isEmpty, selectionMenu != nil {
-            dismissSelectionMenu()
+        if let target = contextTarget { return handleMenuKey(event, on: target.asset) }
+        if event.keyCode == 53, showAddMenu || showLibraryMenu || cardMenu != nil {
+            if showAddMenu { closeAddMenu() }
+            if showLibraryMenu { closeLibraryMenu() }
+            if cardMenu != nil { dismissCardMenu() }
             return true
+        }
+
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if selectionMenu != nil {
+            // Esc closes the selection's menu; its other keys also act.
+            if event.keyCode == 53, mods.isEmpty { dismissSelectionMenu(); return true }
+            guard mods == .command else { return false }
+            selectionMenu = nil
         }
         guard !gridIsCovered else { return false }
 

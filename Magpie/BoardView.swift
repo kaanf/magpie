@@ -155,6 +155,14 @@ struct BoardView: View {
             }
             #endif
         }
+        // Edit → Undo / Redo in the menu bar (the keys come through the monitor).
+        .onReceive(NotificationCenter.default.publisher(for: .magpieCommand)) { note in
+            switch note.object as? LibraryCommand {
+            case .undo: undo()
+            case .redo: redo()
+            default: break
+            }
+        }
         .onDisappear { removeKeyMonitor() }
     }
 

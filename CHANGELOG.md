@@ -9,9 +9,13 @@
 - **Undo.** ⌘Z takes back a trashed card or a collection change.
 - **Selection bar.** While cards are selected, the bar at the bottom shows what
   you can do with them and the key for each action.
+- **Keyboard Shortcuts (⌘K)** lists every key and trackpad gesture.
+- **Full menu bar.** File, Edit and Go list the library's commands with their
+  keys; right-click menus show them too. ⌘N adds, ⌘← goes back to Collections.
 
 #### 🐞 Fixes
 - ⌘F puts the cursor in the search field again.
+- Zoom In has a key you can press on Turkish keyboards: ⌘*.
 
 ## [0.1.19] — 2026-12-27
 
