@@ -33,6 +33,8 @@ final class LibraryMenuState {
     static let shared = LibraryMenuState()
 
     struct Snapshot: Equatable {
+        /// False once the window is closed (the app keeps running).
+        var hasWindow = false
         var newTitle = "Add to Library…"
         /// Nothing (viewer, board, dialog) covers the library.
         var isFree = false
@@ -55,7 +57,7 @@ struct LibraryMenuSync: View {
 
     private var snapshot: LibraryMenuState.Snapshot {
         let selected = isFree && !selection.isEmpty
-        return .init(newTitle: newTitle, isFree: isFree, hasSelection: selected,
+        return .init(hasWindow: true, newTitle: newTitle, isFree: isFree, hasSelection: selected,
                      canTrash: selected || viewerOpen, canGoBack: isFree && canGoBack)
     }
 
@@ -63,6 +65,7 @@ struct LibraryMenuSync: View {
         Color.clear
             .frame(width: 0, height: 0)
             .onChange(of: snapshot, initial: true) { _, new in LibraryMenuState.shared.now = new }
+            .onDisappear { LibraryMenuState.shared.now = .init() }
     }
 }
 
@@ -73,7 +76,13 @@ struct MagpieCommands: Commands {
         let now = state.now
 
         CommandGroup(replacing: .newItem) {
-            item(now.newTitle, .newItem, "n").disabled(!now.isFree)
+            if now.hasWindow {
+                item(now.newTitle, .newItem, "n").disabled(!now.isFree)
+            } else {
+                // Same as clicking the Dock icon.
+                Button("Open Magpie Window") { NSWorkspace.shared.open(Bundle.main.bundleURL) }
+                    .keyboardShortcut("n")
+            }
             Button("Import Files…") { send(.importFiles) }.disabled(!now.isFree)
             Button("Add Web Link…") { send(.webLink) }.disabled(!now.isFree)
             Divider()

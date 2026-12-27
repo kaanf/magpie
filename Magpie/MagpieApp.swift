@@ -145,6 +145,10 @@ struct MagpieApp: App {
                 .scrollIndicators(.never)
         }
         .windowStyle(.hiddenTitleBar)
+        // Always start with the window: macOS otherwise restores "no window"
+        // after a session that ended with it closed. (Its size is kept anyway.)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.presented)
         .windowResizability(.contentMinSize)
         .modelContainer(sharedModelContainer)
         .defaultSize(Self.defaultWindowSize)
