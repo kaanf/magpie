@@ -16,6 +16,16 @@ struct MagpieApp: App {
     // Shared with ContentView via the same AppStorage key.
     @AppStorage("uiZoom") private var uiZoom: Double = 1.0
 
+    init() {
+        // Launched while another app is in use, macOS may not activate Magpie,
+        // and then no window is created at all. Ask for it the way a click on
+        // the Dock icon does.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard !NSApp.windows.contains(where: { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }) else { return }
+            NSWorkspace.shared.open(Bundle.main.bundleURL)
+        }
+    }
+
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
             AssetItem.self,

@@ -558,14 +558,12 @@ struct GalleryGridView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(MagpieTheme.accent.opacity(0.85), lineWidth: 2)
                 .padding(14)
-                .opacity(isDropTargeted && !drag.isActive ? 1 : 0)
+                .opacity(isDropTargeted ? 1 : 0)
                 .scaleEffect(isDropTargeted ? 1.01 : 1.0)
                 .animation(MagpieTheme.uiMotion, value: isDropTargeted)
         )
-        .onDrop(of: [.image, .movie, .fileURL], isTargeted: $isDropTargeted) { providers in
-            handleDrop(providers: providers)
-            return true
-        }
+        .onDrop(of: [.image, .movie, .fileURL], delegate: WindowDrop(
+            drag: drag, isTargeted: $isDropTargeted, onDrop: { handleDrop(providers: $0) }))
         .fileImporter(
             isPresented: $isImporting,
             allowedContentTypes: AppFeatures.textAssets ? [.image, .movie, .text, .sourceCode, .json] : [.image, .movie],
@@ -2062,7 +2060,6 @@ struct GalleryGridView: View {
     }
 
     private func handleDrop(providers: [NSItemProvider]) {
-        guard !drag.isActive else { return }    // our own cards
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 provider.loadItem(

@@ -14,6 +14,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @Observable
 final class LibraryDrag {
@@ -65,6 +66,28 @@ final class LibraryDrag {
         guard !asset.relativeFilePath.isEmpty else { return nil }
         let url = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
         return FileManager.default.fileExists(atPath: url.path) ? url as NSURL : nil
+    }
+}
+
+// MARK: - Files dropped on the window
+
+/// Imports files dragged in from other apps. Our own cards are refused here,
+/// before the drop: the window would otherwise take them (whatever the drag
+/// session's operation mask says) and the collection under them got nothing.
+struct WindowDrop: DropDelegate {
+    let drag: LibraryDrag
+    @Binding var isTargeted: Bool
+    let onDrop: ([NSItemProvider]) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        !drag.isActive && info.hasItemsConforming(to: [.image, .movie, .fileURL])
+    }
+    func dropEntered(info: DropInfo) { isTargeted = true }
+    func dropExited(info: DropInfo) { isTargeted = false }
+    func performDrop(info: DropInfo) -> Bool {
+        isTargeted = false
+        onDrop(info.itemProviders(for: [.image, .movie, .fileURL]))
+        return true
     }
 }
 
