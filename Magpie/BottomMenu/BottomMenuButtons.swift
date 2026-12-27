@@ -90,11 +90,13 @@ private struct MenuTooltip: ViewModifier {
 
     @Environment(\.hidesMenuTooltips) private var isHidden
     @State private var isShown = false
+    /// Something took its place: it stays away until the pointer comes back.
+    @State private var isDismissed = false
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
-                if isShown, !isHidden {
+                if isShown, !isHidden, !isDismissed {
                     HStack(spacing: 8) {
                         Text(title)
                         if let key { Text(key).opacity(0.65) }
@@ -110,6 +112,8 @@ private struct MenuTooltip: ViewModifier {
                     .transition(.opacity)
                 }
             }
+            .onChange(of: isHidden) { _, hidden in if hidden { isDismissed = true } }
+            .onChange(of: isHovered) { _, hovered in if hovered { isDismissed = isHidden } }
             .task(id: isHovered) {
                 if isHovered { try? await Task.sleep(for: .milliseconds(350)) }
                 guard !Task.isCancelled else { return }
@@ -119,6 +123,6 @@ private struct MenuTooltip: ViewModifier {
 }
 
 extension EnvironmentValues {
-    /// A notice stands where the tooltips would.
+    /// A notice or a panel stands where the tooltips would.
     @Entry var hidesMenuTooltips = false
 }

@@ -59,6 +59,9 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   (решение владельца: 13/12/11 — слишком мелко): текст только `FloatingMetrics.menuText/panelText/captionText` (14/13/12). Фон — системный блюр macOS
   (`VisualEffectView`, `.popover`, `withinWindow`) + лёгкая вуаль `FloatingMetrics.tint`; диалоги — сплошные
   (`isSolid`). У нижнего меню обводки НЕТ (`hasBorder: false`, решение владельца). НЕ оборачивать фон в `.compositingGroup()` — блюр перестаёт видеть карточки под собой.
+  Появление и закрытие таких поверхностей — только `.opacity`, БЕЗ `.scale`: системный блюр масштабируется рывками
+  (замерено по записи). Открытую панель (`openPanel` → `BottomPanelState`) НЕ читать в `body` галереи — только в
+  `bottomLayer` и замыканиях: иначе каждое открытие пересчитывало всю библиотеку. Пока панель открыта, подсказок кнопок нет.
 - **Вид карточки — `CardStyle.swift`** (радиус по умолчанию 4, меняется в настройках; рамка выделения 4 pt и галочка — синие, как в
   Photos). Под курсором картинка НЕ двигается, имя и тень НЕ показываются (решение владельца):
   только пустой кружок справа внизу (клик по нему выделяет) и курсор-рука (`updateCursor` в холсте,
@@ -269,7 +272,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   NSTextField/NSTextView стоили CPU-отрисовку глифов на каждом листании.
   При быстром листании (→ зажата) и пока инспектор скрыт, он обновляется через 0.25 с после последнего шага
   (`updateInspector`). **Замер всего сразу:** `-debugOpenMenu fullBench` (нужны `MAGPIE_STORE_DIR` и
-  `MAGPIE_SEED_ASSETS`; часть — `-debugBench library|pages|emoji|viewer|inspector`), сценарии и результаты — `PERFORMANCE.md`.
+  `MAGPIE_SEED_ASSETS`; часть — `-debugBench library|panel|pages|emoji|viewer|inspector`), сценарии и результаты — `PERFORMANCE.md`.
   Замер: `-debugOpenMenu detailBench` (DEBUG, `DetailBench.swift`) — открывает,
   листает, прячет/показывает инспектор, закрывает; сводка в консоль и
   `~/Library/Logs/Magpie/detail.log`.

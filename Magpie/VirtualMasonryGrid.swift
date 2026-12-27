@@ -280,7 +280,8 @@ struct VirtualMasonryGrid<Header: View>: View {
     var onPinchColumns: ((Int) -> Void)? = nil
     /// False while something covers the grid (viewer, settings, menus): the
     /// trackpad is read app-wide, so the grid must be told it isn't in front.
-    var pinchEnabled: Bool = true
+    /// Asked when a pinch happens, so the grid does not follow what it depends on.
+    var pinchEnabled: () -> Bool = { true }
     /// The open asset (its card gets the accent border).
     var selectedID: UUID? = nil
     /// Thumbnail size (longest edge, px) for a card of the given size.
@@ -333,7 +334,8 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     var onPinchColumns: ((Int) -> Void)? = nil
     /// False while something covers the grid (viewer, settings, menus): the
     /// trackpad is read app-wide, so the grid must be told it isn't in front.
-    var pinchEnabled: Bool = true
+    /// Asked when a pinch happens, so the grid does not follow what it depends on.
+    var pinchEnabled: () -> Bool = { true }
     /// The open asset (its card gets the accent border).
     var selectedID: UUID? = nil
     /// Thumbnail size (longest edge, px) for a card of the given size.
@@ -541,7 +543,7 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     private func handleMagnify(_ event: NSEvent) {
         switch event.phase {
         case .began:
-            guard pinchEnabled, onPinchColumns != nil, let point = localPoint(of: event),
+            guard pinchEnabled(), onPinchColumns != nil, let point = localPoint(of: event),
                   CGRect(origin: .zero, size: tracker.visible.size).contains(point) else { return }
             magnify.active = true
             magnify.point = point
@@ -549,7 +551,7 @@ private struct VirtualMasonryGridBody<Header: View>: View {
             pinchChanged(magnification: 1, at: point)
         case .changed:
             guard magnify.active else { return }
-            guard pinchEnabled else {
+            guard pinchEnabled() else {
                 magnify.active = false
                 pinchEnded()
                 return

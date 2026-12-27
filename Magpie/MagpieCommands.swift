@@ -51,11 +51,13 @@ final class LibraryMenuState {
 struct LibraryMenuSync: View {
     let selection: LibrarySelection
     let newTitle: String
-    let isFree: Bool
+    /// Read in its own body: the gallery does not follow the open panel.
+    let isFree: () -> Bool
     let viewerOpen: Bool
     let canGoBack: Bool
 
     private var snapshot: LibraryMenuState.Snapshot {
+        let isFree = isFree()
         let selected = isFree && !selection.isEmpty
         return .init(hasWindow: true, newTitle: newTitle, isFree: isFree, hasSelection: selected,
                      canTrash: selected || viewerOpen, canGoBack: isFree && canGoBack)

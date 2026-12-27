@@ -7,7 +7,7 @@ Kare sayacı ana iş parçacığını izler; yalnızca GPU'da düşen kareleri g
 Tekrar çalıştırmak için (yalnızca DEBUG derlemesi, gerçek kütüphaneye dokunmaz):
 
     MAGPIE_STORE_DIR=/tmp/magpie-test MAGPIE_SEED_ASSETS=600 \
-      <Magpie.app>/Contents/MacOS/Magpie -debugOpenMenu fullBench [-debugBench library|pages|viewer|inspector]
+      <Magpie.app>/Contents/MacOS/Magpie -debugOpenMenu fullBench [-debugBench library|panel|pages|viewer|inspector]
 
 ## Senaryolar
 

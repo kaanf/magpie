@@ -16,6 +16,8 @@ import SwiftUI
 struct BottomMenu<Places: View, Viewer: View, Actions: View, DropSpots: View, Create: View>: View {
     let isViewing: Bool
     let isCreating: Bool
+    /// A panel stands above the menu, where the tooltips would.
+    let hasPanel: Bool
     let selection: LibrarySelection
     let drag: LibraryDrag
     let undo: LibraryUndo
@@ -51,7 +53,7 @@ struct BottomMenu<Places: View, Viewer: View, Actions: View, DropSpots: View, Cr
         // No hairline: blur and shadow are enough (owner's call).
         .floatingSurface(Capsule(), hasBorder: false)
         .animation(MagpieTheme.stretchMotion, value: content)
-        .environment(\.hidesMenuTooltips, undo.notice != nil)
+        .environment(\.hidesMenuTooltips, undo.notice != nil || hasPanel)
     }
 }
 

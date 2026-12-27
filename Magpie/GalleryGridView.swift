@@ -64,6 +64,18 @@ private enum BottomPanel {
     case emoji
 }
 
+/// An object, so that only the views that read it follow it.
+@Observable
+private final class BottomPanelState {
+    var open: BottomPanel?
+}
+
+/// Content that follows what it reads by itself, without its parent.
+private struct Observing<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 /// Dropped on "New": goes in once the collection has a name.
 private struct NewCollectionContents {
     var assets: [AssetItem] = []
@@ -101,7 +113,13 @@ struct GalleryGridView: View {
     /// Tab the settings window opens on (the app menu's "About" opens on .about).
     @State private var settingsTab: SettingsTab = .general
     /// The view panel or the add menu, above the bottom menu.
-    @State private var openPanel: BottomPanel?
+    @State private var panelState = BottomPanelState()
+    /// Do NOT read it in `body`, only in `bottomLayer` and in closures: every
+    /// open and close would lay out the whole library again (a lost frame).
+    private var openPanel: BottomPanel? {
+        get { panelState.open }
+        nonmutating set { panelState.open = newValue }
+    }
     /// The bottom menu asks for an address or a name.
     @State private var creating: CreateKind?
     /// Of the collection being named.
@@ -290,7 +308,7 @@ struct GalleryGridView: View {
             .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
 
             // One menu for the pages and the viewer.
-            bottomLayer(visibleAssets)
+            Observing { bottomLayer(visibleAssets) }
 
             // Right-click menu of a card
             if let target = contextTarget {
@@ -738,7 +756,8 @@ struct GalleryGridView: View {
             VStack(spacing: FloatingMetrics.gap) {
                 LibraryNotice(undo: undo)
                 if selectedAsset == nil, creating == nil || openPanel == .emoji { panel }
-                BottomMenu(isViewing: selectedAsset != nil, isCreating: creating != nil, selection: selection, drag: drag, undo: undo, search: search) {
+                BottomMenu(isViewing: selectedAsset != nil, isCreating: creating != nil,
+                           hasPanel: openPanel != nil || showsSearchPanel, selection: selection, drag: drag, undo: undo, search: search) {
                     PlacesMenu(
                         tab: selectedTab,
                         onBack: openCollection == nil ? nil : { show(.collections) },
@@ -844,8 +863,9 @@ struct GalleryGridView: View {
         }
     }
 
+    /// A fade only: the system's blur does not scale smoothly, it jumps between
+    /// sizes, and the panel seemed to drop frames (measured on a recording).
     private static let panelTransition = AnyTransition.opacity
-        .combined(with: .scale(scale: 0.97, anchor: .bottom))
 
     private func toggle(_ panel: BottomPanel) {
         withAnimation(MagpieTheme.menuMotion) { openPanel = openPanel == panel ? nil : panel }
@@ -1268,8 +1288,10 @@ struct GalleryGridView: View {
                 spacing: VirtualMasonryLayout.spacing(forColumns: count)
             )
         }, columnRange: GridColumns.range, onPinchColumns: { columns.count = Double($0) },
-           pinchEnabled: selectedAsset == nil && !showSettings && contextTarget == nil
-               && cardMenu == nil && selectionMenu == nil && openPanel == nil && creating == nil,
+           pinchEnabled: {
+               selectedAsset == nil && !showSettings && contextTarget == nil
+                   && cardMenu == nil && selectionMenu == nil && openPanel == nil && creating == nil
+           },
            selectedID: selectedAsset?.id,
            thumbnailSize: { asset, size in
                thumbnailMaxSize(colWidth: size.width, aspectRatio: asset.aspectRatio)
@@ -1489,7 +1511,7 @@ struct GalleryGridView: View {
                 MenuAnchorLayout(point: point, above: above, alignsRight: alignsRight) {
                     // Room for the menu plus a fly-out on the right?
                     menu(point.x + 2 * MagpieMenu.width > geo.size.width)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
+                        .transition(.opacity)   // no scale: see `panelTransition`
                 }
             }
             .onExitCommand { dismiss() }
@@ -1832,7 +1854,7 @@ extension GalleryGridView {
             selection: selection,
             newTitle: selectedTab == .spaces ? "New Board…"
                 : selectedTab == .collections && openCollection == nil ? "New Collection…" : "Add to Library…",
-            isFree: !gridIsCovered,
+            isFree: { !gridIsCovered },
             viewerOpen: selectedAsset != nil && !showShortcuts,
             canGoBack: selectedTab == .collections && openCollection != nil
         )
@@ -2251,8 +2273,14 @@ extension GalleryGridView {
             }
         }
 
-        // `-debugBench library|pages|emoji|viewer|inspector`: only that part.
+        // `-debugBench library|panel|pages|emoji|viewer|inspector`: only that part.
         let only = UserDefaults.standard.string(forKey: "debugBench")
+        if only == "panel" {
+            for i in 1...6 {
+                await bench.step("view panel open \(i)") { toggle(.view) }
+                await bench.step("view panel close \(i)") { toggle(.view) }
+            }
+        }
         if only == nil || only == "library" {
         // Library
         await bench.step("idle", 1.5) {}
