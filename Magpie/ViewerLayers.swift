@@ -87,7 +87,7 @@ final class ViewerImageView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        imageLayer.cornerRadius = CardStyle.radius
+        imageLayer.cornerRadius = CardStyle.viewerRadius
         imageLayer.cornerCurve = .continuous
         imageLayer.masksToBounds = true
         imageLayer.contentsGravity = .resize

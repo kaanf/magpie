@@ -22,6 +22,7 @@ struct VirtualMasonryLayout {
         var items: Int        // fingerprint of ids + everything that sizes a card
         var columns: Int
         var width: CGFloat    // content width (without side margins)
+        var spacing: CGFloat
     }
 
     let key: Key
@@ -38,7 +39,7 @@ struct VirtualMasonryLayout {
     var columnCount: Int { columnIndices.count }
 
     static let empty = VirtualMasonryLayout(
-        key: Key(items: 0, columns: 0, width: 0), items: [], frames: [],
+        key: Key(items: 0, columns: 0, width: 0, spacing: 0), items: [], frames: [],
         columnIndices: [], indexByID: [:], totalHeight: 0, columnWidth: 0, spacing: 0
     )
 
@@ -48,12 +49,13 @@ struct VirtualMasonryLayout {
     static let minColumnWidth: CGFloat = 80
 
     /// Gap between cards in the densest grids.
-    private static let densestSpacing: CGFloat = 10
+    private static var densestSpacing: CGFloat { spacing(forColumns: .max) }
 
-    /// Gap between cards: tighter as cards get smaller, so a dense grid
-    /// reads as one surface instead of a field of gaps.
+    /// Gap between cards (Settings → Appearance): tighter as cards get smaller,
+    /// so a dense grid reads as one surface instead of a field of gaps.
     static func spacing(forColumns count: Int) -> CGFloat {
-        count <= 5 ? 18 : (count <= 7 ? 14 : densestSpacing)
+        let full: CGFloat = CardAppearance.shared.spacing
+        return count <= 5 ? full : (full * (count <= 7 ? 14 : 10) / 18).rounded()
     }
 
     /// Most columns that fit `width` (content width, without side margins).
@@ -721,6 +723,8 @@ private struct VirtualMasonryGridBody<Header: View>: View {
     private func applyListChange(from old: VirtualMasonryLayout, to new: VirtualMasonryLayout) -> Bool {
         guard frozen == nil, pinch == nil, !pinchReleasing,
               old.columnCount == new.columnCount, abs(old.key.width - new.key.width) < 1,
+              // The spacing slider: the cards follow it directly.
+              old.spacing == new.spacing,
               !MotionPreference.isReduced else { return false }
         let oldIDs = Set(old.items.map(\.id))
         let newIDs = Set(new.items.map(\.id))

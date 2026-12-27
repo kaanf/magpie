@@ -38,7 +38,7 @@ struct LibraryNotice: View {
                     if notice.canUndo {
                         Button { undo.undoLast() } label: {
                             HStack(spacing: 8) {
-                                Text("Undo").fontWeight(.semibold)
+                                Text("Undo").fontWeight(.medium)
                                 Text("⌘Z").opacity(0.55)
                             }
                             .foregroundStyle(MagpieTheme.inverted)
@@ -75,7 +75,7 @@ struct FilterPill: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(title)
-                .fontWeight(.semibold)
+                .fontWeight(.medium)
                 .foregroundStyle(MagpieTheme.floatingInk)
             Text(savesLabel(count))
                 .monospacedDigit()
@@ -112,7 +112,7 @@ struct PlacePill: View {
             HStack(spacing: 10) {
                 PlaceThumb(cover: cover)
                 Text(title)
-                    .fontWeight(.semibold)
+                    .fontWeight(.medium)
                     .foregroundStyle(MagpieTheme.floatingInk)
                 Text(detail).foregroundStyle(MagpieTheme.floatingMuted)
             }

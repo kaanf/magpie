@@ -54,12 +54,12 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   уведомление с Undo. Кнопки — только `BottomMenuButton` / `BottomMenuTextButton`, иконки —
   `MenuIcon` (только SF Symbols, обычная толщина; открытый раздел — залитый), подсказка с клавишей — встроена.
 - **Всё, что парит над карточками, выглядит одинаково** — `FloatingSurface.swift`
-  (`.floatingSurface`, `.invertedSurface`, `FloatingMetrics`, `PillButton`) и токены `floating*` /
+  (`.floatingSurface`, `.invertedSurface`, `FloatingMetrics`) и токены `floating*` /
   `inverted` / `scrim` в `Theme.swift`. НЕ рисовать свои фоны меню и плашек. Размеры средние
   (решение владельца: 13/12/11 — слишком мелко): текст только `FloatingMetrics.menuText/panelText/captionText` (14/13/12). Фон — системный блюр macOS
   (`VisualEffectView`, `.popover`, `withinWindow`) + лёгкая вуаль `FloatingMetrics.tint`; диалоги — сплошные
   (`isSolid`). У нижнего меню обводки НЕТ (`hasBorder: false`, решение владельца). НЕ оборачивать фон в `.compositingGroup()` — блюр перестаёт видеть карточки под собой.
-- **Вид карточки — `CardStyle.swift`** (радиус 4, рамка выделения 4 pt и галочка — синие, как в
+- **Вид карточки — `CardStyle.swift`** (радиус по умолчанию 4, меняется в настройках; рамка выделения 4 pt и галочка — синие, как в
   Photos). Под курсором картинка НЕ двигается, имя и тень НЕ показываются (решение владельца):
   только пустой кружок справа внизу (клик по нему выделяет) и курсор-рука (`updateCursor` в холсте,
   `.linkPointer()` в SwiftUI).
@@ -84,7 +84,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   `VirtualMasonryGrid` разделён: внешний вью строит раскладку (`makeLayout`
   читает все ассеты — O(библиотеки)), внутренний `VirtualMasonryGridBody` держит
   состояние пинча/движения — его изменения НЕ перезапускают `makeLayout`.
-  Число колонок — `GridColumns.shared` (@Observable, ключ `GridDensity.key`), НЕ
+  Число колонок — `GridColumns.shared` (@Observable, ключ `GridColumns.key`), НЕ
   `@AppStorage` в галерее: иначе каждый пинч перерисовывал всю галерею.
 - Пинч на трекпаде, как в Atlas: пока пальцы двигаются —
   раскладка НЕ меняется, только GPU-масштаб холста от точки пинча; когда пальцы
@@ -319,13 +319,14 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   пачками, чтобы не перерисовывать сетку на каждый ассет.
 
 ### Экспорт коллекции (build pack)
-- Правый клик по коллекции (или меню «…» внутри коллекции) → **Export for…** →
-  выбор формата: **Claude Code / AGENTS.md / Generic** (`ExportTarget`).
-- После выбора формата всплывает окно **`ExportGoalSheet`** — свободное поле
-  «What are you building?», куда пользователь пишет цель проекта (сайт/приложение/
-  бот, стек, аудитория). Текст опционален и идёт секцией **🎯 Goal** в entry-файл,
-  `context.md` и в `manifest.json` (`goal`); пусто → нейросеть выводит цель из
-  материалов. Передаётся через `pendingExport`/`PendingExport` в `export(…, goal:)`.
+- Дизайн — «Redesign flow» → 13.1–13.3. В шапке коллекции (`CollectionHeader.swift`) чёрная кнопка «Export to Claude Code»
+  (или AGENTS.md — по агенту из Settings → Agents, `ExportTarget.preferred`), стрелка рядом и правый клик → Export дают
+  остальные форматы (`MenuEntry.exports`).
+- Окно `ExportSheet` (`PendingExport`): «What are you building?» (опционально; секция **🎯 Goal** в entry-файле, `context.md`
+  и `goal` в manifest) с кнопкой Improve, Include design language, Start a Git repository, дерево будущей папки
+  (`ContextPackExporter.contents` — менять вместе с `writePack`), папка назначения (`ExportFolder`, помнится).
+  Существующую папку НЕ трогаем: `ideas`, `ideas-2`. Потом та же карточка показывает готовую папку, команду и
+  Open in Terminal (`TerminalLauncher`: файл `.command`, не AppleScript — тот спрашивал бы разрешение).
 - Создаёт **двухуровневую** папку-бриф, из которой нейросеть строит проект:
   - **entry-файл** (`CLAUDE.md` / `AGENTS.md` / `README.md`) — короткий «пульт»:
     что это, карта папок и секция **▶ Start** (по слову «start» нейросеть читает
@@ -347,38 +348,33 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   формы, компоненты, Do/Don't, CSS-токены). Хранится на коллекции
   (`AssetCollection.designLanguage` / `designLanguageDate`), при экспорте пишется
   как `design.md` (+ шаг в ▶ Start, поле `designLanguage` в manifest; MCP-экспорт тоже).
-  Окно — двухпанельное (до 860×600, сжимается с окном): слева разделы документа (по `##`),
-  справа одна страница; `StyleGuidePage` рисует по содержимому (цвета — карточки, «**Метка:** текст» —
-  строки, Do/Don't — две колонки, токены — код с копированием). Синий гель — только Create/Done.
+  Дизайн — «Redesign flow» → 12.1–12.5, папка `DesignLanguage/`. `DesignLanguageMaker` живёт в галерее: закрытое окно
+  работу не останавливает, по окончании — уведомление. Экран ожидания НЕ изображает шаги: ответ приходит одним куском.
+  Гид — до 820×580: слева разделы (`##`), Overview рисует стиль из самого документа (`StyleGuide.look`: цвета из таблицы,
+  шрифты/отступы/скругления из CSS-токенов), остальное — `StyleGuidePage`. Проверка без сети: `MAGPIE_FAKE_AI=1`
+  + `-debugOpenMenu design|export`.
   Мульти-картиночный вызов — `AIClient.visionChat(images:)`.
 
-### Настройки — окно (Settings)
-- Шестерёнка в правом верхнем углу открывает **модальное окно по центру**
-  (`showSettings` + `settingsOverlay` в `GalleryGridView.swift`; контент —
-  `SettingsView.swift`). Затемнённый фон, закрытие по клику вне / ✕ / Esc
-  (Esc — локальный `NSEvent`-монитор на keyCode 53, как в `BoardView`).
-- **Вёрстка** (единая для всех вкладок): сайдбар 200 pt во всю высоту со светофором сверху,
-  отдельной полосы заголовка нет; заголовок страницы закреплён, контент скроллится под ним.
-  Карточка до 860×640 и сжимается вместе с окном. Каждый блок — `SettingsSection` (подпись +
-  действия справа + группа + сноска), строка — `SettingsRow` БЕЗ иконок. Все контролы высотой
-  `SettingsMetrics.control` (28). Статус — `StatusLine` (LED + текст), не капсула.
-- Вкладки (левый сайдбар): **General**, **Appearance**, **Libraries**, **AI Providers**,
-  **CLI Agents**, **About**.
-  - **General** — разделы Content (Import from ~/.claude, Load Demo), Storage
-    (очистка кеша — НЕ здесь, а в Libraries → карточка хранилища: «Clear cache», `AppCache.clear()` = тамбнейлы + WebKit-кеш, куки/логины остаются; после очистки размер пересчитывается), Global Screenshot Hotkey. Тумблера темы здесь НЕТ — он
-    живёт кнопкой sun/moon рядом с шестерёнкой в тулбаре (не дублировать).
-  - **Appearance** (`AppearanceSettingsView`) — тема, плотность сетки, размер интерфейса (`uiZoom`),
-    Reduce motion (System/On/Off) и пыль. Проверять движение ТОЛЬКО через `MotionPreference.isReduced`,
+### Настройки (Settings)
+- Дизайн — «Redesign flow» → 18.1–18.10. Папка `Settings/`: по файлу на страницу, оболочка — `SettingsView.swift`,
+  раскладка (секции, группы, строки, `SettingsMetrics`) — `SettingsKit.swift`, контролы — общие из `Components/`.
+  Открываются по ⌘, и из View-панели; закрываются ✕, Esc и кликом мимо.
+- Карточка до 760×530 (в макете 1000×650 — владелец назвал это слишком большим), сжимается вместе с окном.
+  Слева список страниц без иконок, выбранная — серая. Всё плоское: главная кнопка чёрная (в тёмной теме белая),
+  синий — только у включённых переключателей и поля в фокусе. Контролов Aqua здесь НЕТ.
+- Меню «…», вопрос «Delete …?» и очередь на Esc (запись клавиш, переименование) — `SettingsOverlays`.
+- Страницы: **General**, **Appearance**, **Libraries**, **AI providers**, **Agents**, **About**.
+  - **General** — Capture (горячая клавиша, Safari), «New saves» (`NewSaves`: коллекция по умолчанию на библиотеку,
+    авто-теги по одному; только сохранения внутри приложения), App.
+  - **Appearance** — тема (превью из последних картинок библиотеки), карточки: число колонок, отступ и скругление
+    (`CardAppearance` в `CardStyle.swift`; сетка меняется прямо под слайдером, без анимации), размер интерфейса (`uiZoom`),
+    Reduce motion и пыль. Отступ — для ≤5 колонок, дальше сужается пропорционально. Картинка в просмотре всегда
+    с радиусом 4 (`CardStyle.viewerRadius`). Проверять движение ТОЛЬКО через `MotionPreference.isReduced`,
     не через `NSWorkspace`; кривые `MagpieTheme.*Motion` сами становятся мгновенными.
-  - В **Libraries** также: «New saves» (`NewSaves`: коллекция по умолчанию на библиотеку, авто-теги
-    по одному; только сохранения внутри приложения) и «Trash» (`TrashCleaner`: автоочистка при запуске,
-    по умолчанию Never; даты — в UserDefaults, НЕ в модели, чтобы не менять схему БД).
-  - **Libraries** (`LibrariesSettingsView`, самодостаточна: свой `@Query<Library>`
-    + `modelContext`) — список всех библиотек (активная помечена «ACTIVE» +
-    счётчик), на каждой: Switch / Export (.zip) / Rename (инлайн) / Delete (с
-    подтверждением; последнюю удалить нельзя). Плюс New Library и Import (ZIP).
-    Активная библиотека меняется через общий `@AppStorage("activeLibraryID")`;
-    `GalleryGridView.onChange` сбрасывает фильтры/выбор при любом переключении.
+  - **Libraries** — список библиотек (Open, меню Rename / Export / Delete; последнюю удалить нельзя), New, Import (ZIP),
+    место на диске и «Clear cache» (`AppCache.clear()` = тамбнейлы + WebKit-кеш, куки/логины остаются),
+    автоочистка корзины (`TrashCleaner`: при запуске, по умолчанию Never; даты — в UserDefaults, НЕ в модели).
+    Активная библиотека — общий `@AppStorage("activeLibraryID")`; `GalleryGridView.onChange` сбрасывает фильтры/выбор.
 - **AI Providers** — подключение нейросетей по API-ключу. Провайдеры в
   `AIProvider.swift`: OpenRouter, OpenAI, Anthropic, Google Gemini, xAI (Grok),
   DeepSeek, Mistral, Ollama (local), **Claude Code (subscription)**. Ключ → **Keychain** (`KeychainStore.swift`),
@@ -396,7 +392,7 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   копируется в temp-папку). Test = `claude auth status` (без расхода лимита).
   Модели — алиасы `sonnet/haiku/opus/fable`. Генерацию картинок не умеет. Сами AI-фичи (Generate variation, auto-tag,
   генерация context.md) — ещё не подключены к этим ключам (следующий шаг).
-- **CLI Agents** — Claude Code (`claude`), Codex CLI (`codex`), Antigravity CLI
+- **Agents** — MCP-сервер и CLI-агенты: Claude Code (`claude`), Codex CLI (`codex`), Antigravity CLI
   (`antigravity`, замена Gemini CLI), Gemini CLI (`gemini`, legacy).
   `CLIAgent.swift` + `CLIAgentDetector` детектит установку через login-shell
   (`/bin/zsh -lic 'command -v …'`) + `--version`; не найдено → показывает команды
@@ -476,7 +472,7 @@ context-pack. Всё пишется через тот же `ModelContext`, чт�
   `ImageCache.shared`): хранит токен/порт/флаг в UserDefaults, старт/стоп сервера.
   Конфигурируется и стартует в `ContentView.onAppear`
   (`MCPServerManager.shared.configure(container:)` + `startIfEnabled()`).
-- UI — вкладка **Settings → MCP Server** (`MCPSettingsView` в `SettingsView.swift`):
+- UI — **Settings → Agents** (`AgentsSettings.swift`):
   главный тумблер + статус. Когда сервер **включён**, ниже раскрываются (а при
   выключении — прячутся) порт, endpoint, токен, кнопки «Copy Claude Code command» /
   «Copy JSON config» и секция **Permissions** — 5 тумблеров возможностей
@@ -487,7 +483,7 @@ API умеет лишь операции с библиотекой (не про�
 команд). Песочница и так выключена, поэтому к этому относимся серьёзно. Сервер
 работает только пока приложение запущено. Проверка без полноценного клиента —
 `curl -X POST http://127.0.0.1:4319/mcp -H "Authorization: Bearer <token>" -d
-'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` (порт/токен — в Settings → MCP).
+'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` (порт/токен — в Settings → Agents).
 
 ### Safari-расширение (сохранение из браузера)
 
@@ -546,15 +542,16 @@ API умеет лишь операции с библиотекой (не про�
       фичи к ключам:
 - [x] AI-фичи поверх подключённых провайдеров — **реализовано**: «Generate
       variation» (`AIClient.makeVariation`), AI-бриф для экспорта
-      (`ExportGoalSheet` → `AIClient.chat`) и **vision auto-tag**
+      (`ExportSheet` → `AIClient.chat`) и **vision auto-tag**
       (`AIClient.suggestTags` смотрит на саму картинку; `InspectorModel.suggestTags`
       использует его, при отсутствии провайдера — фолбэк на слова из названия/промпта).
 - [x] Импорт скиллов/MCP-конфигов из `~/.claude/` — **реализовано**
       (`ClaudeImporter.swift`): сканирует `~/.claude/skills/<slug>/SKILL.md` и
       `mcpServers` из `~/.claude.json` (глобальные + по проектам), добавляет как
-      ассеты skill/mcpServer, пропуская уже имеющиеся. Кнопка в Settings → General.
+      ассеты skill/mcpServer, пропуская уже имеющиеся. Сейчас нигде не вызывается: текстовые ассеты выключены
+      (`AppFeatures.textAssets`).
 - [x] Экспорт прямо в git-репозиторий — **реализовано** (`GitExporter.swift`):
-      тумблер в `ExportGoalSheet` запускает `git init` + первый коммит в папке пака
+      тумблер в `ExportSheet` запускает `git init` + первый коммит в папке пака
       (использует git-identity пользователя, иначе нейтральный фолбэк). На будущее: `gh repo create`.
 - [ ] Шаблоны проектов («лендинг», «телеграм-бот» — преднаполненные паки)
 - [ ] Quick Look (Space), Spotlight-индексация
@@ -605,30 +602,22 @@ API умеет лишь операции с библиотекой (не про�
   через адаптивную палитру: `MagpieTheme.fg(opacity)`, `.gray(white)`,
   `.adaptive(light:dark:)`, `.panel`, `viewer*`. Белый оставляем только поверх
   картинок/акцента; скримы и тени — чёрные в обеих темах.
-- **Переключатели — только Aqua** (`GlassToggle` в `SettingsView.swift`): вкл. —
-  синий гель от края до края (`onTrack`, НЕ `AquaGel`: его белый блик с отступом выглядел
-  как незаполненный переключатель), выкл. — вдавленный серый жёлоб, ручка — белая «жемчужина».
-  Для `Toggle` с подписью — `.toggleStyle(.aqua)` / `.aquaCompact`. Никаких `.switch`.
-- **Какой вид где:** библиотека, коллекции, просмотр, меню и диалоги — «Redesign flow» (плоские
-  плавающие поверхности, главная кнопка чёрная / в тёмной теме белая: `PillButton`).
-  Aqua-контролы ниже остались в настройках, на досках и в диалогах (кнопки — только `SheetButton`).
-- **Дизайн-система «Golden Gate × Aqua»** (макет — Cape → Magpie → страница «Golden Gate × Aqua»;
-  код — `AquaKit.swift` + `AquaGel`/`AquaSecondary` в `ContentView.swift`). Скелет Golden Gate
-  (macOS 27: сайдбар до края окна, настоящий тулбар, спокойные плоские поверхности, радиусы
-  6 поля · 9 меню · 10 группы · 12 карточки · 16 окна), материалы Aqua — ТОЛЬКО на контролах:
-  - главное действие — синий гель `AquaGel` (`GelPillButton`, `.sheetPrimaryFace`, 1–2 на экран);
-  - второстепенное — линза `AquaSecondary` + `.aquaSecondaryInk()` (`GhostPillButton`, Cancel, «+ New …»);
-  - выбранное — НЕ синее: сегменты — тёмный графит `AquaPressedSegment` (как в доке), кнопка View —
-    вдавленный серый `AquaPressed`, провайдер — графитовая обводка;
+- **Компоненты одни на всё приложение — папка `Components/`** (макет — Cape → страница «Components»). НЕ рисовать свои:
+  - `Buttons.swift`: `PillButton` — обычная кнопка, 32 pt (страницы, низ диалогов); `SmallPill` — мини, 28 pt (внутри панелей
+    и строк); роли `primary` (чёрная / в тёмной теме белая), `quiet` (серая, Cancel), `raised` (белая), `destructive`;
+    `SplitPillButton`, `TextButton`, `IconButton`, `CloseButton`, `CopyButton`.
+  - `Controls.swift`: `MagpieSwitch` (`Toggle` → `.toggleStyle(.magpie)`, никаких `.switch`), `Segments` (текст 12 pt, без полосы,
+    выбранное — мягкая серая капсула; чёрная/белая заливка отклонена: решения владельца), `ValueStepper`, `StepSlider`, `PopUpMenu`, `.fieldBox` / `.fieldSurface`, `FilterField`, `KeyCap`, `ListRow`,
+    `ColorStrip`, `BrandLogo`; цвета `ControlColor`, размеры `ControlMetrics`. Синий — только включённый переключатель и фокус.
+  - Текст тонкий (решение владельца): до 15 pt — не жирнее `.medium`, `.semibold` только у заголовков от 17 pt; цвет —
+    угольный `floatingInk` (= `ControlColor.ink`), НЕ чёрный.
+  - `Question.swift`: любой вопрос («Delete …?», «Rename …») — `Question` + `QuestionCard`, НЕ `.alert` / `.confirmationDialog`.
+  - `DialogCard.swift`: тело диалога `.sheetCard()` (сплошной; `isSolid: false` — блюр как у меню, без обводки, вместе со слабым `scrim`: создание design language), показ — `.windowSheet` (`WindowSheet.swift`), НЕ системный `.sheet`.
+- **Какой вид где:** Aqua осталась ТОЛЬКО на досках (решение владельца); всё остальное — «Redesign flow».
+- **Доски: «Golden Gate × Aqua»** (макет — Cape → страница «Golden Gate × Aqua»; код — `AquaKit.swift` + `AquaSecondary` в
+  `ContentView.swift`): линзы `AquaSecondary` + `.aquaSecondaryInk()`, выбранное — вдавленный серый `AquaPressed` (НЕ синий),
+  `AquaFieldBezel`, `AquaBead`, `EtchedDivider`. Синего геля в приложении больше нет.
   - логотипы AI — `Assets.xcassets/Logos` (PNG из `@lobehub/icons-static-png`, MIT; не SVG — CoreSVG рисует часть из них неправильно), вью `BrandLogo`;
-  - поля ввода — `AquaFieldBezel` / `.aquaField(focused:)` / `.aquaSearchField`, `SheetFieldBackground`;
-  - `AquaSegmented` (за ним `GlassSegmented`, `ViewPanelSegments`), `AquaPopUpLabel` (серый торец,
-    не синий — решение владельца), `AquaStepper`, `AquaBead` (цвета), `AquaLED` (`StatusLine`),
-    `EtchedDivider`, `AquaGroupBox` (`SettingsGroup`), `AquaTrafficLights` (окно настроек);
-  - синяя полоса `AquaHighlightBar` — только строки меню и сайдбар настроек (одобренное исключение).
-  - диалоги — `.windowSheet` (`WindowSheet.swift`), НЕ системный `.sheet`: карточка по центру окна
-    (радиус 18), страница за ней бледнеет, закрывают Esc и клик мимо; тело — `.sheetCard()`, заголовок —
-    `SheetHeader(title:subtitle:)`, подписи — `SheetFieldLabel`, низ — `SheetFooter`.
   - **по умолчанию — системный тулбар macOS** с нашими Aqua-контролами (решение владельца;
     своя полоса — запасной вариант, `-nativeToolbar NO`)
     (`sharedBackgroundVisibility(.hidden)`, macOS 26+).
@@ -652,8 +641,8 @@ API умеет лишь операции с библиотекой (не про�
 ```
 Magpie/
 ├── MagpieApp.swift            — точка входа, ModelContainer (+ восстановление БД, зум-команды)
-├── ContentView.swift            — корневой вью, тема (MagpieTheme), кривые анимации, UI-зум, AquaGel/AquaSecondary
-├── AquaKit.swift                — контролы «Golden Gate × Aqua» (поля, сегменты, pop-up, степпер, LED, меню-подсветка)
+├── ContentView.swift            — корневой вью, тема (MagpieTheme), кривые анимации, UI-зум, AquaSecondary
+├── AquaKit.swift                — Aqua-детали досок
 ├── WindowSheet.swift            — диалоги (`.windowSheet`): карточка по центру, Esc; закрытие — `@Environment(\.sheetDismiss)`
 ├── ReleaseNotes.swift           — «What's new» на экране About: берёт пункты версии из CHANGELOG.md (он лежит в бандле); жирное начало пункта = заголовок
 ├── UpdateChecker.swift          — проверка новой версии по GitHub Releases (только сообщает и открывает страницу, сам не ставит)
@@ -667,7 +656,7 @@ Magpie/
 ├── PageScroll.swift             — отступы страниц, капсула под светофором
 ├── PageMessage.swift            — пустые экраны (талисман + текст + кнопка)
 ├── FloatingSurface.swift        — общий вид всего, что парит над карточками
-├── CardStyle.swift              — вид карточки (радиус, выделение, подъём)
+├── CardStyle.swift              — вид карточки (отступ и радиус из настроек, выделение, подъём)
 ├── GridColumns.swift            — число колонок
 ├── LibraryViewOptions.swift     — вкладки, категория/тип/цвет/сортировка
 ├── BottomMenu/                  — единственное меню окна: места, поиск, выделение, просмотр, панели
@@ -704,18 +693,16 @@ Magpie/
 │   ├── DustFluidSimulation.swift — симуляция воздуха (из референса)
 │   └── Shaders/                 — DustEffectShaders (песчинки), DustFluidShaders (воздух, из референса)
 ├── MicroAnimationButtonStyle.swift — стиль кнопок с микро-анимацией нажатия
-├── ContextPackExporter.swift    — экспорт коллекции в build pack (двухуровневый бриф)
-├── ExportGoalSheet.swift        — окно ввода цели проекта перед экспортом
-├── SettingsView.swift           — модальное окно настроек (вкладки General/AI/CLI/About)
+├── CollectionHeader.swift       — шапка открытой коллекции: имя, design language, экспорт
+├── Components/                  — все общие контролы: кнопки, поля, выбор, вопросы, карточка диалога
+├── Export/                      — экспорт коллекции: запись пака, окно, Git, Terminal
+├── Settings/                    — настройки: оболочка, раскладка (SettingsKit) и по файлу на страницу
 ├── AIProvider.swift             — каталог AI-провайдеров (метаданные)
 ├── AIProviderStore.swift        — стор ключей/моделей + ProviderConnectionService (Test)
 ├── KeychainStore.swift          — безопасное хранение секретов в Keychain
-├── DesignLanguage.swift         — «Design language» коллекции: генерация + окно
+├── DesignLanguage/              — «Design language» коллекции: генерация, разбор документа, окно
 ├── ClaudeCodeRunner.swift       — провайдер «Claude Code (subscription)»: вызовы через `claude -p`
 ├── CLIAgent.swift               — каталог CLI-агентов + детектор установки
-├── AddCodeSnippetSheet.swift    — добавление сниппета
-├── AddMCPServerSheet.swift      — добавление MCP-сервера
-├── AddSkillSheet.swift          — добавление скилла
 ├── AnimatedGifView.swift        — покадровое проигрывание GIF
 ├── VisualEffectView.swift       — обёртка NSVisualEffectView (блюр-материалы)
 ├── WebView.swift                — обёртка WKWebView для webLink

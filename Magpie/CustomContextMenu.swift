@@ -86,6 +86,8 @@ struct MenuAnchorLayout: Layout {
     var margin: CGFloat = 8
     /// Always above the point (menus of the bottom bar).
     var above = false
+    /// Its right edge at the point: menus of a button at the page's right.
+    var alignsRight = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -96,6 +98,7 @@ struct MenuAnchorLayout: Layout {
         let size = menu.sizeThatFits(.unspecified)
         var x = point.x + 2
         var y = point.y + 2
+        if alignsRight { x = point.x - size.width }
         if x + size.width > bounds.width - margin { x = point.x - size.width - 2 }
         if above || y + size.height > bounds.height - margin { y = point.y - size.height - 2 }
         x = min(max(margin, x), max(margin, bounds.width - size.width - margin))
@@ -123,6 +126,8 @@ struct MenuEntry: Identifiable {
     var detail: String? = nil
     /// Round picture before the title (collections).
     var cover: CollectionCover? = nil
+    /// Makes a taller row: the target's icon, and what it writes below the title.
+    var export: ExportTarget? = nil
     var isDestructive = false
     var isChecked = false
     /// Close the whole menu after the action runs.
@@ -135,6 +140,15 @@ struct MenuEntry: Identifiable {
         MenuEntry(id: "a:" + title, title: title, detail: detail, cover: cover,
                   isDestructive: destructive, isChecked: checked, dismisses: dismisses,
                   kind: .action(action))
+    }
+
+    /// The ways to export a collection.
+    static func exports(_ onPick: @escaping (ExportTarget) -> Void) -> [MenuEntry] {
+        ExportTarget.allCases.map { target in
+            var entry = MenuEntry.action(target.title) { onPick(target) }
+            entry.export = target
+            return entry
+        }
     }
 
     static func submenu(_ title: String, _ entries: [MenuEntry]) -> MenuEntry {
@@ -177,6 +191,7 @@ struct CardSpotlight: View {
 
 private enum MenuMetrics {
     static let row: CGFloat = 30
+    static let tallRow: CGFloat = 44
     static let padding: CGFloat = 5
     static let submenuGap: CGFloat = 6
     static let thumb: CGFloat = 20
@@ -299,9 +314,17 @@ struct MenuRowLabel: View {
             if let cover = entry.cover {
                 PlaceThumb(cover: cover, size: MenuMetrics.thumb)
             }
-            Text(entry.title)
-                .lineLimit(1)
-                .fixedSize()
+            if let target = entry.export { ExportTargetIcon(target: target, size: 20) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.title)
+                if let target = entry.export {
+                    Text(target.detail)
+                        .font(.system(size: FloatingMetrics.captionText))
+                        .foregroundStyle(MagpieTheme.floatingMuted)
+                }
+            }
+            .lineLimit(1)
+            .fixedSize()
             Spacer(minLength: 16)
             if let detail = entry.detail {
                 Text(detail)
@@ -321,7 +344,7 @@ struct MenuRowLabel: View {
         .font(.system(size: FloatingMetrics.menuText))
         .foregroundStyle(entry.isDestructive ? MagpieTheme.destructive : MagpieTheme.floatingInk)
         .padding(.horizontal, 10)
-        .frame(height: MenuMetrics.row)
+        .frame(height: entry.export == nil ? MenuMetrics.row : MenuMetrics.tallRow)
         .background {
             if isHighlighted {
                 RoundedRectangle(cornerRadius: FloatingMetrics.rowRadius, style: .continuous)
@@ -381,24 +404,13 @@ struct AddMenuView: View {
     let onImport: () -> Void
     let onWebLink: () -> Void
     let onPaste: () -> Void
-    let onCodeSnippet: () -> Void
-    let onSkill: () -> Void
-    let onMCPServer: () -> Void
 
     var body: some View {
-        var entries: [MenuEntry] = [
+        let entries: [MenuEntry] = [
             .action("Import files…", detail: "Images, video", onImport),
             .action("Web link…", onWebLink),
             .action("Paste", detail: "⌘V", onPaste),
         ]
-        if AppFeatures.textAssets {
-            entries += [
-                .action("Code snippet", onCodeSnippet),
-                .divider("1"),
-                .action("Skill", detail: "SKILL.md", onSkill),
-                .action("MCP server", onMCPServer),
-            ]
-        }
         return MagpieMenu(entries: entries, onDismiss: onDismiss)
     }
 }

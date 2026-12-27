@@ -58,26 +58,17 @@ struct EmojiPanel: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 8) {
-            MenuGlyph(icon: .search, size: 13).foregroundStyle(MagpieTheme.floatingMuted)
-            TextField("", text: $query, prompt: Text("Search emoji").foregroundStyle(MagpieTheme.floatingMuted))
-                .textFieldStyle(.plain)
-                .font(.system(size: FloatingMetrics.menuText))
-                .foregroundStyle(MagpieTheme.floatingInk)
-                .focused($isFocused)
-                .accessibilityLabel("Search emoji")
-                .onKeyPress(.escape) { onClose(); return .handled }
-                .onKeyPress(.return) {
-                    if let highlighted, let emoji = emoji(at: highlighted) { pick(emoji) }
-                    return .handled
-                }
-                .onKeyPress(.downArrow) { move(Self.columns) }
-                .onKeyPress(.upArrow) { move(-Self.columns) }
-                .onKeyPress(.rightArrow) { highlighted == nil ? .ignored : move(1) }
-                .onKeyPress(.leftArrow) { highlighted == nil ? .ignored : move(-1) }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 42)
+        FilterField(prompt: "Search emoji", text: $query, isFocused: $isFocused)
+            .onKeyPress(.escape) { onClose(); return .handled }
+            .onKeyPress(.return) {
+                if let highlighted, let emoji = emoji(at: highlighted) { pick(emoji) }
+                return .handled
+            }
+            .onKeyPress(.downArrow) { move(Self.columns) }
+            .onKeyPress(.upArrow) { move(-Self.columns) }
+            .onKeyPress(.rightArrow) { highlighted == nil ? .ignored : move(1) }
+            .onKeyPress(.leftArrow) { highlighted == nil ? .ignored : move(-1) }
+            .padding(10)
     }
 
     private var grid: some View {

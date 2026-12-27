@@ -19,6 +19,7 @@ struct BoardLibraryPanel: View {
     var embedded: Bool = false
 
     @State private var searchText = ""
+    @FocusState private var isSearching: Bool
     @State private var selectedIDs: Set<UUID> = []
 
     private var filtered: [AssetItem] {
@@ -67,14 +68,7 @@ struct BoardLibraryPanel: View {
                 .foregroundStyle(MagpieTheme.fg(1))
             Spacer()
             if !embedded {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.fg(0.6))
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(MagpieTheme.fg(0.08)))
-            }
-            .buttonStyle(.microAnimated)
+                CloseButton(action: onClose)
             }
         }
         .frame(minHeight: 26)
@@ -84,27 +78,9 @@ struct BoardLibraryPanel: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11))
-                .foregroundStyle(MagpieTheme.fg(0.4))
-            TextField("Search images…", text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(MagpieTheme.fg(1))
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(MagpieTheme.viewerField)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(MagpieTheme.viewerBorder, lineWidth: 1)
-                )
-        )
-        .padding(.horizontal, 14)
-        .padding(.bottom, 8)
+        FilterField(prompt: "Search images", text: $searchText, isFocused: $isSearching)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
     }
 
     private var countRow: some View {

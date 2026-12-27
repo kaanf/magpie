@@ -63,7 +63,7 @@ struct BottomMenuTextButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(isDestructive ? MagpieTheme.destructive : MagpieTheme.floatingInk)
                 .padding(.horizontal, 13)
                 .frame(height: FloatingMetrics.height)

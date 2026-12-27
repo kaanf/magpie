@@ -25,7 +25,7 @@ struct SelectionActions: View {
         HStack(spacing: 0) {
             BottomMenuButton(icon: .close, title: "Clear selection", key: "Esc", isOn: true, action: onClear)
             Text("\(count) selected")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(MagpieTheme.floatingInk)
                 .padding(.leading, 2)

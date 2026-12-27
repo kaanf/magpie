@@ -45,7 +45,7 @@ struct InspectorView: View {
             header.padding(.bottom, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !model.colorHexes.isEmpty { InspectorPalette(hexes: model.colorHexes) }
+                    if !model.colorHexes.isEmpty { ColorStrip(swatches: model.colorHexes.prefix(InspectorModel.colorCount).map { .init(hex: $0) }) }
                     InspectorPrompt(asset: asset, model: model, variations: variations)
                     if asset.isPicture { InspectorVariations(asset: asset, maker: variations, onOpen: onOpen) }
                     belongings
@@ -73,7 +73,7 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: 2) {
                 InlineEditableText(
                     text: Binding(get: { asset.title }, set: { asset.title = $0 }),
-                    placeholder: "Untitled", size: 15, weight: .semibold, axis: .vertical, maxLines: 3
+                    placeholder: "Untitled", size: 15, weight: .medium, axis: .vertical, maxLines: 3
                 )
                 Text(position)
                     .font(.system(size: 11))
@@ -113,7 +113,7 @@ struct InspectorView: View {
                     if let url = sourceLink {
                         Button { NSWorkspace.shared.open(url) } label: {
                             Image(systemName: "arrow.up.right")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 9, weight: .medium))
                                 .foregroundStyle(InspectorStyle.muted)
                                 .contentShape(Rectangle().inset(by: -6))
                         }
@@ -198,77 +198,6 @@ extension View {
     }
 }
 
-// MARK: - Palette
-
-/// The image's colors as one unbroken strip; a click copies the hex.
-private struct InspectorPalette: View {
-    let hexes: [String]
-
-    @State private var copied: String?
-
-    private static let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(hexes.prefix(InspectorModel.colorCount).enumerated()), id: \.offset) { _, hex in
-                Button { copy(hex) } label: {
-                    Rectangle()
-                        .fill(Color(hex: hex))
-                        .frame(height: 24)
-                        .overlay {
-                            if copied == hex {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .shadow(color: .black.opacity(0.5), radius: 2)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.microAnimated)
-                .focusable(false)
-                .help("Copy \(hex)")
-                .accessibilityLabel("Copy \(hex)")
-            }
-        }
-        .clipShape(Self.shape)
-        .overlay { Self.shape.strokeBorder(MagpieTheme.fg(0.12), lineWidth: 0.5) }
-        .task(id: copied) {
-            guard copied != nil else { return }
-            try? await Task.sleep(for: .seconds(1.2))
-            if !Task.isCancelled { copied = nil }
-        }
-    }
-
-    private func copy(_ hex: String) {
-        NSPasteboard.general.setText(hex)
-        copied = hex
-    }
-}
-
-// MARK: - Buttons
-
-/// A word at the end of a group's title that does something.
-struct InspectorTextButton: View {
-    let title: String
-    var isQuiet = false
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .fontWeight(.medium)
-                .foregroundStyle(isQuiet != isHovered ? InspectorStyle.muted : MagpieTheme.floatingInk)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .onHover { isHovered = $0 }
-    }
-}
-
 // MARK: - Rows
 
 private struct InspectorRowAction {
@@ -302,8 +231,7 @@ private struct InspectorRow<Value: View>: View {
                 // pointer, the value wrapped anew and all below it jumped
                 // during a scroll.
                 let isShown = isHovered || action.isAlwaysShown
-                InspectorTextButton(title: action.title, isQuiet: true, action: action.run)
-                    .fixedSize()
+                TextButton(title: action.title, size: InspectorStyle.text, action: action.run)
                     .opacity(isShown ? 1 : 0)
                     .allowsHitTesting(isShown)
             }

@@ -83,12 +83,12 @@ struct InspectorPrompt: View {
     private var title: some View {
         HStack {
             Text(isDescribing ? "Describing…" : asset.isPicture ? "Image prompt" : "Prompt")
-                .fontWeight(.semibold)
+                .fontWeight(.medium)
             Spacer()
             if isDescribing {
-                InspectorTextButton(title: "Stop") { model.stopDescribing() }
+                TextButton(title: "Stop", size: InspectorStyle.text) { model.stopDescribing() }
             } else if model.canUndoDescription(of: asset), !isEditing {
-                InspectorTextButton(title: "Undo") { model.undoDescription() }
+                TextButton(title: "Undo", size: InspectorStyle.text) { model.undoDescription() }
             }
         }
     }
@@ -197,33 +197,6 @@ struct InspectorPrompt: View {
     private func describe() {
         variations.clearError(of: asset)
         model.describe()
-    }
-}
-
-private struct IconButton: View {
-    let icon: MenuIcon
-    let title: String
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            MenuGlyph(icon: icon, size: 12)
-                .foregroundStyle(isHovered ? MagpieTheme.floatingInk : InspectorStyle.muted)
-                .frame(width: 28, height: 28)
-                .background {
-                    if isHovered {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MagpieTheme.floatingHighlight)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.microAnimated)
-        .focusable(false)
-        .onHover { isHovered = $0 }
-        .help(title)
-        .accessibilityLabel(title)
     }
 }
 

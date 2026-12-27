@@ -26,7 +26,7 @@ enum AIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notConnected:
-            return "No AI provider connected. Add a key in Settings → AI Providers and set a default."
+            return "No AI provider connected. Add a key in Settings → AI providers and set a default."
         case .http(let message):
             return message
         case .badResponse:
@@ -49,8 +49,12 @@ enum AIClient {
 
     @MainActor
     static func resolveDefault() -> ResolvedProvider? {
+        guard let id = AIProviderStore().defaultProviderID, let provider = AIProvider.provider(id: id) else { return nil }
+        return resolve(provider)
+    }
+
+    static func resolve(_ provider: AIProvider) -> ResolvedProvider? {
         let store = AIProviderStore()
-        guard let id = store.defaultProviderID, let provider = AIProvider.provider(id: id) else { return nil }
         let key = store.apiKey(for: provider)
         if provider.kind.needsKey && key.isEmpty { return nil }
         // No model means the live list hasn't been loaded yet — not ready to call.
@@ -73,10 +77,31 @@ enum AIClient {
         return (!provider.kind.needsKey || store.hasKey(provider)) && !store.selectedModel(for: provider).isEmpty
     }
 
+    /// Providers a one-off choice can be made from, the default one first.
+    /// Those without a key are only here as the default: whether they work
+    /// can't be told without trying.
+    static var chatProviders: [AIProvider] {
+        let store = AIProviderStore()
+        let ready = AIProvider.all.filter {
+            ($0.kind.needsKey ? store.hasKey($0) : $0.id == store.defaultProviderID) && !store.selectedModel(for: $0).isEmpty
+        }
+        let sorted = ready.filter { $0.id == store.defaultProviderID } + ready.filter { $0.id != store.defaultProviderID }
+        #if DEBUG
+        if sorted.isEmpty, DebugSeed.fakesAI { return ["claudecode", "gemini"].compactMap { AIProvider.provider(id: $0) } }
+        #endif
+        return sorted
+    }
+
     // MARK: - Chat (text)
 
     /// Sends a system+user prompt to the default provider's chat model.
     static func chat(system: String, user: String) async throws -> String {
+        #if DEBUG
+        if DebugSeed.fakesAI {
+            try await Task.sleep(for: .seconds(3))
+            return "Build a landing page for a design tool, for indie developers. Next.js and Tailwind, one calm hero, three feature rows and a pricing table."
+        }
+        #endif
         guard let cfg = resolveDefault() else { throw AIError.notConnected }
 
         let url: URL

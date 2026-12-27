@@ -38,10 +38,10 @@ struct InspectorVariations: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text(job.map { $0.count == 1 ? "Making 1 variation…" : "Making \($0.count) variations…" } ?? "Variations")
-                        .fontWeight(.semibold)
+                        .fontWeight(.medium)
                     Spacer()
                     if job != nil {
-                        InspectorTextButton(title: "Stop") { maker.stop(asset) }
+                        TextButton(title: "Stop", size: InspectorStyle.text) { maker.stop(asset) }
                     } else {
                         Text("\(made)").foregroundStyle(InspectorStyle.muted)
                     }

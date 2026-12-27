@@ -33,7 +33,7 @@ enum ClaudeCodeRunner {
         var errorDescription: String? {
             switch self {
             case .notInstalled:
-                return "Claude Code isn't installed. See Settings → CLI Agents for how to install it."
+                return "Claude Code isn't installed. See Settings → Agents for how to install it."
             case .notSignedIn:
                 return "Claude Code isn't signed in. Run `claude` in Terminal and use /login."
             case .timedOut:

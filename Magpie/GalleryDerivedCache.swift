@@ -159,7 +159,7 @@ final class GalleryDerivedCache {
             contentHashes.append(content)
             hasher.combine(content)
         }
-        let key = VirtualMasonryLayout.Key(items: hasher.finalize(), columns: count, width: width)
+        let key = VirtualMasonryLayout.Key(items: hasher.finalize(), columns: count, width: width, spacing: spacing)
         if let virtualLayout, virtualLayout.key == key { return virtualLayout }
 
         if textHeights.count > 20_000 { textHeights.removeAll(keepingCapacity: true) }

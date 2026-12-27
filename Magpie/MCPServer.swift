@@ -17,7 +17,7 @@
 
 import Foundation
 
-/// Capability groups the user can switch off in Settings → MCP Server. Each tool
+/// Capability groups the user can switch off in Settings → Agents. Each tool
 /// belongs to one group; a disabled group hides its tools from `tools/list` and is
 /// rejected at call time. Read live from UserDefaults so toggles take effect
 /// without restarting the server. Absent key == enabled (the default).
@@ -29,21 +29,11 @@ enum MCPCapability: String, CaseIterable {
     /// Human label for the Settings toggle.
     var title: String {
         switch self {
-        case .browse: return "Browse & search"
-        case .create: return "Create libraries & collections"
-        case .add:    return "Add assets"
-        case .edit:   return "Edit assets"
-        case .export: return "Export context packs"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .browse: return "List, search and read assets"
-        case .create: return "Make new libraries and collections"
-        case .add:    return "Add images, snippets, links, skills, MCP configs"
-        case .edit:   return "Change collections, tags and prompts"
-        case .export: return "Export a collection as a context pack folder"
+        case .browse: return "Search and read"
+        case .create: return "Create libraries and collections"
+        case .add:    return "Add saves"
+        case .edit:   return "Edit collections, tags and prompts"
+        case .export: return "Export collections"
         }
     }
 
@@ -169,7 +159,7 @@ final class MCPServer {
         // Safety net in case a client cached a tool list from before the user
         // disabled its capability.
         guard MCPCapability.allows(toolNamed: name) else {
-            return errorResult("The \"\(MCPCapability.forTool(name).title)\" capability is turned off in Magpie (Settings → MCP Server).")
+            return errorResult("The \"\(MCPCapability.forTool(name).title)\" capability is turned off in Magpie (Settings → Agents).")
         }
         do {
             switch name {

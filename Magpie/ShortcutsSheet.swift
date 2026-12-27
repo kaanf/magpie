@@ -33,15 +33,7 @@ struct ShortcutsSheet: View {
                 Text("Keyboard shortcuts")
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button { dismiss() } label: {
-                    MenuGlyph(icon: .close, size: 12)
-                        .foregroundStyle(MagpieTheme.floatingMuted)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.microAnimated)
-                .focusable(false)
-                .accessibilityLabel("Close")
+                CloseButton { dismiss() }
             }
 
             ScrollView {
@@ -133,19 +125,5 @@ struct ShortcutsSheet: View {
                 .frame(height: 29)
             }
         }
-    }
-}
-
-private struct KeyCap: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: FloatingMetrics.captionText))
-            .foregroundStyle(MagpieTheme.floatingMuted)
-            .fixedSize()
-            .padding(.horizontal, 6)
-            .frame(minWidth: 21, minHeight: 21)
-            .background(MagpieTheme.floatingHighlight, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 }

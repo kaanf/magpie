@@ -8,9 +8,52 @@
 //
 
 import AppKit
+import Observation
+
+/// How the cards of the library are laid out and cut (Settings → Appearance).
+/// Observed, so the grid follows the sliders while they move.
+@Observable
+final class CardAppearance {
+    static let shared = CardAppearance()
+
+    static let defaultSpacing: Double = 18
+    static let defaultRadius: Double = 4
+    static let spacingRange: ClosedRange<Double> = 0...32
+    static let radiusRange: ClosedRange<Double> = 0...24
+    private static let spacingKey = "cardSpacing"
+    private static let radiusKey = "cardRadius"
+
+    /// Gap between cards at up to five columns; denser grids tighten it.
+    var spacing: Double {
+        didSet { if spacing != oldValue { UserDefaults.standard.set(spacing, forKey: Self.spacingKey) } }
+    }
+    var radius: Double {
+        didSet { if radius != oldValue { UserDefaults.standard.set(radius, forKey: Self.radiusKey) } }
+    }
+
+    var isDefault: Bool { spacing == Self.defaultSpacing && radius == Self.defaultRadius }
+
+    func reset() {
+        spacing = Self.defaultSpacing
+        radius = Self.defaultRadius
+    }
+
+    private init() {
+        func stored(_ key: String, _ range: ClosedRange<Double>, _ fallback: Double) -> Double {
+            guard let value = UserDefaults.standard.object(forKey: key) as? Double else { return fallback }
+            return min(max(value, range.lowerBound), range.upperBound)
+        }
+        spacing = stored(Self.spacingKey, Self.spacingRange, Self.defaultSpacing)
+        radius = stored(Self.radiusKey, Self.radiusRange, Self.defaultRadius)
+    }
+}
 
 enum CardStyle {
-    static let radius: CGFloat = 4
+    /// Chosen in Settings → Appearance. A view that reads it follows changes.
+    static var radius: CGFloat { CardAppearance.shared.radius }
+
+    /// The open picture keeps its fine corner whatever the cards have.
+    static let viewerRadius: CGFloat = 4
 
     /// The check's circle appearing under the pointer. The picture itself
     /// doesn't move or change (owner's call).

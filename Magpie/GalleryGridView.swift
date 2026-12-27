@@ -39,12 +39,14 @@ struct SelectionMenuTarget {
 enum CardMenuTarget {
     case collection(name: String, point: CGPoint)
     case board(Board, point: CGPoint)
+    /// Under the export button of an open collection; the point is its corner.
+    case export(name: String, point: CGPoint)
     /// The collections of the asset in the viewer.
     case membership(AssetItem, point: CGPoint)
 
     var point: CGPoint {
         switch self {
-        case .collection(_, let point), .board(_, let point), .membership(_, let point): return point
+        case .collection(_, let point), .export(_, let point), .board(_, let point), .membership(_, let point): return point
         }
     }
 }
@@ -53,12 +55,6 @@ enum CardMenuTarget {
 struct EmojiTarget {
     let name: String
     let point: CGPoint
-}
-
-/// What the rename prompt is renaming.
-enum RenameTarget {
-    case collection(String)
-    case board(Board)
 }
 
 /// The panel standing above the bottom menu.
@@ -75,7 +71,7 @@ private struct NewCollectionContents {
 }
 
 /// A pending collection export: which collection, its assets and the chosen
-/// target. Held while the goal sheet is shown, then handed to ContextPackExporter.
+/// target. Held while its dialog is shown.
 struct PendingExport: Identifiable {
     let id = UUID()
     let name: String
@@ -110,9 +106,8 @@ struct GalleryGridView: View {
     @State private var creating: CreateKind?
     /// Of the collection being named.
     @State private var newEmoji: String?
-    /// Waiting for the "delete permanently?" confirmation.
-    @State private var assetsToDelete: [AssetItem] = []
-    @State private var showDeleteConfirmation = false
+    /// "Delete …?" or "Rename …", waiting for an answer.
+    @State private var question: Question?
 
     @State private var contextTarget: ContextTarget?
     /// Card under the pointer, read only on right-click. A plain reference
@@ -132,9 +127,6 @@ struct GalleryGridView: View {
     /// Right-click menu of a collection / board card.
     @State private var cardMenu: CardMenuTarget?
     @State private var emojiTarget: EmojiTarget?
-    /// Rename prompt (collections and boards).
-    @State private var renameTarget: RenameTarget?
-    @State private var renameText = ""
 
     // Boards tab: all boards the user created (across projects).
     @Query(sort: \Board.dateModified, order: .reverse) private var allBoards: [Board]
@@ -170,13 +162,10 @@ struct GalleryGridView: View {
     // To bring it back, swap the commented lines below for those of the lens.
     // @State private var wave = LightWave()
 
-    @State private var showCodeSnippetSheet = false
-    @State private var showMCPServerSheet = false
-    @State private var showSkillSheet = false
-
-    // A collection export awaiting its goal sheet (set from the export menus).
+    // A collection export awaiting its dialog (set from the export menus).
     @State private var pendingExport: PendingExport?
     @State private var designLanguageTarget: DesignLanguageTarget?
+    @State private var designLanguages = DesignLanguageMaker()
 
     /// Memoized filter/sort, masonry split and collection groups (see
     /// GalleryDerivedCache). Not observable: it never triggers an update.
@@ -283,7 +272,7 @@ struct GalleryGridView: View {
                     AssetDetailView(
                         pages: viewerPages(visibleAssets),
                         showInspector: isInspectorOpen,
-                        takesKeys: cardMenu == nil && !showShortcuts && !showSettings && !showDeleteConfirmation,
+                        takesKeys: cardMenu == nil && !showShortcuts && !showSettings && question == nil,
                         onOpen: { selectedAsset = $0 },
                         onInspector: { toggleInspector() },
                         variations: variations,
@@ -365,32 +354,22 @@ struct GalleryGridView: View {
         ) { result in
             handleFileImport(result: result)
         }
-        .windowSheet(isPresented: $showCodeSnippetSheet) {
-            AddCodeSnippetSheet()
-        }
-        .windowSheet(isPresented: $showMCPServerSheet) {
-            AddMCPServerSheet()
-        }
-        .windowSheet(isPresented: $showSkillSheet) {
-            AddSkillSheet()
-        }
         .windowSheet(isPresented: $showShortcuts) { ShortcutsSheet() }
-        .windowSheet(item: $designLanguageTarget) { target in
+        .windowSheet(item: $designLanguageTarget, scrim: 0.3) { target in
             if let collection = activeCollections.first(where: { $0.name == target.name }) {
-                DesignLanguageSheet(collection: collection, assets: assets(inCollection: target.name))
+                DesignLanguageSheet(collection: collection, assets: assets(inCollection: target.name),
+                                    maker: designLanguages) { failed in
+                    undo.note(failed ? "Couldn't write the design language of \(collection.name)"
+                                     : "The design language of \(collection.name) is ready")
+                }
             }
         }
         .windowSheet(item: $pendingExport) { pending in
-            ExportGoalSheet(target: pending.target, collectionName: pending.name, assets: pending.assets) { goal, gitInit in
-                ContextPackExporter.export(
-                    projectName: pending.name,
-                    assets: pending.assets,
-                    target: pending.target,
-                    goal: goal,
-                    designLanguage: activeCollections.first { $0.name == pending.name }?.designLanguage ?? "",
-                    gitInit: gitInit
-                )
-            }
+            ExportSheet(target: pending.target, collectionName: pending.name, assets: pending.assets,
+                        designLanguage: activeCollections.first { $0.name == pending.name }?.designLanguage ?? "")
+        }
+        .windowSheet(item: $question) { asked in
+            QuestionCard(question: asked) { question = nil }
         }
         .onAppear {
             // A TextField becomes first responder when the window opens; give the
@@ -498,6 +477,11 @@ struct GalleryGridView: View {
                 openBoard = allBoards.first
                     ?? DebugSeed.demoBoard(context: modelContext, images: visibleAssets.filter { $0.assetType == .image })
             case "settings": showSettings = true
+            case "design": if let name = collectionNames.first { designLanguageTarget = DesignLanguageTarget(name: name) }
+            case "export":
+                if let name = collectionNames.first {
+                    pendingExport = PendingExport(name: name, assets: assets(inCollection: name), target: .claudeCode)
+                }
             case "about": settingsTab = .about; showSettings = true
             case "columns":
                 // Relayout test: 4 → 2 → 5 columns, one step every 1.5 s.
@@ -567,27 +551,6 @@ struct GalleryGridView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .magpieOpenSettings)) { note in
             openSettings(on: note.object as? SettingsTab ?? .general)
-        }
-        .alert(renameTitle, isPresented: Binding(
-            get: { renameTarget != nil },
-            set: { if !$0 { renameTarget = nil } }
-        )) {
-            TextField("Name", text: $renameText)
-            Button("Rename") { commitRename() }
-            Button("Cancel", role: .cancel) { renameTarget = nil }
-        }
-        .confirmationDialog(
-            deleteQuestion,
-            isPresented: $showDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                for asset in assetsToDelete { deleteAssetPermanently(asset) }
-                assetsToDelete = []
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This action cannot be undone and \(assetsToDelete.count > 1 ? "the files" : "the file") will be deleted from your disk.")
         }
     }
 
@@ -854,10 +817,7 @@ struct GalleryGridView: View {
                         onDismiss: { closePanels() },
                         onImport: { isImporting = true },
                         onWebLink: { startCreating(.webLink) },
-                        onPaste: { run(.paste) },
-                        onCodeSnippet: { showCodeSnippetSheet = true },
-                        onSkill: { showSkillSheet = true },
-                        onMCPServer: { showMCPServerSheet = true }
+                        onPaste: { run(.paste) }
                     )
                 case .emoji:
                     EmojiPanel(onPick: { newEmoji = $0; toggle(.emoji) }, onClose: { toggle(.emoji) })
@@ -963,7 +923,6 @@ struct GalleryGridView: View {
             SettingsView(
                 initialTab: settingsTab,
                 onLoadDemo: { loadDemoAssets() },
-                onImportClaude: { ClaudeImporter.importAll(into: modelContext).summary },
                 onDismiss: { closeSettings() }
             )
             .padding(24)   // keeps the card inside small windows
@@ -1101,26 +1060,20 @@ struct GalleryGridView: View {
     }
 
     private func collectionHeader(_ name: String, items: [AssetItem]) -> some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text([emoji(of: name), name].compactMap(\.self).joined(separator: " "))
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.floatingInk)
-                    .lineLimit(1)
-                Text(savesLabel(items.count))
-                    .font(.system(size: 15))
-                    .foregroundStyle(MagpieTheme.floatingMuted)
-            }
-            Spacer(minLength: 16)
-            if name != "Unassigned" {
-                PillButton(title: "Design language", role: .secondary) {
-                    designLanguageTarget = DesignLanguageTarget(name: name)
-                }
-                PillButton(title: "Export for Claude Code", role: .primary) {
-                    pendingExport = PendingExport(name: name, assets: items, target: .claudeCode)
+        let markdown = activeCollections.first { $0.name == name }?.designLanguage ?? ""
+        return CollectionHeader(
+            title: [emoji(of: name), name].compactMap(\.self).joined(separator: " "),
+            count: savesLabel(items.count),
+            designColors: markdown.isEmpty ? nil : StyleGuide.liveliest(StyleGuide.hexCodes(in: markdown), count: 4),
+            hasActions: name != "Unassigned",
+            onDesignLanguage: { designLanguageTarget = DesignLanguageTarget(name: name) },
+            onExport: { pendingExport = PendingExport(name: name, assets: items, target: $0) },
+            onExportMenu: { corner in
+                withAnimation(MagpieTheme.menuMotion) {
+                    cardMenu = .export(name: name, point: CGPoint(x: corner.x, y: corner.y + 4))
                 }
             }
-        }
+        )
         // The grid below is indented already; this only sets the title apart.
         .padding(.top, 12)
         .padding(.bottom, 8)
@@ -1498,14 +1451,14 @@ struct GalleryGridView: View {
     }
 
     private func confirmDelete(_ assets: [AssetItem]) {
-        assetsToDelete = assets
-        showDeleteConfirmation = true
-    }
-
-    private var deleteQuestion: String {
-        assetsToDelete.count > 1
-            ? "Are you sure you want to permanently delete \(assetsToDelete.count) items?"
-            : "Are you sure you want to permanently delete \"\(assetsToDelete.first?.title ?? "")\"?"
+        guard let first = assets.first else { return }
+        question = Question(
+            title: assets.count > 1 ? "Delete \(assets.count) saves for good?" : "Delete \(first.title) for good?",
+            message: "\(assets.count > 1 ? "The files are" : "The file is") removed from your Mac. This can't be undone.",
+            confirm: "Delete"
+        ) {
+            for asset in assets { deleteAssetPermanently(asset) }
+        }
     }
 
     // MARK: - Custom Context Menu
@@ -1516,6 +1469,7 @@ struct GalleryGridView: View {
     private func menuLayer<Menu: View>(
         at point: CGPoint,
         above: Bool = false,
+        alignsRight: Bool = false,
         spotlight: UUID? = nil,
         dismiss: @escaping () -> Void,
         @ViewBuilder menu: @escaping (_ submenuOnLeft: Bool) -> Menu
@@ -1532,7 +1486,7 @@ struct GalleryGridView: View {
                     .onTapGesture { dismiss() }
                     .onRightClick(in: .local) { _ in dismiss() }
 
-                MenuAnchorLayout(point: point, above: above) {
+                MenuAnchorLayout(point: point, above: above, alignsRight: alignsRight) {
                     // Room for the menu plus a fly-out on the right?
                     menu(point.x + 2 * MagpieMenu.width > geo.size.width)
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
@@ -1591,7 +1545,9 @@ struct GalleryGridView: View {
     // MARK: - Collection / board card menus
 
     private func cardMenuOverlay(_ target: CardMenuTarget) -> some View {
-        menuLayer(at: target.point, dismiss: { dismissCardMenu() }) { submenuOnLeft in
+        var isExport = false
+        if case .export = target { isExport = true }
+        return menuLayer(at: target.point, alignsRight: isExport, dismiss: { dismissCardMenu() }) { submenuOnLeft in
             MagpieMenu(
                 entries: cardMenuEntries(target),
                 submenuOnLeft: submenuOnLeft,
@@ -1613,28 +1569,26 @@ struct GalleryGridView: View {
         case .collection(let name, _):
             let _ = EmojiCatalog.shared.load()
             let items = assets(inCollection: name)
-            let exports: [MenuEntry] = ExportTarget.allCases.map { exportTarget in
-                .action(exportTarget.shortLabel, detail: exportTarget.menuDetail) {
-                    pendingExport = PendingExport(name: name, assets: items, target: exportTarget)
-                }
-            }
             return [
                 .action("Open") {
                     show(.collections, collection: name)
                 },
-                .action("Rename") { beginRename(.collection(name)) },
+                .action("Rename") { askForName(ofCollection: name) },
             ] + emojiEntries(of: name, at: target.point) + [
                 .divider("1"),
-                .submenu("Export for…", exports),
+                .submenu("Export", MenuEntry.exports { pendingExport = PendingExport(name: name, assets: items, target: $0) }),
                 .action("Design language…") { designLanguageTarget = DesignLanguageTarget(name: name) },
                 .action("Duplicate") { duplicateCollection(name) },
                 .divider("2"),
                 .action("Delete collection", destructive: true) { deleteCollection(name) },
             ]
+        case .export(let name, _):
+            let items = assets(inCollection: name)
+            return MenuEntry.exports { pendingExport = PendingExport(name: name, assets: items, target: $0) }
         case .board(let board, _):
             return [
                 .action("Open") { open(board) },
-                .action("Rename") { beginRename(.board(board)) },
+                .action("Rename") { askForName(of: board) },
                 .action("Duplicate") { duplicateBoard(board) },
                 .divider("1"),
                 .action("Delete board", destructive: true) {
@@ -1661,46 +1615,33 @@ struct GalleryGridView: View {
 
     // MARK: - Rename
 
-    private var renameTitle: String {
-        switch renameTarget {
-        case .board: return "Rename board"
-        default: return "Rename collection"
-        }
-    }
-
-    private func beginRename(_ target: RenameTarget) {
-        switch target {
-        case .collection(let name): renameText = name
-        case .board(let board): renameText = board.title
-        }
-        // Let the menu close before the alert comes up.
-        DispatchQueue.main.async { renameTarget = target }
-    }
-
-    private func commitRename() {
-        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        defer { renameTarget = nil }
-        guard !newName.isEmpty, let target = renameTarget else { return }
-        switch target {
-        case .board(let board):
+    private func askForName(of board: Board) {
+        question = Question(title: "Rename board", name: board.title, confirm: "Rename") { newName in
             board.title = newName
             board.dateModified = Date()
-        case .collection(let oldName):
-            guard newName != oldName else { return }
-            // Merge into an existing collection of that name instead of clashing.
-            let clash = activeCollections.contains { $0.name.caseInsensitiveCompare(newName) == .orderedSame }
-            for asset in assets where asset.inCollection(oldName) {
-                asset.removeFromCollection(oldName)
-                asset.addToCollection(newName)
-            }
-            for collection in activeCollections where collection.name == oldName {
-                if clash { modelContext.delete(collection) } else { collection.name = newName }
-            }
-            if !clash && !activeCollections.contains(where: { $0.name == newName }) {
-                createCollectionEntity(newName)
-            }
-            if openCollection == oldName { openCollection = newName }
         }
+    }
+
+    private func askForName(ofCollection name: String) {
+        question = Question(title: "Rename collection", name: name, confirm: "Rename") { rename(name, to: $0) }
+    }
+
+    private func rename(_ oldName: String, to newName: String) {
+        guard newName != oldName else { return }
+        // Merge into an existing collection of that name instead of clashing.
+        let existing = activeCollections.first { $0.name != oldName && $0.name.caseInsensitiveCompare(newName) == .orderedSame }
+        let newName = existing?.name ?? newName
+        for asset in assets where asset.inCollection(oldName) {
+            asset.removeFromCollection(oldName)
+            asset.addToCollection(newName)
+        }
+        for collection in activeCollections where collection.name == oldName {
+            if existing != nil { modelContext.delete(collection) } else { collection.name = newName }
+        }
+        if existing == nil && !activeCollections.contains(where: { $0.name == newName }) {
+            createCollectionEntity(newName)
+        }
+        if openCollection == oldName { openCollection = newName }
     }
 
     /// Copy a collection: a new "<name> copy" holding the same saves.
@@ -1855,9 +1796,7 @@ extension GalleryGridView {
     private var gridIsCovered: Bool {
         selectedAsset != nil || openBoard != nil || showSettings || openPanel != nil || creating != nil
             || contextTarget != nil || cardMenu != nil || emojiTarget != nil
-            || selectionMenu != nil || renameTarget != nil || showDeleteConfirmation
-            || showCodeSnippetSheet || showMCPServerSheet || showSkillSheet
-            || showShortcuts
+            || selectionMenu != nil || question != nil || showShortcuts
             || designLanguageTarget != nil || pendingExport != nil
     }
 
@@ -1944,7 +1883,7 @@ extension GalleryGridView {
             return
         }
         // Its notice also stands over the open viewer.
-        if command == .undo, selectedAsset != nil, !showSettings, !showDeleteConfirmation {
+        if command == .undo, selectedAsset != nil, !showSettings, question == nil {
             undo.undoLast()
             return
         }

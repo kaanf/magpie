@@ -63,8 +63,8 @@ enum HeroMotion {
     static let pushFalloff: CGFloat = 840
 
     /// Corner radius of a grid card and of the viewer's image.
-    static let cardCorner = CardStyle.radius
-    static let viewerCorner = CardStyle.radius
+    static var cardCorner: CGFloat { CardStyle.radius }
+    static let viewerCorner = CardStyle.viewerRadius
 
     /// 1 normally; 6 with `-debugHeroSlow YES` (DEBUG) to watch the motion.
     static var slow: Double {

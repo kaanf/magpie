@@ -40,23 +40,6 @@ enum MagpieTheme {
     /// Magpie blue (#3B82F6): selection, highlighted menu rows, focus rings.
     static let accent = Color(red: 59/255, green: 130/255, blue: 246/255)
 
-    /// Body of the Aqua "Blueberry" gel used on every primary button (+ Add,
-    /// Generate variation, Visit site, Set as default, Export PNG): saturated
-    /// blue, darker at the top. Text on it uses `accentGlassInk` + `.aquaInk()`.
-    static let accentGlass = LinearGradient(
-        stops: [
-            .init(color: Color(red: 11/255, green: 79/255, blue: 194/255), location: 0),
-            .init(color: Color(red: 20/255, green: 98/255, blue: 214/255), location: 0.42),
-            .init(color: Color(red: 42/255, green: 132/255, blue: 236/255), location: 0.72),
-            .init(color: Color(red: 79/255, green: 169/255, blue: 255/255), location: 1),
-        ],
-        startPoint: .top,
-        endPoint: .bottom
-    )
-    /// White glyphs/labels on the Aqua gel.
-    static let accentGlassInk = Color.white
-    /// Deep navy used for the gel's rim and the embossed shadow under its text.
-    static let aquaNavy = Color(red: 3/255, green: 28/255, blue: 88/255)
 
 
     // MARK: - Motion
@@ -109,79 +92,10 @@ enum MagpieTheme {
 
 }
 
-/// Classic Mac OS X Aqua gel, modelled as a translucent lens lit from above:
-/// soft blue rim · saturated blue body · white gloss on the top half · cyan
-/// "caustic" glow pooling at the bottom · soft blue halo around it.
-struct AquaGel<S: InsettableShape>: View {
-    let shape: S
-
-    static func isRound(_ size: CGSize) -> Bool { abs(size.width - size.height) < 1 }
-
-    var body: some View {
-        GeometryReader { geo in
-            let h = geo.size.height
-            ZStack(alignment: .top) {
-                // Body
-                shape.fill(MagpieTheme.accentGlass)
-                // Caustic: light focused through the lens, collecting at the bottom.
-                shape.fill(
-                    EllipticalGradient(
-                        colors: [
-                            Color(red: 150/255, green: 225/255, blue: 1).opacity(0.95),
-                            Color(red: 110/255, green: 200/255, blue: 1).opacity(0.35),
-                            .clear,
-                        ],
-                        center: .bottom,
-                        startRadiusFraction: 0,
-                        endRadiusFraction: 0.75
-                    )
-                )
-                // Inner shade under the top rim, and a thin light line at the bottom.
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [MagpieTheme.aquaNavy.opacity(0.3), .clear, Color(red: 190/255, green: 240/255, blue: 1).opacity(0.6)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1.5
-                )
-                .blur(radius: 0.8)
-                .clipShape(shape)
-                // Gloss: white reflection on the top half with a crisp lower edge.
-                Capsule()
-                    .fill(LinearGradient(
-                        stops: [
-                            .init(color: .white.opacity(0.97), location: 0),
-                            .init(color: .white.opacity(0.62), location: 0.45),
-                            .init(color: .white.opacity(0.14), location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                    .frame(height: h * (Self.isRound(geo.size) ? 0.42 : 0.47))
-                    // On a circle a near-full-width gloss runs into the rim and
-                    // the top reads as sliced off; inset it like classic Aqua.
-                    .padding(.horizontal, Self.isRound(geo.size) ? geo.size.width * 0.2 : max(4, h * 0.14))
-                    .padding(.top, Self.isRound(geo.size) ? 1.5 : 2)
-                // Rim: a soft edge in the body's own blue, not a dark outline.
-                shape.strokeBorder(Color(red: 20/255, green: 75/255, blue: 180/255).opacity(0.35), lineWidth: 0.5)
-            }
-            // Keep the gloss inside the shape: on a circle the capsule
-            // highlight pokes out past the rim and the top looks cut off.
-            .clipShape(shape)
-        }
-        .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
-        .shadow(color: Color(red: 40/255, green: 130/255, blue: 1).opacity(0.45), radius: 7, y: 3)
-        .flattened(margin: 14)
-    }
-}
-
-/// The secondary Aqua push button: the same lens as `AquaGel`, but clear
-/// instead of blue — the white/grey "non-default" button from classic
+/// The Aqua push button of boards: a clear lens, the white/grey "non-default" button from classic
 /// Mac OS X dialogs (Cancel next to the blue OK). Grey rim · pale body that
 /// dips to grey in the middle · white gloss on the top half · soft white
 /// glow pooling at the bottom. In dark mode the same lens in graphite.
-/// Every secondary action uses it so it reads as a quieter sibling of the gel.
 struct AquaSecondary<S: InsettableShape>: View {
     let shape: S
 
@@ -244,7 +158,7 @@ struct AquaSecondary<S: InsettableShape>: View {
                 // Rim: a soft grey edge.
                 shape.strokeBorder(Color.black.opacity(dark ? 0.55 : 0.26), lineWidth: 0.5)
             }
-            // Keep the gloss inside the shape (see `AquaGel`).
+            // Keep the gloss inside the shape.
             .clipShape(shape)
         }
         .shadow(color: .black.opacity(dark ? 0.35 : 0.14), radius: 1.2, y: 1)
@@ -265,13 +179,6 @@ extension View {
     }
 }
 
-/// Secondary Aqua capsule (see `AquaSecondary`).
-struct AquaSecondaryCapsule: View {
-    var body: some View {
-        AquaSecondary(shape: Capsule())
-    }
-}
-
 extension View {
     /// Text/glyph on the secondary Aqua button: dark grey with a white
     /// emboss below in light mode, near-white with a dark drop in dark mode.
@@ -287,15 +194,6 @@ private struct AquaSecondaryInk: ViewModifier {
         content
             .foregroundStyle(dark ? Color(white: 0.92) : Color(white: 0.16))
             .shadow(color: dark ? .black.opacity(0.6) : .white.opacity(0.85), radius: 0, y: dark ? -0.5 : 0.5)
-    }
-}
-
-extension View {
-    /// Embossed white text/glyph on the Aqua gel (navy shade above, soft drop below).
-    func aquaInk() -> some View {
-        self
-            .shadow(color: MagpieTheme.aquaNavy.opacity(0.55), radius: 0, y: -0.5)
-            .shadow(color: MagpieTheme.aquaNavy.opacity(0.5), radius: 1, y: 1)
     }
 }
 
@@ -552,7 +450,7 @@ struct ContentView: View {
             TrashCleaner.runAtLaunch(context: modelContext)
             HTMLTitle.repairStoredTitles(in: modelContext)
             configureScreenshotHotKey()
-            // Bring up the local MCP server if the user has enabled it (Settings → MCP Server).
+            // Bring up the local MCP server if the user has enabled it (Settings → Agents).
             MCPServerManager.shared.configure(container: modelContext.container)
             MCPServerManager.shared.startIfEnabled()
             // Local bridge for the Safari extension (right-click → Save to Magpie).

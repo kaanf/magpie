@@ -176,7 +176,8 @@ extension MagpieTheme {
 
     static let floating = adaptive(light: .white, dark: Color(red: 42/255, green: 42/255, blue: 45/255))
     static let floatingStroke = adaptive(light: Color.black.opacity(0.10), dark: Color.white.opacity(0.20))
-    static let floatingInk = adaptive(light: Color(white: 17/255), dark: Color(red: 242/255, green: 242/255, blue: 243/255))
+    /// Charcoal, not black: with medium text that keeps the controls light.
+    static let floatingInk = adaptive(light: Color(red: 43/255, green: 43/255, blue: 46/255), dark: Color(red: 232/255, green: 232/255, blue: 234/255))
     /// Strong enough to read on the blur, whatever card lies below.
     static let floatingMuted = adaptive(light: Color(white: 0.32), dark: Color(white: 0.80))
     /// Icons of the places you are not in.

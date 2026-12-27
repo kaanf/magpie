@@ -210,7 +210,7 @@ struct AssetDetailView: View {
 
     @ViewBuilder
     private func content(of asset: AssetItem) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CardStyle.radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CardStyle.viewerRadius, style: .continuous)
         switch asset.assetType {
         case .image where isLoading && loadedImage == nil:
             ProgressView().controlSize(.large)
@@ -379,9 +379,9 @@ struct AssetDetailView: View {
             }
         }
         .background(MagpieTheme.adaptive(light: Color(white: 0.985), dark: Color(red: 0.09, green: 0.10, blue: 0.11)))
-        .clipShape(RoundedRectangle(cornerRadius: CardStyle.radius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CardStyle.viewerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: CardStyle.radius, style: .continuous)
+            RoundedRectangle(cornerRadius: CardStyle.viewerRadius, style: .continuous)
                 .stroke(MagpieTheme.fg(0.08), lineWidth: 1)
         )
     }

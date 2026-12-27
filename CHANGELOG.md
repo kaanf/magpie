@@ -12,6 +12,21 @@
 - **Deleting looks better.** The card comes apart from one corner and drifts away
   in soft veils that keep its colours, in less time than before.
 
+#### ⚙️ Settings
+- **Simpler settings.** A smaller, flat window with everything in the same style
+  as the rest of the app.
+- **Your cards, your way.** Set the spacing and corners of the library's cards;
+  the grid follows the sliders, and the theme previews show your own pictures.
+
+#### 📦 Export and design language
+- **Export in one window.** Say what you're building, see the folder it will
+  become and where it goes; then open it in Terminal with one click.
+- **Export never overwrites.** A second export gets its own folder.
+- **Design language, shown.** The overview shows its colors, type, controls,
+  spacing and corners. It keeps being written when you close the window.
+- **One look everywhere.** Buttons, fields, menus and questions such as "Rename"
+  and "Delete" are now the same in the whole app.
+
 #### ✨ Inspector and AI
 - **A clearer inspector.** Prompt, organizing and file details in separate groups.
 - **Variations your way.** Say what should change, how much and how many; the
@@ -35,6 +50,7 @@
 
 #### 🐞 Fixes
 - ⌘F puts the cursor in the search field again.
+- Changing only the capitals in a collection's name no longer loses the collection.
 - Zoom In has a key you can press on Turkish keyboards: ⌘*.
 - Magpie always starts with its window open.
 - **Smoother.** Changing pages, holding → in the viewer and the first dust

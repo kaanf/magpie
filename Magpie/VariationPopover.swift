@@ -20,7 +20,7 @@ struct VariationPopover: View {
     @AppStorage("variation.count") private var count = 2
     @AppStorage("variation.provider") private var providerID = ""
 
-    private static let controlWidth: CGFloat = 184
+    private static let controlWidth: CGFloat = 192
 
     private var provider: AIProvider? {
         providers.first { $0.id == providerID } ?? providers.first
@@ -41,7 +41,7 @@ struct VariationPopover: View {
     @ViewBuilder
     private var form: some View {
         Text("What should change?")
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 13, weight: .medium))
             .padding(.bottom, 8)
         TextField("Anything, or leave it to the model", text: $change, axis: .vertical)
             .textFieldStyle(.plain)
@@ -50,19 +50,14 @@ struct VariationPopover: View {
             .onSubmit(generate)
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-                shape.fill(MagpieTheme.fg(isFocused ? 0 : 0.04))
-                shape.strokeBorder(isFocused ? MagpieTheme.selection : MagpieTheme.fg(0.12), lineWidth: 1)
-                if isFocused { shape.inset(by: -1.5).stroke(MagpieTheme.selection.opacity(0.4), lineWidth: 3) }
-            }
+            .fieldSurface(focused: isFocused)
             .onAppear { isFocused = true }
 
         row("Change") {
-            Segments(options: VariationRequest.Strength.allCases, selection: $strength, title: \.title)
+            Segments(options: VariationRequest.Strength.allCases.map { ($0.title, $0) }, selection: $strength)
         }
         row("Images") {
-            Segments(options: VariationRequest.counts, selection: $count, title: \.description)
+            Segments(options: VariationRequest.counts.map { ($0.description, $0) }, selection: $count)
         }
         row("Model") { providerPicker }
 
@@ -80,7 +75,7 @@ struct VariationPopover: View {
     @ViewBuilder
     private var connect: some View {
         Text("No image model connected")
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 13, weight: .medium))
             .padding(.bottom, 4)
         Text("Variations need OpenAI, Google Gemini or xAI. Add a key for one of them.")
             .foregroundStyle(MagpieTheme.floatingMuted)
@@ -102,72 +97,24 @@ struct VariationPopover: View {
         HStack {
             Text(title)
             Spacer()
-            control().frame(width: Self.controlWidth, height: 24)
+            control().frame(width: Self.controlWidth, alignment: .leading)
         }
-        .padding(.top, 12)
+        .padding(.top, 10)
     }
 
     private var providerPicker: some View {
-        Menu {
+        PopUpMenu(title: provider?.displayName ?? "") {
             Picker("Model", selection: Binding(get: { provider?.id ?? "" }, set: { providerID = $0 })) {
                 ForEach(providers) { Text($0.displayName).tag($0.id) }
             }
             .pickerStyle(.inline)
             .labelsHidden()
-        } label: {
-            HStack {
-                Text(provider?.displayName ?? "")
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(MagpieTheme.floatingMuted)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MagpieTheme.fg(0.06)) }
-            .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
     }
 
     private func generate() {
         guard let provider else { return }
         onEnd(VariationRequest(change: change.trimmingCharacters(in: .whitespacesAndNewlines),
                                strength: strength, count: count, provider: provider))
-    }
-}
-
-/// Equal choices in one track, the chosen one raised.
-private struct Segments<Option: Hashable>: View {
-    let options: [Option]
-    @Binding var selection: Option
-    let title: KeyPath<Option, String>
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.self) { option in
-                let isSelected = option == selection
-                Button { selection = option } label: {
-                    Text(option[keyPath: title])
-                        .fontWeight(isSelected ? .semibold : .regular)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(MagpieTheme.raised)
-                                    .elevation(.low)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .focusable(false)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MagpieTheme.fg(0.06)) }
     }
 }

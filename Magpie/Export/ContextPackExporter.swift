@@ -35,39 +35,54 @@ enum ExportTarget: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Label shown in the export menu.
-    var menuLabel: String {
-        switch self {
-        case .claudeCode: return "Claude Code"
-        case .agentsMD:   return "AGENTS.md (universal)"
-        case .generic:    return "Generic build pack"
-        }
-    }
-
-    /// Short label + faint detail for the "Export for…" fly-out.
-    var shortLabel: String {
+    var title: String {
         switch self {
         case .claudeCode: return "Claude Code"
         case .agentsMD:   return "AGENTS.md"
-        case .generic:    return "Generic"
+        case .generic:    return "Plain folder"
         }
     }
 
-    var menuDetail: String {
+    var detail: String {
         switch self {
-        case .claudeCode: return "CLAUDE.md"
-        case .agentsMD:   return "Codex · Cursor"
-        case .generic:    return "README.md"
+        case .claudeCode: return "CLAUDE.md, ready to start"
+        case .agentsMD:   return "Codex, Cursor and others"
+        case .generic:    return "README.md and files"
         }
     }
 
-    /// Suffix appended to the default folder name in the save panel.
+    /// Added to the folder name by the MCP export.
     var folderSuffix: String {
         switch self {
         case .claudeCode: return "-claude"
         case .agentsMD:   return "-agents"
         case .generic:    return "-pack"
         }
+    }
+
+    var exportTitle: String {
+        switch self {
+        case .claudeCode: return "Export to Claude Code"
+        case .agentsMD:   return "Export with AGENTS.md"
+        case .generic:    return "Export as a folder"
+        }
+    }
+
+    /// The one for the agent chosen in Settings → Agents.
+    static var preferred: ExportTarget {
+        let agent = UserDefaults.standard.string(forKey: "ai.defaultCLIAgent") ?? ""
+        return agent.isEmpty || agent == "claude" ? .claudeCode : .agentsMD
+    }
+}
+
+/// Where exports go: the folder used last, at first ~/Projects if there is one.
+enum ExportFolder {
+    static let key = "exportFolder"
+
+    static var initial: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let projects = home.appendingPathComponent("Projects", isDirectory: true)
+        return FileManager.default.fileExists(atPath: projects.path) ? projects : home.appendingPathComponent("Documents", isDirectory: true)
     }
 }
 
@@ -107,50 +122,72 @@ enum ContextPackExporter {
 
     // MARK: - Entry point
 
-    /// Shows a save panel, then writes the pack for the chosen target.
-    /// `goal` is the free-text project brief the user typed at export time
-    /// (what they want built); empty means "let the agent infer from materials".
-    /// Call from the main actor.
-    static func export(projectName: String, assets: [AssetItem], target: ExportTarget = .generic,
-                       goal: String = "", designLanguage: String = "", gitInit: Bool = false) {
-        let panel = NSSavePanel()
-        panel.title = "Export — \(target.menuLabel)"
-        panel.nameFieldStringValue = sanitized(projectName) + target.folderSuffix
-        panel.canCreateDirectories = true
-        panel.prompt = "Export"
+    struct Result {
+        let folder: URL
+        /// The pack is there, but it didn't become a Git repository.
+        var gitProblem: String?
+    }
 
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try writePack(to: url, projectName: projectName, assets: assets, target: target,
-                              goal: goal, designLanguage: designLanguage)
-                // Optionally turn the pack into a git repo with a first commit. A
-                // git failure shouldn't lose the export — warn but keep the folder.
-                if gitInit {
-                    do {
-                        try GitExporter.initRepo(at: url)
-                    } catch {
-                        let alert = NSAlert()
-                        alert.messageText = "Exported, but git init failed"
-                        alert.informativeText = error.localizedDescription
-                        alert.alertStyle = .warning
-                        alert.runModal()
-                    }
-                }
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            } catch {
-                let alert = NSAlert()
-                alert.messageText = "Export failed"
-                alert.informativeText = error.localizedDescription
-                alert.alertStyle = .warning
-                alert.runModal()
-            }
+    /// Writes the pack into a new folder inside `parent`. Never touches one that
+    /// is already there: the second export of "Ideas" becomes "ideas-2".
+    static func export(projectName: String, assets: [AssetItem], target: ExportTarget, goal: String,
+                       designLanguage: String, gitInit: Bool, into parent: URL) throws -> Result {
+        let folder = newFolder(named: sanitized(projectName), in: parent)
+        do {
+            try writePack(to: folder, projectName: projectName, assets: assets, target: target,
+                          goal: goal, designLanguage: designLanguage)
+        } catch {
+            // Ours and half written.
+            try? FileManager.default.removeItem(at: folder)
+            throw error
         }
+        var result = Result(folder: folder)
+        if gitInit {
+            do { try GitExporter.initRepo(at: folder) } catch { result.gitProblem = error.localizedDescription }
+        }
+        return result
+    }
+
+    static func newFolder(named name: String, in parent: URL) -> URL {
+        var folder = parent.appendingPathComponent(name, isDirectory: true)
+        var n = 2
+        while FileManager.default.fileExists(atPath: folder.path) {
+            folder = parent.appendingPathComponent("\(name)-\(n)", isDirectory: true)
+            n += 1
+        }
+        return folder
+    }
+
+    static func folderName(for projectName: String) -> String { sanitized(projectName) }
+
+    /// One line of what a pack will hold.
+    struct Entry: Identifiable {
+        let name: String
+        let detail: String
+        var isFolder = false
+        var id: String { name }
+    }
+
+    /// What `writePack` will write, for the preview.
+    static func contents(of assets: [AssetItem], target: ExportTarget, hasDesign: Bool) -> [Entry] {
+        let layout = Layout.of(target)
+        let live = assets.filter { !$0.isTrash && !$0.isDeleted }
+        func count(_ types: AssetType...) -> Int { live.count { types.contains($0.assetType) } }
+        let media = live.count { [.image, .gif, .video].contains($0.assetType) && !$0.relativeFilePath.isEmpty }
+
+        var entries = [Entry(name: layout.entryName, detail: "start here"), Entry(name: "context.md", detail: "every save")]
+        if hasDesign { entries.append(Entry(name: designFile, detail: "design language")) }
+        if media > 0 { entries.append(Entry(name: mediaDir, detail: "\(media)", isFolder: true)) }
+        if count(.codeSnippet) > 0 { entries.append(Entry(name: snippetsDir, detail: "\(count(.codeSnippet))", isFolder: true)) }
+        if count(.skill) > 0 { entries.append(Entry(name: String(layout.skillsDirLabel.dropLast()), detail: "\(count(.skill))", isFolder: true)) }
+        if count(.mcpServer) > 0 { entries.append(Entry(name: layout.mcpPathLabel, detail: "\(count(.mcpServer))")) }
+        entries.append(Entry(name: "manifest.json", detail: ""))
+        return entries
     }
 
     // MARK: - Pack writer (shared by all targets)
 
-    /// Writes a pack directly to `root` with no save panel. Used by the interactive
+    /// Writes a pack directly to `root`. Used by the dialog's
     /// `export(…)` above and by the MCP server (which already knows the destination).
     static func writePack(to root: URL, projectName: String, assets: [AssetItem], target: ExportTarget,
                           goal: String, designLanguage: String = "") throws {
@@ -641,7 +678,8 @@ enum ContextPackExporter {
             .replacingOccurrences(of: " ", with: "-")
             .unicodeScalars
             .filter { allowed.contains($0) }
-        let result = String(String.UnicodeScalarView(mapped))
+        // "Dark & neon" → "dark-neon", not "dark--neon".
+        let result = String(String.UnicodeScalarView(mapped)).replacingOccurrences(of: "-{2,}", with: "-", options: .regularExpression)
         return result.isEmpty ? "untitled" : result
     }
 

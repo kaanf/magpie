@@ -355,40 +355,6 @@ struct ToolbarIconFace: View {
     }
 }
 
-/// Lens capsule with a label (and optional leading glyph).
-struct ToolbarTextButton: View {
-    let title: String
-    var icon: String? = nil
-    let help: String
-    var pressed: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if let icon {
-                    Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                }
-                Text(title).font(.system(size: ToolbarMetrics.label, weight: .semibold))
-            }
-            .aquaSecondaryInk()
-            .padding(.horizontal, 14)
-            .frame(height: ToolbarMetrics.control)
-            .background {
-                if pressed {
-                    AquaPressed(shape: Capsule())
-                } else {
-                    AquaSecondary(shape: Capsule())
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.microAnimated)
-        .focusable(false)
-        .help(help)
-    }
-}
-
 // MARK: - Native toolbar experiment
 
 /// Experiment: macOS's own toolbar instead of the custom Golden Gate band.

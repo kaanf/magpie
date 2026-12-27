@@ -350,6 +350,7 @@ final class CardCanvasView: NSView {
             cards[id] = nil
         }
 
+        let radius = CardStyle.radius
         for item in newItems {
             let id = item.asset.id
             let card: CardLayer
@@ -363,6 +364,7 @@ final class CardCanvasView: NSView {
                 content.addSublayer(card)
                 cards[id] = card
             }
+            card.setRadius(radius)
             card.place(item.frame)
             card.configure(asset: item.asset, look: item.look, thumbnail: item.thumbnail,
                            dark: dark, themeChanged: themeChanged, backing: backing)
@@ -1015,7 +1017,6 @@ final class CardLayer: CALayer {
 
     private func commonInit() {
         anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        body.cornerRadius = CardStyle.radius
         body.cornerCurve = .continuous
         body.masksToBounds = true
         image.contentsGravity = .resizeAspectFill
@@ -1043,6 +1044,12 @@ final class CardLayer: CALayer {
     }
 
     // MARK: Geometry
+
+    func setRadius(_ radius: CGFloat) {
+        guard body.cornerRadius != radius else { return }
+        body.cornerRadius = radius
+        ring?.cornerRadius = radius + CardStyle.frameWidth
+    }
 
     /// Sets the real frame (no animation; called inside a disabled transaction).
     func place(_ frame: CGRect) {
@@ -1199,7 +1206,7 @@ final class CardLayer: CALayer {
 
     private func makeRing() -> CALayer {
         let ring = CALayer()
-        ring.cornerRadius = CardStyle.radius + CardStyle.frameWidth
+        ring.cornerRadius = body.cornerRadius + CardStyle.frameWidth
         ring.cornerCurve = .continuous
         ring.borderWidth = CardStyle.frameWidth
         insertSublayer(ring, at: 0)

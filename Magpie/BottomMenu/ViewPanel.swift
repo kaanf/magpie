@@ -20,22 +20,21 @@ struct ViewPanel: View {
     private static let labelWidth: CGFloat = 70
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             if libraries.count > 1 {
                 row("Library") { libraryPicker }
             }
             row("Columns") {
                 ColumnsSlider(range: GridColumns.range, onChange: onColumns)
             }
+            // The words, not their capsules, line up with the other rows.
             row("Show") {
-                TextChoices(options: SidebarCategory.allCases, selection: options.category, title: \.rawValue) { category in
-                    withAnimation(MagpieTheme.uiMotion) { options.category = category }
-                }
+                Segments(options: SidebarCategory.allCases.map { ($0.rawValue, $0) }, selection: $options.category)
+                    .padding(.leading, -ControlMetrics.choiceInset)
             }
             row("Sort") {
-                TextChoices(options: SortOrder.allCases, selection: options.sort, title: \.rawValue) { sort in
-                    withAnimation(MagpieTheme.uiMotion) { options.sort = sort }
-                }
+                Segments(options: SortOrder.allCases.map { ($0.rawValue, $0) }, selection: $options.sort)
+                    .padding(.leading, -ControlMetrics.choiceInset)
             }
             row("Color") {
                 ColorDots(selected: options.color) { color in
@@ -43,9 +42,9 @@ struct ViewPanel: View {
                 }
             }
             row("Theme") {
-                TextChoices(options: [ThemeMode.system, .light, .dark], selection: ThemeStore.shared.mode, title: \.shortTitle) {
-                    ThemeStore.shared.setMode($0)
-                }
+                Segments(options: [ThemeMode.system, .light, .dark].map { ($0.shortTitle, $0) },
+                         selection: Binding { ThemeStore.shared.mode } set: { ThemeStore.shared.setMode($0) })
+                    .padding(.leading, -ControlMetrics.choiceInset)
             }
 
             Rectangle()
@@ -80,58 +79,18 @@ struct ViewPanel: View {
             control()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 20)
+        .frame(height: ControlMetrics.control)
     }
 
     private var libraryPicker: some View {
-        Menu {
+        PopUpMenu(title: libraries.first { $0.id == activeLibraryID }?.name ?? "Library") {
             ForEach(libraries) { library in
                 Toggle(library.name, isOn: Binding(
                     get: { library.id == activeLibraryID },
                     set: { _ in onLibrary(library) }
                 ))
             }
-        } label: {
-            Text(libraries.first { $0.id == activeLibraryID }?.name ?? "Library")
-                .font(.system(size: FloatingMetrics.panelText, weight: .medium))
         }
-        .menuStyle(.borderlessButton)
-        .tint(MagpieTheme.floatingInk)
-        .fixedSize()
-    }
-}
-
-/// Words side by side, the chosen one on a soft pill.
-private struct TextChoices<Option: Hashable>: View {
-    let options: [Option]
-    let selection: Option
-    let title: KeyPath<Option, String>
-    private let inset: CGFloat = 8
-    let onSelect: (Option) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.self) { option in
-                let isSelected = option == selection
-                Button { onSelect(option) } label: {
-                    Text(option[keyPath: title])
-                        .fontWeight(.medium)
-                        .foregroundStyle(isSelected ? MagpieTheme.floatingInk : MagpieTheme.floatingMuted)
-                        .fixedSize()
-                        .padding(.horizontal, inset)
-                        .frame(height: 24)
-                        .background {
-                            if isSelected { Capsule().fill(MagpieTheme.floatingHighlight) }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .focusable(false)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        // The words, not their pills, line up with the other rows.
-        .padding(.leading, -inset)
     }
 }
 
@@ -141,54 +100,14 @@ private struct ColumnsSlider: View {
     let onChange: (Int) -> Void
 
     private let columns = GridColumns.shared
-    private static let knob: CGFloat = 16
 
     var body: some View {
-        let value = min(range.upperBound, max(range.lowerBound, Int(columns.count)))
-        HStack(spacing: 12) {
-            GeometryReader { geometry in
-                let travel = max(1, geometry.size.width - Self.knob)
-                let steps = CGFloat(range.count - 1)
-                let x = travel * CGFloat(value - range.lowerBound) / steps
-                ZStack(alignment: .leading) {
-                    Capsule().fill(MagpieTheme.floatingTrack).frame(height: 3)
-                    Capsule().fill(MagpieTheme.floatingInk).frame(width: x + Self.knob / 2, height: 3)
-                    Circle()
-                        .fill(Color.white)
-                        .strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5)
-                        .elevation(.low)
-                        .frame(width: Self.knob, height: Self.knob)
-                        .offset(x: x)
-                }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    let step = ((drag.location.x - Self.knob / 2) / travel * steps).rounded()
-                    let picked = range.lowerBound + Int(min(steps, max(0, step)))
-                    if picked != Int(columns.count) { onChange(picked) }
-                })
-            }
-            .frame(height: Self.knob)
-            Text("\(value)")
-                .fontWeight(.medium)
-                .monospacedDigit()
-                .foregroundStyle(MagpieTheme.floatingInk)
-                .frame(minWidth: 16, alignment: .trailing)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Columns")
-        .accessibilityValue("\(value)")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: onChange(min(range.upperBound, value + 1))
-            case .decrement: onChange(max(range.lowerBound, value - 1))
-            @unknown default: break
-            }
-        }
+        StepSlider(name: "Columns", value: Binding { columns.count } set: { onChange(Int($0)) },
+                   range: Double(range.lowerBound)...Double(range.upperBound), width: 192)
     }
 }
 
-private extension ThemeMode {
+extension ThemeMode {
     var shortTitle: String {
         switch self {
         case .system: return "Auto"

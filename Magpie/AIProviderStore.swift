@@ -183,6 +183,9 @@ final class AIProviderStore {
 /// Performs a lightweight authenticated request to confirm the key works and to
 /// pull the available model list. Read-only (`GET`), 15s timeout.
 enum ProviderConnectionService {
+    /// The failure that asks for another key.
+    static let keyRejected = "Invalid or unauthorized API key"
+
     static func test(provider: AIProvider, key: String, baseURL: String) async -> ConnectionResult {
         let base = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
 
@@ -215,7 +218,9 @@ enum ProviderConnectionService {
             case 200:
                 return .success(models: parseModels(data, kind: provider.kind))
             case 401, 403:
-                return .failure("Invalid or unauthorized API key")
+                return .failure(keyRejected)
+            case 400 where provider.kind == .gemini:   // its answer to a wrong key
+                return .failure(keyRejected)
             case 404:
                 return .failure("Endpoint not found (check base URL)")
             default:

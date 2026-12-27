@@ -31,6 +31,56 @@ enum DebugSeed {
     /// any provider or network, so the inspector's states can be looked at.
     static let fakesAI = storeDirectory != nil && ProcessInfo.processInfo.environment["MAGPIE_FAKE_AI"] == "1"
 
+    static func fakeDesignLanguage(_ name: String) -> String {
+        """
+        # \(name) — Design Language
+        Calm, bright and precise. Large quiet surfaces carry one saturated accent, and photographs do the talking.
+
+        ## Colour palette
+        | Role | Hex | Usage |
+        |---|---|---|
+        | Background | #F6F4EF | Page background |
+        | Surface | #FFFFFF | Cards and sheets |
+        | Text | #16181D | Headings and body |
+        | Muted text | #6B7078 | Captions |
+        | Primary accent | #E4572E | Buttons, links |
+        | Border | #DDD8CE | Hairlines |
+
+        ## Typography
+        - **Feel:** Geometric sans with a serif display for contrast.
+        - **Scale:** 48/32/24/18/16/14 px, line height 1.1 to 1.5.
+
+        ## Layout & spacing
+        - **Grid:** Twelve columns, 24 px gutters.
+
+        ## Shape & depth
+        - **Corners:** 4 px on inputs, 12 px on cards.
+
+        ## Components & patterns
+        - **Buttons:** Solid accent, 12 px radius.
+
+        ## Do / Don't
+        - **Do** leave room around pictures. **Don't** fill every gap.
+        - **Do** use one accent. **Don't** mix gradients.
+
+        ## Design tokens
+        ```css
+        :root {
+          --color-bg: #F6F4EF;
+          --font-heading: "New York", serif;
+          --font-body: "Helvetica Neue", sans-serif;
+          --space-1: 8px;
+          --space-2: 16px;
+          --space-3: 24px;
+          --space-4: 48px;
+          --radius-sm: 4px;
+          --radius-md: 12px;
+          --radius-lg: 24px;
+        }
+        ```
+        """
+    }
+
     static func fakeVariation(of image: Data) async throws -> Data {
         try await Task.sleep(for: .seconds(Double.random(in: 4...8)))
         guard let source = CIImage(data: image),

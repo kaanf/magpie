@@ -91,7 +91,7 @@ struct PlaceCard<Preview: View>: View {
                 HStack(spacing: 8) {
                     if let emoji { Text(emoji).font(.system(size: 16)) }
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(MagpieTheme.floatingInk)
                     Spacer(minLength: 8)
                     Text(detail)
