@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+#### ✨ Inspector and AI
+- **A clearer inspector.** Prompt, organizing and file details in separate groups.
+- **Variations your way.** Say what should change, how much and how many; the
+  original and its variations then stand side by side.
+- **Describe image** can be stopped, and Undo brings the old prompt back.
+- **OpenAI, Gemini and xAI** variations use the providers' current image models
+  and now start from your picture with all three.
+
 #### ⌨️ Keyboard and selection
 - **Select cards.** ⌘-click, ⇧-click or the arrow keys; ⌘A selects everything.
 - **Space previews** the selected cards with Quick Look, Return opens, ⌘C
@@ -19,6 +27,15 @@
 - ⌘F puts the cursor in the search field again.
 - Zoom In has a key you can press on Turkish keyboards: ⌘*.
 - Magpie always starts with its window open.
+- **Smoother.** Changing pages, holding → in the viewer and the first dust
+  effect drop far fewer frames.
+- The inspector no longer jumps while you scroll over the tags, and a long one
+  fades out at its ends instead of being cut off.
+- Emoji of a collection are picked in Magpie's own panel, with search and recent
+  ones, instead of the Mac's emoji window, which opened abruptly and at times
+  answered late.
+- Naming a collection: the emoji button has the right pointer and no white box,
+  and the "already have a collection" hint no longer covers the name.
 
 ## [0.1.19] — 2026-12-27
 

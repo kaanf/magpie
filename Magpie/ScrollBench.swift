@@ -2,12 +2,13 @@
 //  ScrollBench.swift
 //  Magpie
 //
-//  Scroll benchmark harness — compiled only with `-D SCROLLBENCH`.
+//  Scroll benchmark harness — runs by itself only with `-D SCROLLBENCH`; the
+//  full bench (DetailBench) borrows its flicks in DEBUG.
 //  Feeds trackpad-like scroll-wheel events (gesture + momentum phases) into the
 //  main window, and counts late frames with a display link while scrolling.
 //
 
-#if SCROLLBENCH
+#if DEBUG || SCROLLBENCH
 import AppKit
 import QuartzCore
 
@@ -16,6 +17,7 @@ final class ScrollBench: NSObject {
     static let shared = ScrollBench()
 
     private var window: NSWindow?
+    private var target: NSPoint?
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private var measuring = false
@@ -52,6 +54,16 @@ final class ScrollBench: NSObject {
         }
     }
 
+    /// A few flicks down and back up in `window`, for the full bench.
+    /// `point`: where the pointer would be, in the window; its middle otherwise.
+    func flicks(_ count: Int, in window: NSWindow, at point: NSPoint? = nil, back: Bool = true) async {
+        self.window = window
+        target = point
+        for _ in 0..<count { await flick(down: true) }
+        guard back else { return }
+        for _ in 0..<count { await flick(down: false) }
+    }
+
     /// One pass = 10 flicks down, then 10 flicks up.
     private func passes(_ n: Int) async {
         for _ in 0..<n {
@@ -84,8 +96,10 @@ final class ScrollBench: NSObject {
     private func send(delta: Double, phase: Int64, momentum: Int64) {
         guard let window, let content = window.contentView else { return }
         let rectInWindow = content.convert(content.bounds, to: nil)
-        let center = NSPoint(x: rectInWindow.midX, y: rectInWindow.midY - 40)
-        let screenPoint = window.convertPoint(toScreen: center)
+        let center = target ?? NSPoint(x: rectInWindow.midX, y: rectInWindow.midY - 40)
+        // The event has no window, so what it says is taken as the place in the
+        // window it is sent to: no conversion to the screen.
+        let screenPoint = center
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                wheel1: Int32(delta.rounded()), wheel2: 0, wheel3: 0) else { return }

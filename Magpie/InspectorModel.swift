@@ -14,20 +14,28 @@ import SwiftData
 final class InspectorModel {
     private(set) var colorHexes: [String] = []
     private(set) var fileSize: String?
-    private(set) var isDescribing = false
-    private(set) var isGenerating = false
+    /// The asset AI is writing a prompt for; may no longer be the open one.
+    private(set) var describingID: UUID?
     private(set) var isTagging = false
-    /// Result or error of the last AI action, shown above the main button.
+    /// Error of the last description, shown under the prompt.
     private(set) var message: String?
+    /// Providers that can be used right now (see `refreshProviders`).
+    private(set) var canDescribe = false
+    private(set) var imageProviders: [AIProvider] = []
+    var isConnected: Bool { canDescribe || !imageProviders.isEmpty }
+
+    /// The prompt a description replaced.
+    private var replaced: (id: UUID, prompt: String)?
 
     @ObservationIgnored private var asset: AssetItem?
-    @ObservationIgnored private var messageID = 0
+    @ObservationIgnored private var describing: Task<Void, Never>?
 
     static let colorCount = 8
 
     func load(_ asset: AssetItem) {
         self.asset = asset
         message = nil
+        replaced = nil
         loadColors(of: asset)
         loadFileSize(of: asset)
     }
@@ -66,20 +74,56 @@ final class InspectorModel {
 
     // MARK: - AI
 
+    /// Which providers are set up. Not on every page: it asks the Keychain.
+    func refreshProviders() {
+        canDescribe = AIClient.canChat
+        imageProviders = AIClient.imageProviders
+    }
+
+    static func openAISettings() {
+        NotificationCenter.default.post(name: .magpieOpenSettings, object: SettingsTab.providers)
+    }
+
     /// Asks the default provider to describe the image as a prompt.
     func describe() {
-        guard let asset, !isDescribing else { return }
-        isDescribing = true
+        guard let asset, describingID == nil else { return }
+        describingID = asset.id
         message = nil
-        Task {
-            defer { isDescribing = false }
-            do {
-                asset.prompt = try await AIClient.describePrompt(for: asset)
-            } catch {
-                show(error)
+        replaced = nil
+        describing = Task {
+            let result: Result<String, Error>
+            do { result = .success(try await AIClient.describePrompt(for: asset)) } catch { result = .failure(error) }
+            // Stopped: another description may already be running.
+            guard !Task.isCancelled else { return }
+            describingID = nil
+            let isOpen = self.asset === asset
+            switch result {
+            case .success(let prompt):
+                if isOpen { replaced = (asset.id, asset.prompt) }
+                if asset.modelContext != nil { asset.prompt = prompt }
+            case .failure(let error):
+                if isOpen { message = error.localizedDescription }
             }
         }
     }
+
+    func stopDescribing() {
+        describing?.cancel()
+        describingID = nil
+    }
+
+    func canUndoDescription(of asset: AssetItem) -> Bool { replaced?.id == asset.id }
+
+    func undoDescription() {
+        guard let asset, let replaced, replaced.id == asset.id else { return }
+        asset.prompt = replaced.prompt
+        self.replaced = nil
+    }
+
+    /// The prompt is edited by hand: going back would lose that.
+    func forgetDescription() { replaced = nil }
+
+    func forgetMessage() { message = nil }
 
     /// A vision model looks at the image; words from the name and the prompt
     /// stand in when there is no provider, it fails, or this isn't an image.
@@ -95,56 +139,6 @@ final class InspectorModel {
             defer { isTagging = false }
             let tags = try? await AIClient.suggestTags(for: asset)
             asset.addTags(tags ?? asset.tagsFromWords())
-        }
-    }
-
-    /// One AI variation of the image, saved next to it (same collections and
-    /// prompt, tagged "variation").
-    func generateVariation(into context: ModelContext) {
-        guard let asset, !isGenerating else { return }
-        isGenerating = true
-        message = nil
-        Task {
-            defer { isGenerating = false }
-            do {
-                let data = try await AIClient.generateVariation(of: asset)
-                guard let image = NSImage(data: data) else { throw AIError.badResponse }
-                let title = asset.title.isEmpty ? "Variation" : "\(asset.title) variation"
-                guard let path = await FileManagerHelper.saveImageDataAsync(
-                    image.pngData() ?? data, baseName: title, ext: "png") else { throw AIError.badResponse }
-                let size = image.pixelSize
-                let variation = AssetItem(
-                    title: title,
-                    relativeFilePath: path,
-                    prompt: asset.prompt,
-                    imageWidth: size.width,
-                    imageHeight: size.height,
-                    typeRaw: AssetType.image.rawValue,
-                    collectionNames: asset.collectionNames,
-                    tags: asset.tags
-                )
-                variation.addTags(["variation"])
-                context.insert(variation)
-                ColorIndexer.shared.ensureColors(for: variation)
-                show("Variation added to your library")
-            } catch {
-                show(error)
-            }
-        }
-    }
-
-    private func show(_ error: Error) {
-        message = (error as? AIError)?.errorDescription ?? error.localizedDescription
-    }
-
-    /// Good news goes away by itself; errors stay until the next action.
-    private func show(_ text: String) {
-        message = text
-        messageID += 1
-        let id = messageID
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            if id == messageID, message == text { message = nil }
         }
     }
 }

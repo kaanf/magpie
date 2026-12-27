@@ -25,8 +25,19 @@ enum MenuIcon: String {
     case share = "square.and.arrow.up"
     case trash = "trash"
     case inspector = "sidebar.right"
+    case again = "arrow.clockwise"
     case generate = "sparkles"
     case visit = "safari"
+    // Groups of the emoji panel.
+    case recent = "clock"
+    case people = "hand.wave"
+    case nature = "leaf"
+    case food = "fork.knife"
+    case travel = "airplane"
+    case activities = "soccerball"
+    case objects = "lightbulb"
+    case symbols = "heart"
+    case flags = "flag"
 }
 
 struct MenuGlyph: View {

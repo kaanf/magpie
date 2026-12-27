@@ -81,6 +81,7 @@ enum LibraryArchive {
             if !asset.prompt.isEmpty { entry["prompt"] = asset.prompt }
             if !asset.notes.isEmpty { entry["notes"] = asset.notes }
             if !asset.tags.isEmpty { entry["tags"] = asset.tags }
+            if let original = asset.variationOf { entry["variationOf"] = original.uuidString }
             if let name = asset.collectionName { entry["collectionName"] = name }
             if !asset.collectionNames.isEmpty { entry["collectionNames"] = asset.collectionNames }
             if let lang = asset.codeLanguage { entry["codeLanguage"] = lang }
@@ -180,6 +181,9 @@ enum LibraryArchive {
         }
 
         if let assets = manifest["assets"] as? [[String: Any]] {
+            // Imported assets get new ids; variations have to follow their original.
+            var imported: [(asset: AssetItem, original: String?)] = []
+            var newIDs: [String: UUID] = [:]
             for entry in assets {
                 var relativePath = ""
                 if let file = entry["file"] as? String {
@@ -210,6 +214,14 @@ enum LibraryArchive {
                 )
                 asset.isTrash = entry["isTrash"] as? Bool ?? false
                 context.insert(asset)
+                if let id = entry["id"] as? String { newIDs[id] = asset.id }
+                imported.append((asset, entry["variationOf"] as? String))
+            }
+            // An original that isn't in the archive still keeps its variations together.
+            for case let (asset, original?) in imported {
+                let id = newIDs[original] ?? UUID()
+                newIDs[original] = id
+                asset.variationOf = id
             }
         }
 

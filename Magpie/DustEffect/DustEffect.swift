@@ -432,6 +432,24 @@ final class DustOverlayView: NSView {
 final class DustRenderer {
     static let shared: DustRenderer? = DustRenderer()
 
+    /// Builds the shaders ahead of the first dust, off the main thread: made on
+    /// the spot they froze the window for ~100 ms (measured). Metal keeps them,
+    /// so `shared` finds them ready.
+    static func warmUp() {
+        Task.detached(priority: .utility) {
+            buildShaders()
+            await MainActor.run { _ = DustRenderer.shared }
+        }
+    }
+
+    nonisolated private static func buildShaders() {
+        guard let device = MTLCreateSystemDefaultDevice(), let library = device.makeDefaultLibrary() else { return }
+        for name in library.functionNames {
+            guard let function = library.makeFunction(name: name), function.functionType == .kernel else { continue }
+            _ = try? device.makeComputePipelineState(function: function)
+        }
+    }
+
     let device: MTLDevice
     let queue: MTLCommandQueue
     let loader: MTKTextureLoader

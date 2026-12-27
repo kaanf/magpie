@@ -14,7 +14,7 @@ struct ViewerPages {
 
     private var index: Int? {
         guard let current else { return nil }
-        return assets.firstIndex { $0.id == current.id }
+        return assets.firstIndex { $0 === current }
     }
 
     var previous: AssetItem? { neighbor(-1) }

@@ -496,13 +496,8 @@ struct ContentView: View {
     @AppStorage("screenshotHotKeyCode") private var screenshotHotKeyCode = 26
     @AppStorage("screenshotHotKeyModifiers") private var screenshotHotKeyModifiers = 768
 
-    @Namespace private var galleryNamespace
-
-    // Lives here (not in GalleryGridView) only because the viewer open/close
-    // animation below is keyed on it. Category, search, column count and the
-    // import dialog are gallery-only state and live in GalleryGridView, so
-    // changing them doesn't re-render (and re-filter) from the root.
-    @State private var selectedAsset: AssetItem?
+    // What only the gallery uses (the open asset, category, search, columns…)
+    // is state of GalleryGridView: a change here re-filters the whole library.
 
     /// Assets that belong to the active library. Before the first library is
     /// seeded (activeID == nil) nothing is hidden, so the app never looks empty.
@@ -522,11 +517,7 @@ struct ContentView: View {
             ZStack {
                 MagpieTheme.page
 
-                GalleryGridView(
-                    assets: assets,
-                    selectedAsset: $selectedAsset,
-                    animationNamespace: galleryNamespace
-                )
+                GalleryGridView(assets: assets)
             }
             // Zoom recipe: lay out at the inverse size, scale up to fill, then pin
             // to the real size. This makes the whole UI reflow (not just blur).

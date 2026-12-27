@@ -71,6 +71,10 @@ final class AssetItem {
     // LibraryManager.adoptOrphans).
     var libraryID: UUID? = nil
 
+    /// The picture this one was made from by AI (always the first of the family,
+    /// never another variation). Optional so older stores migrate cleanly.
+    var variationOf: UUID? = nil
+
     // Soft-delete flag (set before modelContext.delete so animations finish cleanly)
     var isDeleted: Bool = false
 

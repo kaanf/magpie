@@ -184,6 +184,8 @@ extension MagpieTheme {
     /// The row under the pointer.
     static let floatingHighlight = adaptive(light: Color.black.opacity(0.07), dark: Color.white.opacity(0.10))
     static let floatingDivider = fg(0.10)
+    /// Small buttons and chosen segments lying on a panel.
+    static let raised = adaptive(light: .white, dark: Color.white.opacity(0.17))
     static let floatingTrack = adaptive(light: Color(red: 220/255, green: 220/255, blue: 223/255), dark: Color.white.opacity(0.18))
 
     /// Tooltips, notices and the main button of a page.

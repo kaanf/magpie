@@ -31,6 +31,8 @@ final class DetailBench: NSObject {
     private var phase = "idle"
     private var phaseStart: CFTimeInterval = 0
     private var lateLog: [String] = []
+    /// The full bench lists every late frame.
+    private var logsAll = false
 
     private struct Tally {
         var frames = 0
@@ -90,7 +92,7 @@ final class DetailBench: NSObject {
         if gap > expected * 1.5 {
             t.hitches += 1
             t.hitchMs += (gap - expected) * 1000
-            if phase.hasPrefix("close") || phase.hasPrefix("open") || phase.hasPrefix("insp") {
+            if logsAll || phase.hasPrefix("close") || phase.hasPrefix("open") || phase.hasPrefix("insp") {
                 lateLog.append(String(format: "%@ +%.0fms gap %.0fms", phase, (now - phaseStart) * 1000, gap * 1000))
             }
         }
@@ -121,6 +123,20 @@ final class DetailBench: NSObject {
             try? await Task.sleep(for: .seconds(1))
             finish()
         }
+    }
+
+    /// Any scenario by name (`-debugOpenMenu fullBench`, GalleryGridView).
+    func beginRun() async {
+        try? await Task.sleep(for: .seconds(4))
+        logsAll = true
+        if let view = NSApp.mainWindow?.contentView ?? NSApp.windows.first?.contentView { start(in: view) }
+    }
+
+    func step(_ name: String, _ seconds: Double = 0.9, _ action: () async -> Void) async {
+        begin(name)
+        await action()
+        try? await Task.sleep(for: .seconds(seconds))
+        end()
     }
 
     /// The scripted run. `open` / `close` drive the gallery's selection.

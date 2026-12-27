@@ -12,13 +12,15 @@ import SwiftUI
 struct HintPill: View {
     let text: String
 
+    static let height: CGFloat = 34
+
     var body: some View {
         Text(text)
             .font(.system(size: FloatingMetrics.panelText))
             .foregroundStyle(MagpieTheme.onInverted)
             .fixedSize()
             .padding(.horizontal, 16)
-            .frame(height: 34)
+            .frame(height: Self.height)
             .invertedSurface(Capsule())
     }
 }

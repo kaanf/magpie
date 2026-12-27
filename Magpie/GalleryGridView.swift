@@ -64,6 +64,8 @@ enum RenameTarget {
 /// The panel standing above the bottom menu.
 private enum BottomPanel {
     case view, add
+    /// While a new collection is being named.
+    case emoji
 }
 
 /// Dropped on "New": goes in once the collection has a name.
@@ -85,8 +87,8 @@ struct GalleryGridView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.displayScale) private var displayScale
     let assets: [AssetItem]
-    @Binding var selectedAsset: AssetItem?
-    let animationNamespace: Namespace.ID
+    /// Open in the viewer. Paging must not re-filter the library in ContentView.
+    @State private var selectedAsset: AssetItem?
 
     // State only this screen uses lives here, not in ContentView: a change to it
     // then re-renders the gallery alone instead of the whole window (which also
@@ -106,6 +108,8 @@ struct GalleryGridView: View {
     @State private var openPanel: BottomPanel?
     /// The bottom menu asks for an address or a name.
     @State private var creating: CreateKind?
+    /// Of the collection being named.
+    @State private var newEmoji: String?
     /// Waiting for the "delete permanently?" confirmation.
     @State private var assetsToDelete: [AssetItem] = []
     @State private var showDeleteConfirmation = false
@@ -136,6 +140,7 @@ struct GalleryGridView: View {
     @Query(sort: \Board.dateModified, order: .reverse) private var allBoards: [Board]
     @State private var openBoard: Board?
     @State private var isInspectorOpen = false
+    @State private var variations = VariationMaker()
     /// The viewer was opened from the one selected card.
     @State private var viewerFollowsSelection = false
     @State private var boardLibraryOpen = false
@@ -220,7 +225,7 @@ struct GalleryGridView: View {
         if options.color != nil { fields.insert(.colors) }
 
         let key = GalleryDerivedCache.FilterKey(
-            signature: GalleryDerivedCache.signature(of: assets, fields: fields),
+            signature: derived.signature(of: assets, fields: fields),
             options: options,
             query: query
         )
@@ -274,6 +279,7 @@ struct GalleryGridView: View {
                         takesKeys: cardMenu == nil && !showShortcuts && !showSettings && !showDeleteConfirmation,
                         onOpen: { selectedAsset = $0 },
                         onInspector: { toggleInspector() },
+                        variations: variations,
                         onCollections: { point in
                             guard let asset = selectedAsset else { return }
                             withAnimation(MagpieTheme.menuMotion) { cardMenu = .membership(asset, point: point) }
@@ -295,13 +301,12 @@ struct GalleryGridView: View {
                 contextMenuOverlay(target)
             }
 
-            // Where the emoji window points while a collection gets a new one.
+            // A collection gets another emoji, picked where its menu was.
             if let target = emojiTarget {
-                EmojiPicker(isPresented: Binding { emojiTarget != nil } set: { if !$0 { emojiTarget = nil } }) {
-                    setEmoji($0, of: target.name)
+                menuLayer(at: target.point, dismiss: { closeEmojiPanel() }) { _ in
+                    EmojiPanel(onPick: { setEmoji($0, of: target.name); closeEmojiPanel() }, onClose: { closeEmojiPanel() })
                 }
-                .frame(width: 1, height: 1)
-                .position(target.point)
+                .zIndex(12)
             }
 
             // Right-click menu of a collection / board card.
@@ -487,12 +492,14 @@ struct GalleryGridView: View {
                     open: { selectedAsset = first },
                     close: { selectedAsset = nil }
                 )
+            case "fullBench": Task { await runFullBench() }
             case "inspectorBench":
                 let first = visibleAssets.first { $0.assetType == .image } ?? visibleAssets.first
                 DetailBench.shared.runInspector(open: { selectedAsset = first }, close: { selectedAsset = nil })
             default: break
             }
             #endif
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { DustRenderer.warmUp() }
             // Make sure a library exists and is active before any seeding below,
             // so new collection objects get stamped with the right library.
             LibraryManager.ensureActive(context: modelContext)
@@ -578,7 +585,9 @@ struct GalleryGridView: View {
         }
     }
 
-    private static let pageTransition = AnyTransition.opacity.combined(with: .offset(y: 10))
+    /// A fade only: with a 10 pt slide SwiftUI painted the arriving page again in
+    /// every frame, and the change ran at ~20 fps (measured).
+    private static let pageTransition = AnyTransition.opacity
 
     /// The one way to another page, so everything tied to the last one goes.
     private func show(_ tab: MainTab, collection: String? = nil) {
@@ -720,7 +729,7 @@ struct GalleryGridView: View {
 
             VStack(spacing: FloatingMetrics.gap) {
                 LibraryNotice(undo: undo)
-                if selectedAsset == nil, creating == nil { panel }
+                if selectedAsset == nil, creating == nil || openPanel == .emoji { panel }
                 BottomMenu(isViewing: selectedAsset != nil, isCreating: creating != nil, selection: selection, drag: drag, undo: undo, search: search) {
                     PlacesMenu(
                         tab: selectedTab,
@@ -762,8 +771,9 @@ struct GalleryGridView: View {
                     CollectionDropSpots(drag: drag, collections: dropCollections)
                 } create: {
                     if let creating {
-                        CreateField(kind: creating, takenNames: collectionNames,
-                                    onCancel: { stopCreating() }, onCreate: { create(creating, $0, emoji: $1) })
+                        CreateField(kind: creating, takenNames: collectionNames, emoji: $newEmoji,
+                                    isPickingEmoji: Binding { openPanel == .emoji } set: { openPanel = $0 ? .emoji : nil },
+                                    onCancel: { stopCreating() }, onCreate: { create(creating, $0, emoji: newEmoji) })
                     }
                 }
                 .environment(\.searchResultCount, visibleAssets.count)
@@ -804,6 +814,8 @@ struct GalleryGridView: View {
                         onSkill: { showSkillSheet = true },
                         onMCPServer: { showMCPServerSheet = true }
                     )
+                case .emoji:
+                    EmojiPanel(onPick: { newEmoji = $0; toggle(.emoji) }, onClose: { toggle(.emoji) })
                 }
             }
             .transition(Self.panelTransition)
@@ -835,6 +847,8 @@ struct GalleryGridView: View {
     }
 
     private func closePanels() {
+        // Only the emoji panel: the name being typed stays.
+        if openPanel == .emoji { return toggle(.emoji) }
         withAnimation(MagpieTheme.menuMotion) {
             openPanel = nil
             if showsSearchPanel { search.close() }
@@ -1346,13 +1360,22 @@ struct GalleryGridView: View {
     }
 
     /// Undo puts new saves in the trash.
-    private func noteAdded(_ assets: [AssetItem], _ text: String) {
+    private func noteAdded(_ assets: [AssetItem], _ text: String, onUndo: @escaping () -> Void = {}) {
         try? modelContext.save()    // autosave can take 10+ s
         undo.note(text) {
             for asset in assets where asset.modelContext != nil && !asset.isDeleted {
                 asset.isTrash = true
                 TrashCleaner.noteTrashed(asset.id)
             }
+            onUndo()
+        }
+    }
+
+    private func noteVariations(_ made: [AssetItem], of original: AssetItem) {
+        noteAdded(made, made.count == 1 ? "1 variation saved" : "\(made.count) variations saved") {
+            // The open one has just gone: back to what it was made from.
+            guard let open = selectedAsset, made.contains(where: { $0 === open }) else { return }
+            selectedAsset = original.modelContext == nil || original.isTrash ? nil : original
         }
     }
 
@@ -1367,6 +1390,7 @@ struct GalleryGridView: View {
         contentsOfNewCollection = contents
         withAnimation(MagpieTheme.menuMotion) {
             openPanel = nil
+            newEmoji = nil
             creating = kind
         }
     }
@@ -1374,6 +1398,7 @@ struct GalleryGridView: View {
     private func stopCreating() {
         guard creating != nil else { return }
         contentsOfNewCollection = .init()
+        if openPanel == .emoji { openPanel = nil }
         creating = nil
     }
 
@@ -1508,6 +1533,10 @@ struct GalleryGridView: View {
         }
     }
 
+    private func closeEmojiPanel() {
+        withAnimation(MagpieTheme.menuMotion) { emojiTarget = nil }
+    }
+
     private func dismissCardMenu() {
         withAnimation(MagpieTheme.menuMotion) { cardMenu = nil }
     }
@@ -1515,6 +1544,7 @@ struct GalleryGridView: View {
     private func cardMenuEntries(_ target: CardMenuTarget) -> [MenuEntry] {
         switch target {
         case .collection(let name, _):
+            let _ = EmojiCatalog.shared.load()
             let items = assets(inCollection: name)
             let exports: [MenuEntry] = ExportTarget.allCases.map { exportTarget in
                 .action(exportTarget.shortLabel, detail: exportTarget.menuDetail) {
@@ -1556,7 +1586,7 @@ struct GalleryGridView: View {
     private func emojiEntries(of name: String, at point: CGPoint) -> [MenuEntry] {
         let emoji = emoji(of: name)
         let choose = MenuEntry.action(emoji == nil ? "Add emoji…" : "Change emoji…", detail: emoji) {
-            emojiTarget = EmojiTarget(name: name, point: point)
+            withAnimation(MagpieTheme.menuMotion) { emojiTarget = EmojiTarget(name: name, point: point) }
         }
         guard emoji != nil else { return [choose] }
         return [choose, .action("Remove emoji") { setEmoji(nil, of: name) }]
@@ -1769,6 +1799,7 @@ extension GalleryGridView {
     @ViewBuilder
     private var selectionLayer: some View {
         let _ = (drag.onDrop = { dropped($0, on: $1) })
+        let _ = (variations.onSaved = { noteVariations($1, of: $0) })
         if let target = selectionMenu {
             menuLayer(at: target.point, above: target.collectionsOnly, dismiss: { dismissSelectionMenu() }) { submenuOnLeft in
                 SelectionMenuView(
@@ -1840,6 +1871,11 @@ extension GalleryGridView {
             if !AssetIngest.ingestPasteboard(.general, to: currentCollection, into: modelContext) {
                 undo.note("Nothing to paste")
             }
+            return
+        }
+        // Its notice also stands over the open viewer.
+        if command == .undo, selectedAsset != nil, !showSettings, !showDeleteConfirmation {
+            undo.undoLast()
             return
         }
         guard !gridIsCovered else { return }
@@ -2151,3 +2187,210 @@ private struct BoardBackdrop: View {
             .ignoresSafeArea()
     }
 }
+
+#if DEBUG
+extension GalleryGridView {
+    /// `-debugOpenMenu fullBench`: every scenario of the library and the viewer
+    /// once, late frames counted for each (DetailBench). Only for a test store:
+    /// it trashes, sorts and filters.
+    fileprivate func runFullBench() async {
+        guard DebugSeed.storeDirectory != nil else { print("FULL BENCH needs MAGPIE_STORE_DIR"); return }
+        let bench = DetailBench.shared
+        await bench.beginRun()
+        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
+        // This value of the view was made before the store was filled: its own
+        // lists are empty, the grid's layout is live.
+        var cards: [AssetItem] { selection.layout.items }
+        func viewer(_ what: String) { NotificationCenter.default.post(name: .magpieDetailBench, object: what) }
+        func hover() async {
+            guard let canvas = selection.canvas else { return }
+            let area = canvas.convert(canvas.visibleRect, to: nil)
+            for i in 0..<90 {
+                let t = Double(i) / 90
+                let point = NSPoint(x: area.minX + area.width * t, y: area.midY + sin(t * 12) * area.height * 0.35)
+                if let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: window.windowNumber, context: nil,
+                                                  eventNumber: 0, clickCount: 0, pressure: 0) {
+                    canvas.mouseMoved(with: event)
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+
+        // `-debugBench library|pages|emoji|viewer|inspector`: only that part.
+        let only = UserDefaults.standard.string(forKey: "debugBench")
+        if only == nil || only == "library" {
+        // Library
+        await bench.step("idle", 1.5) {}
+        await bench.step("scroll cold", 0.4) { await ScrollBench.shared.flicks(4, in: window) }
+        await bench.step("scroll warm", 0.4) { await ScrollBench.shared.flicks(4, in: window) }
+        await bench.step("hover", 0.2) { await hover() }
+        for n in [6, 2, 4] { await bench.step("columns \(n)") { setColumns(n) } }
+        await bench.step("view panel open") { toggle(.view) }
+        await bench.step("view panel close") { closePanels() }
+        await bench.step("add menu open") { toggle(.add) }
+        await bench.step("add menu close") { closePanels() }
+        await bench.step("web link field") { startCreating(.webLink) }
+        await bench.step("web link cancel") { stopCreating() }
+        await bench.step("search open") { openSearch() }
+        for q in ["s", "se", "seed 1", "seed 12", ""] { await bench.step("search '\(q)'", 0.6) { search.query = q } }
+        await bench.step("search close") { search.close() }
+        await bench.step("filter color") { withAnimation(MagpieTheme.uiMotion) { options.color = .blue } }
+        await bench.step("filter clear") { clearFilters() }
+        await bench.step("sort A-Z") { options.sort = .nameAZ }
+        await bench.step("sort newest") { options.sort = .mostRecent }
+        await bench.step("category trash") { options.category = .trash }
+        await bench.step("category all") { options.category = .all }
+
+        // Selection, menus, changes
+        await bench.step("select one") { selection.selectAll(); selection.clear(); selection.move(.right, extend: false) }
+        await bench.step("select extend", 0.3) {
+            for _ in 0..<8 { selection.move(.right, extend: true); try? await Task.sleep(for: .milliseconds(80)) }
+        }
+        await bench.step("select all") { selection.selectAll() }
+        await bench.step("select clear") { selection.clear() }
+        await bench.step("card menu open") {
+            withAnimation(MagpieTheme.menuMotion) { contextTarget = ContextTarget(asset: cards[3], point: CGPoint(x: 420, y: 380)) }
+        }
+        await bench.step("card menu close") { dismissContextMenu() }
+        let total = cards.count
+        await bench.step("trash card", 1.2) { trash([cards[1]]) }
+        let afterTrash = cards.count
+        await bench.step("undo trash", 1.2) { undo.undoLast() }
+        print("CHECK trash \(total) -> \(afterTrash) -> undo \(cards.count)")
+        await bench.step("dust", 2.5) { DustEffect.shared.debugDissolve(rect: CGRect(x: 28, y: 120, width: 320, height: 360)) }
+        await bench.step("drag files in") { drag.beginFiles(count: 3, home: .library) }
+        await bench.step("drag files out") { _ = drag.endFiles() }
+
+        }
+        if only == nil || only == "pages" {
+        // Pages and windows
+        for round in 1...2 {
+            await bench.step("page collections \(round)") { show(.collections) }
+            await bench.step("collection open \(round)") { show(.collections, collection: "Portfolio refs") }
+            await bench.step("collection back \(round)") { show(.collections) }
+            await bench.step("page boards \(round)") { show(.spaces) }
+            await bench.step("page library \(round)") { show(.library) }
+        }
+        await bench.step("settings open") { openSettings(on: .general) }
+        await bench.step("settings close") { closeSettings() }
+        await bench.step("shortcuts open") { showShortcuts = true }
+        await bench.step("shortcuts close") { showShortcuts = false }
+        await bench.step("theme 1") { ThemeStore.shared.toggle() }
+        await bench.step("theme 2") { ThemeStore.shared.toggle() }
+
+        }
+        if only == nil || only == "emoji" {
+        // Naming a collection and its emoji, with real key presses.
+        func type(_ characters: String, _ code: UInt16 = 0) async {
+            for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(
+                    with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
+                NSApp.sendEvent(event)
+            }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        func scrolled(at point: NSPoint) -> [Int] {
+            func all(_ view: NSView) -> [NSScrollView] { view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? all($0) } }
+            return all(window.contentView!).filter { $0.convert($0.bounds, to: nil).contains(point) }.map { Int($0.documentVisibleRect.minY) }
+        }
+        show(.collections)
+        try? await Task.sleep(for: .seconds(1))
+        await bench.step("collection field") { startCreating(.collection) }
+        await bench.step("type name") { for letter in "Gu" { await type(String(letter)) } }
+        for round in 1...3 {
+            await bench.step("emoji open \(round)") { toggle(.emoji) }
+            if round == 1 { try? await Task.sleep(for: .seconds(1)) }    // time for a screenshot
+            let grid = NSPoint(x: window.frame.width / 2, y: 260)
+            await bench.step("emoji scroll \(round)", 0.4) {
+                await ScrollBench.shared.flicks(3, in: window, at: grid)
+                await ScrollBench.shared.flicks(3, in: window, at: grid, back: false)
+            }
+            print("CHECK scrolled: \(scrolled(at: grid))")
+            await bench.step("emoji search \(round)") { for letter in "guit" { await type(String(letter)) } }
+            if round == 1 { try? await Task.sleep(for: .seconds(1)) }
+            await bench.step("emoji pick \(round)") { await type("\r", 36) }
+            print("CHECK picked \(newEmoji ?? "none"), panel open: \(openPanel == .emoji)")
+        }
+        await bench.step("type more") { await type("x") }
+        print("CHECK name: \((window.firstResponder as? NSTextView)?.string ?? "no field")")
+        await bench.step("emoji open, Esc") { toggle(.emoji); try? await Task.sleep(for: .milliseconds(500)); await type("\u{1B}", 53) }
+        print("CHECK after Esc, panel open: \(openPanel == .emoji), naming: \(creating != nil)")
+        func click(_ point: NSPoint) async {
+            for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                NSApp.sendEvent(event)
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        let middle = window.frame.width / 2
+        await bench.step("emoji open, click") { toggle(.emoji) }
+        await bench.step("emoji group") { await click(NSPoint(x: middle + 100, y: 98)) }
+        print("CHECK group clicked, scrolled: \(scrolled(at: NSPoint(x: middle, y: 260)))")
+        try? await Task.sleep(for: .seconds(1))
+        await bench.step("emoji click") { await click(NSPoint(x: middle, y: 260)) }
+        print("CHECK clicked \(newEmoji ?? "none"), panel open: \(openPanel == .emoji)")
+        toggle(.emoji)
+        try? await Task.sleep(for: .milliseconds(500))
+        await click(NSPoint(x: 40, y: 300))
+        try? await Task.sleep(for: .milliseconds(500))
+        print("CHECK after click outside, panel open: \(openPanel == .emoji), naming: \(creating != nil)")
+        await bench.step("collection made") { await type("\r", 36) }
+        print("CHECK made: \(savedCollections.map { "\($0.emoji ?? "-") \($0.name)" }.sorted())")
+        await bench.step("change emoji open") { withAnimation(MagpieTheme.menuMotion) { emojiTarget = EmojiTarget(name: "Gux", point: CGPoint(x: 500, y: 300)) } }
+        try? await Task.sleep(for: .seconds(1))
+        await bench.step("change emoji close") { closeEmojiPanel() }
+
+        }
+        if only == nil || only == "viewer" {
+        // Viewer
+        let images = cards.filter { $0.assetType == .image }
+        for round in 1...2 {
+            await bench.step("open \(round)", 1.2) { selectedAsset = images[round * 3] }
+            for i in 1...3 { await bench.step("next \(round).\(i)", 0.7) { viewer("next") } }
+            await bench.step("prev \(round)", 0.7) { viewer("prev") }
+            await bench.step("zoom in \(round)") { viewer("zoom") }
+            await bench.step("zoom out \(round)") { viewer("zoom") }
+            await bench.step("inspector show \(round)") { viewer("inspector") }
+            await bench.step("next + insp \(round)", 0.7) { viewer("next") }
+            await bench.step("key repeat \(round)", 0.5) {
+                for _ in 0..<15 { viewer("next"); try? await Task.sleep(for: .milliseconds(70)) }
+            }
+            await bench.step("collections menu \(round)") {
+                if let asset = selectedAsset {
+                    withAnimation(MagpieTheme.menuMotion) { cardMenu = .membership(asset, point: CGPoint(x: 700, y: 400)) }
+                }
+            }
+            await bench.step("collections menu x \(round)") { dismissCardMenu() }
+            await bench.step("inspector hide \(round)") { viewer("inspector") }
+            await bench.step("close \(round)", 1.2) { selectedAsset = nil }
+        }
+        }
+        if only == nil || only == "inspector" {
+            // The inspector with a long prompt, in a window too low for it.
+            var frame = window.frame
+            frame.size.height = 560
+            window.setFrame(frame, display: true)
+            let picture = cards.first { $0.assetType == .image }
+            picture?.prompt = String(repeating: "Angled close-up product mockup of a black smartphone on a plain light grey background. ", count: 6)
+            picture?.tags = ["mobile app", "onboarding ui", "dark mode", "bright blue", "phone mockup", "modern minimal"]
+            selectedAsset = picture
+            try? await Task.sleep(for: .seconds(1))
+            viewer("inspector")
+            try? await Task.sleep(for: .seconds(1))
+            for round in 1...3 {
+                await bench.step("inspector scroll \(round)", 0.3) {
+                    await ScrollBench.shared.flicks(2, in: window, at: NSPoint(x: window.frame.width - 150, y: 200))
+                }
+            }
+        }
+        bench.finish()
+        exit(0)
+    }
+}
+#endif

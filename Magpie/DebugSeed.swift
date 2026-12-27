@@ -18,12 +18,26 @@
 import Foundation
 import SwiftData
 import ImageIO
+import CoreImage
 
 enum DebugSeed {
     /// Alternate store directory, or nil for the real one.
     static var storeDirectory: URL? {
         guard let path = ProcessInfo.processInfo.environment["MAGPIE_STORE_DIR"], !path.isEmpty else { return nil }
         return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// MAGPIE_FAKE_AI=1 in a test store: AI answers after a few seconds without
+    /// any provider or network, so the inspector's states can be looked at.
+    static let fakesAI = storeDirectory != nil && ProcessInfo.processInfo.environment["MAGPIE_FAKE_AI"] == "1"
+
+    static func fakeVariation(of image: Data) async throws -> Data {
+        try await Task.sleep(for: .seconds(Double.random(in: 4...8)))
+        guard let source = CIImage(data: image),
+              let result = CIContext().pngRepresentation(
+                of: source.applyingFilter("CIHueAdjust", parameters: ["inputAngle": Double.random(in: 1...5)]),
+                format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()) else { throw AIError.badResponse }
+        return result
     }
 
     @MainActor

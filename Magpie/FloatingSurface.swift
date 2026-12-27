@@ -31,7 +31,7 @@ enum FloatingMetrics {
 extension View {
     /// Frosted: the system's own blur of what lies below, as in its popovers.
     /// `isSolid` for dialogs, which hold fields and text.
-    func floatingSurface(_ shape: some InsettableShape, isSolid: Bool = false) -> some View {
+    func floatingSurface(_ shape: some InsettableShape, isSolid: Bool = false, hasBorder: Bool = true) -> some View {
         background {
             if isSolid {
                 shape.fill(MagpieTheme.floating).elevation(.floating)
@@ -44,7 +44,7 @@ extension View {
                 // Keeps icons readable over cards of the opposite brightness.
                 shape.fill(MagpieTheme.floating.opacity(FloatingMetrics.tint))
             }
-            shape.strokeBorder(MagpieTheme.floatingStroke, lineWidth: 0.5)
+            if hasBorder { shape.strokeBorder(MagpieTheme.floatingStroke, lineWidth: 0.5) }
         }
     }
 
@@ -61,7 +61,10 @@ private struct FloatingShadow<S: InsettableShape>: View {
     let shape: S
 
     var body: some View {
+        // A little smaller than the cut: at the same size its black edge showed
+        // as a thin dark line around the surface.
         shape
+            .inset(by: 1)
             .fill(.black)
             .elevation(.floating)
             .mask {
@@ -111,40 +114,51 @@ struct PillButton: View {
     }
 }
 
-/// The wide button of a panel that stands on an image's colors: they show
-/// through it, so it belongs to the panel instead of lying on top.
-struct SoftButton: View {
+/// The button inside a panel: white, or black for a popover's main action.
+struct SmallPill: View {
+    enum Role { case raised, quiet, primary }
+
     let title: String
-    let icon: MenuIcon
+    var icon: MenuIcon?
+    var role = Role.raised
+    /// Pressed in while what it opened is there.
+    var isOn = false
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
-    private static let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                MenuGlyph(icon: icon, size: 12)
+                if let icon { MenuGlyph(icon: icon, size: 12) }
                 Text(title)
-                    .font(.system(size: FloatingMetrics.panelText, weight: .medium))
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
+                    .fixedSize()
             }
-            .foregroundStyle(MagpieTheme.floatingInk)
-            .opacity(isEnabled ? 1 : 0.5)
-            .frame(maxWidth: .infinity)
-            .frame(height: 32)
-            .background {
-                Self.shape
-                    .fill(MagpieTheme.fg(isHovered && isEnabled ? 0.14 : 0.08))
-                    .strokeBorder(MagpieTheme.fg(0.08), lineWidth: 0.5)
-            }
-            .contentShape(Self.shape)
+            .foregroundStyle(role == .primary ? MagpieTheme.onInverted : MagpieTheme.floatingInk)
+            .padding(.leading, icon == nil ? 14 : 10)
+            .padding(.trailing, icon == nil ? 14 : 12)
+            .frame(height: 28)
+            .background { surface }
+            .opacity(isEnabled ? isHovered ? 0.85 : 1 : 0.45)
+            .contentShape(Capsule())
         }
         .buttonStyle(.microAnimated)
         .focusable(false)
         .onHover { isHovered = $0 }
+    }
+
+    @ViewBuilder
+    private var surface: some View {
+        switch role {
+        case .primary: Capsule().fill(MagpieTheme.inverted)
+        case .quiet: Capsule().fill(MagpieTheme.fg(0.06))
+        case .raised:
+            Capsule().fill(isOn ? MagpieTheme.fg(0.10) : MagpieTheme.raised)
+            Capsule().strokeBorder(MagpieTheme.fg(0.12), lineWidth: 0.5)
+        }
     }
 }
 

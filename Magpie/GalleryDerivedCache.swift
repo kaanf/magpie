@@ -62,6 +62,43 @@ final class GalleryDerivedCache {
         return hasher.finalize()
     }
 
+    /// Tells the views that something a remembered fingerprint had read changed.
+    @Observable
+    final class Changes {
+        fileprivate(set) var count = 0
+    }
+
+    private let changes = Changes()
+    private struct Fingerprint {
+        let assets: [AssetItem]
+        let value: Int
+    }
+    private var fingerprints: [Int: Fingerprint] = [:]
+
+    /// The same fingerprint, but the assets are read again only after one of the
+    /// fields changed. Reading them all took ~2 ms for 600 assets, several times
+    /// in every body (measured).
+    func signature(of assets: [AssetItem], fields: Fields) -> Int {
+        // The body follows this one counter instead of every asset.
+        _ = changes.count
+        if let known = fingerprints[fields.rawValue],
+           known.assets.count == assets.count,
+           zip(known.assets, assets).allSatisfy({ $0 === $1 && !$1.isDeleted }) {
+            return known.value
+        }
+        let value = withObservationTracking {
+            Self.signature(of: assets, fields: fields)
+        } onChange: { [weak self] in
+            // The models belong to the main context.
+            MainActor.assumeIsolated {
+                self?.fingerprints[fields.rawValue] = nil
+                self?.changes.count += 1
+            }
+        }
+        fingerprints[fields.rawValue] = Fingerprint(assets: assets, value: value)
+        return value
+    }
+
     // MARK: - Filtered + sorted list
 
     struct FilterKey: Equatable {
@@ -182,7 +219,7 @@ final class GalleryDerivedCache {
     /// One pass over the assets instead of one `filter` per collection. Depends
     /// only on the `.base` fields, so it fingerprints them itself.
     func groups(_ assets: [AssetItem]) -> Groups {
-        let signature = Self.signature(of: assets, fields: .base)
+        let signature = signature(of: assets, fields: .base)
         if signature == groupsSignature { return groups }
 
         var result = Groups()

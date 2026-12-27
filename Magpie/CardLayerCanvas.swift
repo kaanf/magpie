@@ -776,13 +776,21 @@ final class CardCanvasView: NSView {
         // Keep the pressed card on top of the pile.
         let assets = (dragItems?(asset) ?? []).sorted { a, _ in a.id == pressed }
         let point = convert(event.locationInWindow, from: nil)
-        var dragged: [AssetItem] = []
-        let draggingItems: [NSDraggingItem] = assets.compactMap { asset in
-            guard let writer = LibraryDrag.pasteboardItem(for: asset) else { return nil }
-            dragged.append(asset)
-            let item = NSDraggingItem(pasteboardWriter: writer)
-            let preview = dragPreview(for: asset)
-            item.setDraggingFrame(NSRect(x: point.x - preview.size.width / 2, y: point.y - preview.size.height / 2,
+        let sendable = assets.compactMap { asset in
+            LibraryDrag.pasteboardItem(for: asset).map { (asset: asset, writer: $0) }
+        }
+        let dragged = sendable.map(\.asset)
+        // The first item draws the whole pile, the others nothing: the system's
+        // own pile makes the cards behind half transparent and hardly fans them.
+        let pile = dragPreview(for: Array(dragged.prefix(CardStyle.pile.count)))
+        // Several cards hang from the pointer by the top card's corner, so the
+        // system's count badge sits there and not in the middle of the picture.
+        let center = dragged.count > 1 ? dragSize(of: dragged[0]) : .zero
+        let draggingItems = sendable.enumerated().map { index, entry in
+            let item = NSDraggingItem(pasteboardWriter: entry.writer)
+            let preview = index == 0 ? pile : NSImage(size: NSSize(width: 1, height: 1), flipped: false) { _ in true }
+            item.setDraggingFrame(NSRect(x: point.x + center.width / 2 - preview.size.width / 2,
+                                         y: point.y + (isFlipped ? 1 : -1) * center.height / 2 - preview.size.height / 2,
                                          width: preview.size.width, height: preview.size.height),
                                   contents: preview)
             return item
@@ -793,30 +801,71 @@ final class CardCanvasView: NSView {
         drag.begin(dragged)
         dragged.forEach { cards[$0.id]?.setLifted(true) }
         let session = beginDraggingSession(with: draggingItems, event: event, source: self)
-        session.draggingFormation = .pile
+        session.draggingFormation = .none
     }
 
-    /// The card's picture, small enough to see what is under it.
-    private func dragPreview(for asset: AssetItem) -> NSImage {
-        let contents = cards[asset.id]?.heroContents
-            ?? ImageCache.shared.anyCachedImage(for: asset.relativeFilePath)?
-                .cgImage(forProposedRect: nil, context: nil, hints: nil)
-        let aspect = max(0.2, min(5, asset.aspectRatio))
-        let size = aspect >= 1 ? NSSize(width: 120, height: 120 / aspect) : NSSize(width: 120 * aspect, height: 120)
-        return NSImage(size: size, flipped: false) { rect in
-            NSBezierPath(roundedRect: rect, xRadius: CardStyle.radius, yRadius: CardStyle.radius).addClip()
-            NSColor.gray.setFill()
-            rect.fill()
-            if let contents {
-                // Fill the frame, like the card does.
-                let scale = max(rect.width / CGFloat(contents.width), rect.height / CGFloat(contents.height))
-                let drawn = NSSize(width: CGFloat(contents.width) * scale, height: CGFloat(contents.height) * scale)
-                NSImage(cgImage: contents, size: drawn).draw(in: NSRect(
-                    x: rect.midX - drawn.width / 2, y: rect.midY - drawn.height / 2,
-                    width: drawn.width, height: drawn.height))
+    /// The dragged cards as one picture, small enough to see what is under it:
+    /// the first card straight on top, the others fanned out behind it.
+    private func dragPreview(for assets: [AssetItem]) -> NSImage {
+        let pictures = assets.map { asset in
+            let contents = cards[asset.id]?.heroContents
+                ?? ImageCache.shared.anyCachedImage(for: asset.relativeFilePath)?
+                    .cgImage(forProposedRect: nil, context: nil, hints: nil)
+            return (contents: contents, size: dragSize(of: asset))
+        }
+        guard pictures.count > 1 else {
+            return NSImage(size: pictures.first?.size ?? .zero, flipped: false) { rect in
+                Self.drawDragCard(pictures.first?.contents, in: rect)
+                return true
+            }
+        }
+        // Room for the tilted corners and the shadows.
+        return NSImage(size: NSSize(width: 220, height: 220), flipped: false) { rect in
+            for (picture, place) in zip(pictures, CardStyle.pile).reversed() {
+                NSGraphicsContext.saveGraphicsState()
+                let transform = NSAffineTransform()
+                transform.translateX(by: rect.midX + place.offset.width, yBy: rect.midY + place.offset.height)
+                transform.rotate(byDegrees: place.angle)
+                transform.concat()
+                let card = NSRect(x: -picture.size.width / 2, y: -picture.size.height / 2,
+                                  width: picture.size.width, height: picture.size.height)
+                // A white edge and a shadow keep similar pictures apart.
+                let edge = card.insetBy(dx: -CardStyle.pileEdge, dy: -CardStyle.pileEdge)
+                let radius = CardStyle.radius + CardStyle.pileEdge
+                NSGraphicsContext.saveGraphicsState()
+                let shadow = NSShadow()
+                shadow.shadowColor = .black.withAlphaComponent(0.3)
+                shadow.shadowBlurRadius = 6
+                shadow.shadowOffset = NSSize(width: 0, height: -2)
+                shadow.set()
+                NSColor.white.setFill()
+                NSBezierPath(roundedRect: edge, xRadius: radius, yRadius: radius).fill()
+                NSGraphicsContext.restoreGraphicsState()
+                Self.drawDragCard(picture.contents, in: card)
+                NSGraphicsContext.restoreGraphicsState()
             }
             return true
         }
+    }
+
+    private func dragSize(of asset: AssetItem) -> NSSize {
+        let aspect = max(0.2, min(5, asset.aspectRatio))
+        return aspect >= 1 ? NSSize(width: 120, height: 120 / aspect) : NSSize(width: 120 * aspect, height: 120)
+    }
+
+    private static func drawDragCard(_ contents: CGImage?, in rect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(roundedRect: rect, xRadius: CardStyle.radius, yRadius: CardStyle.radius).addClip()
+        NSColor.gray.setFill()
+        rect.fill()
+        guard let contents else { return }
+        // Fill the frame, like the card does.
+        let scale = max(rect.width / CGFloat(contents.width), rect.height / CGFloat(contents.height))
+        let drawn = NSSize(width: CGFloat(contents.width) * scale, height: CGFloat(contents.height) * scale)
+        NSImage(cgImage: contents, size: drawn).draw(in: NSRect(
+            x: rect.midX - drawn.width / 2, y: rect.midY - drawn.height / 2,
+            width: drawn.width, height: drawn.height))
     }
 
     /// Screen point → window point with a top-left origin (SwiftUI `.global`);

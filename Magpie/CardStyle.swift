@@ -21,6 +21,15 @@ enum CardStyle {
     static let checkSize: CGFloat = 22
     static let checkInset: CGFloat = 8
 
+    /// Several cards dragged together, front to back: how far each one is
+    /// turned and moved so that the ones behind clearly show.
+    static let pile: [(angle: CGFloat, offset: CGSize)] = [
+        (0, .zero),
+        (-11, CGSize(width: 14, height: 7)),
+        (10, CGSize(width: -14, height: 5)),
+    ]
+    static let pileEdge: CGFloat = 2
+
     /// Blue, like Photos (`MagpieTheme.selection` in SwiftUI).
     static func selection(dark: Bool) -> NSColor {
         dark ? NSColor(srgbRed: 43/255, green: 140/255, blue: 1, alpha: 1)

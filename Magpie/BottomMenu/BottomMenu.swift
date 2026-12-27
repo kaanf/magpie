@@ -48,7 +48,8 @@ struct BottomMenu<Places: View, Viewer: View, Actions: View, DropSpots: View, Cr
             case .create: create().transition(.opacity)
             }
         }
-        .floatingSurface(Capsule())
+        // No hairline: blur and shadow are enough (owner's call).
+        .floatingSurface(Capsule(), hasBorder: false)
         .animation(MagpieTheme.stretchMotion, value: content)
         .environment(\.hidesMenuTooltips, undo.notice != nil)
     }

@@ -27,6 +27,7 @@ struct AssetDetailView: View {
     let takesKeys: Bool
     let onOpen: (AssetItem?) -> Void
     let onInspector: () -> Void
+    let variations: VariationMaker
     /// Gets the point (in the gallery space) the collections menu opens at.
     let onCollections: (CGPoint) -> Void
 
@@ -36,6 +37,8 @@ struct AssetDetailView: View {
     @State private var keyMonitor: Any?
     @State private var keys = KeySwitch()
     @State private var lastZoomScale: Double = 1.0
+    /// The pill behind the window buttons while the image lies under them.
+    @State private var topEdge = PageScrollState()
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
 
@@ -46,6 +49,9 @@ struct AssetDetailView: View {
     @State private var viewerWidth: CGFloat = 0
     @State private var loadTask: Task<Void, Never>?
     @State private var videoPlayer: AVPlayer?
+    @State private var inspected: InspectedPage?
+    @State private var inspecting: Task<Void, Never>?
+    @State private var lastStep: CFTimeInterval = 0
 
     private var asset: AssetItem? { pages.current }
 
@@ -59,12 +65,20 @@ struct AssetDetailView: View {
                 .padding(.trailing, inspectorSpace)
             inspector
         }
+        .overlay(alignment: .topLeading) { WindowButtonsPill(state: topEdge) }
+        .onChange(of: isZoomed) { _, isZoomed in topEdge.isScrolled = isZoomed }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewerWidth = $0 }
         .ignoresSafeArea()
         // No background here: the blurred backdrop is ViewerStageBackdrop, under
         // the library's cards (GalleryGridView), so it never covers them.
+        .onChange(of: showInspector) { _, isShown in
+            guard isShown, let asset else { return }
+            inspecting?.cancel()
+            inspected = InspectedPage(asset: asset, position: pages.position)
+        }
         .onAppear {
+            updateInspector()
             loadImage()
             installKeyMonitor()
             // A text field behind the viewer can still hold the keyboard; the
@@ -76,6 +90,7 @@ struct AssetDetailView: View {
         .onDisappear {
             removeKeyMonitor()
             loadTask?.cancel()
+            inspecting?.cancel()
             videoPlayer?.pause()
             videoPlayer = nil
             ImageCache.shared.releaseFullImages()
@@ -86,15 +101,17 @@ struct AssetDetailView: View {
             case "next": step(to: pages.next)
             case "prev": step(to: pages.previous)
             case "inspector": onInspector()
+            case "zoom": setZoom(zoomScale > 1 ? 1 : 2)
             default: break
             }
         }
         #endif
         .onChange(of: takesKeys, initial: true) { _, takesKeys in keys.isOn = takesKeys }
-        .onChange(of: pages.assets.map(\.id)) { _, _ in installKeyMonitor() }
+        .onChange(of: pages.assets.map(ObjectIdentifier.init)) { _, _ in installKeyMonitor() }
         .onChange(of: asset) { _, _ in
             videoPlayer?.pause()
             videoPlayer = nil
+            updateInspector()
             loadImage()
             installKeyMonitor()
         }
@@ -104,15 +121,39 @@ struct AssetDetailView: View {
     /// frame (measured).
     @ViewBuilder
     private var inspector: some View {
-        if let asset {
-            InspectorView(asset: asset, position: pages.position, onCollections: onCollections, onClose: onInspector)
+        if let asset = inspectedPage?.asset ?? asset {
+            InspectorView(asset: asset, position: inspectedPage?.position ?? pages.position, isActive: takesKeys, variations: variations,
+                          onOpen: onOpen, onCollections: onCollections, onClose: onInspector)
                 .padding(.top, ViewerMetrics.top)
-                .padding(.bottom, InspectorView.margin)
                 .padding(.trailing, InspectorView.margin)
                 .offset(x: showInspector ? 0 : 24)
                 .opacity(showInspector ? 1 : 0)
                 .allowsHitTesting(showInspector)
                 .accessibilityHidden(!showInspector)
+        }
+    }
+
+    /// What the inspector shows, while that is still one of the pages.
+    private var inspectedPage: InspectedPage? {
+        guard let inspected, pages.assets.contains(where: { $0 === inspected.asset }) else { return nil }
+        return inspected
+    }
+
+    /// The inspector follows a single step at once. While → is held down, or
+    /// while it is hidden, it waits for the last page: painting its texts
+    /// again took 30–70 ms a page (measured), and nobody can read them.
+    private func updateInspector() {
+        guard let asset else { return }
+        let page = InspectedPage(asset: asset, position: pages.position)
+        let now = CACurrentMediaTime()
+        let isFast = now - lastStep < 0.25
+        lastStep = now
+        inspecting?.cancel()
+        if showInspector, !isFast { inspected = page; return }
+        inspecting = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            inspected = page
         }
     }
 
@@ -133,7 +174,8 @@ struct AssetDetailView: View {
         // whenever the pages change.
         let keys = keys
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard keys.isOn, !(event.window?.firstResponder is NSText),
+            // A popover of the inspector is a window of its own.
+            guard keys.isOn, event.window?.canBecomeMain == true, !(event.window?.firstResponder is NSText),
                   event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return event }
             switch event.keyCode {
             case 123: step(to: pages.previous) // ←
@@ -179,13 +221,12 @@ struct AssetDetailView: View {
                 ViewerImageLayer(image: loadedImage, assetID: asset.id, zoom: zoomScale,
                                  offset: offset, fitWidth: imageFitWidth)
                     .overlay {
-                        zoomable(Color.clear.contentShape(Rectangle()), viewSize: geometry.size)
+                        zoomable(Color.clear.contentShape(Rectangle()).padding(isZoomed ? Self.stageMargins : EdgeInsets()),
+                                 viewSize: geometry.size)
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height)
             }
-            // Clip only while zoomed in: at fit size the soft shadow has to
-            // spill outside the frame.
-            .clipShape(Rectangle().inset(by: zoomScale > 1 ? 0 : -400))
+            .clipShape(stageClip)
         case .gif:
             GeometryReader { geometry in
                 zoomable(
@@ -197,7 +238,7 @@ struct AssetDetailView: View {
                 )
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
-            .clipped()
+            .clipShape(stageClip)
         case .video:
             if let videoPlayer {
                 VideoPlayer(player: videoPlayer)
@@ -219,6 +260,19 @@ struct AssetDetailView: View {
     }
 
     // MARK: - Zoom
+
+    private var isZoomed: Bool { zoomScale > 1 }
+
+    /// From the stage out to the edges of the window (negative insets).
+    private static let stageMargins = EdgeInsets(top: -ViewerMetrics.top, leading: -ViewerMetrics.side,
+                                                 bottom: -ViewerMetrics.bottom, trailing: -ViewerMetrics.side)
+
+    /// A zoomed image fills the whole window, but stops at an open inspector:
+    /// its text stands right on the background. At fit size nothing is cut, the
+    /// soft shadow spills far out.
+    private var stageClip: StageClip {
+        StageClip(margins: isZoomed ? Self.stageMargins : EdgeInsets(top: -400, leading: -400, bottom: -400, trailing: -400))
+    }
 
     /// Pinch and double-click zoom, drag moves the zoomed image.
     private func zoomable(_ content: some View, viewSize: CGSize) -> some View {
@@ -435,6 +489,23 @@ struct AssetDetailView: View {
             )
             lastOffset = offset
         }
+    }
+}
+
+/// A page of the viewer as the inspector shows it.
+private struct InspectedPage {
+    let asset: AssetItem
+    let position: String
+}
+
+/// The stage's rectangle, moved out by negative insets.
+private struct StageClip: Shape {
+    let margins: EdgeInsets
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX + margins.leading, y: rect.minY + margins.top,
+                    width: rect.width - margins.leading - margins.trailing,
+                    height: rect.height - margins.top - margins.bottom))
     }
 }
 

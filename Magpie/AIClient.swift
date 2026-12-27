@@ -4,7 +4,7 @@
 //
 //  Calls the user's default AI provider for the app's two AI features:
 //  • chat(…)              — refine the export goal text (any provider).
-//  • generateVariation(…) — make an image variation (OpenAI / xAI / Gemini).
+//  • makeVariation(…)     — make an image variation (OpenAI / xAI / Gemini).
 //  • suggestTags / describePrompt — vision calls on an image.
 //
 //  The "Claude Code (subscription)" provider doesn't use HTTP at all: those
@@ -20,7 +20,6 @@ import AppKit
 
 enum AIError: LocalizedError {
     case notConnected
-    case imagesUnsupported(String)   // provider display name
     case http(String)
     case badResponse
 
@@ -28,8 +27,6 @@ enum AIError: LocalizedError {
         switch self {
         case .notConnected:
             return "No AI provider connected. Add a key in Settings → AI Providers and set a default."
-        case .imagesUnsupported(let name):
-            return "\(name) can't generate images. Set OpenAI or Google Gemini as the default provider."
         case .http(let message):
             return message
         case .badResponse:
@@ -64,6 +61,16 @@ enum AIClient {
             baseURL: trimSlash(store.baseURL(for: provider)),
             model: model
         )
+    }
+
+    /// The default provider is ready. Doesn't read its key.
+    static var canChat: Bool {
+        #if DEBUG
+        if DebugSeed.fakesAI { return true }
+        #endif
+        let store = AIProviderStore()
+        guard let id = store.defaultProviderID, let provider = AIProvider.provider(id: id) else { return false }
+        return (!provider.kind.needsKey || store.hasKey(provider)) && !store.selectedModel(for: provider).isEmpty
     }
 
     // MARK: - Chat (text)
@@ -113,74 +120,65 @@ enum AIClient {
 
     // MARK: - Image variation
 
-    /// Generates one image variation of `asset` and returns PNG/JPEG data.
-    static func generateVariation(of asset: AssetItem) async throws -> Data {
-        guard let cfg = resolveDefault() else { throw AIError.notConnected }
-        let prompt = asset.prompt.isEmpty ? asset.title : asset.prompt
+    /// The model that edits images, by provider id. Checked against the
+    /// providers' docs in December 2026; they retire these within a year or so.
+    private static let imageModels = [
+        "gemini": "gemini-3.1-flash-image",
+        "openai": "gpt-image-2.6-sunburst",
+        "xai": "grok-imagine-image-2.0",
+    ]
 
-        switch cfg.provider.kind {
-        case .gemini:
-            return try await geminiVariation(cfg: cfg, asset: asset, prompt: prompt)
-        case .openAICompatible:
-            guard let imageModel = openAIImageModel(for: cfg.provider.id) else {
-                throw AIError.imagesUnsupported(cfg.provider.displayName)
-            }
-            return try await openAIImage(cfg: cfg, model: imageModel, prompt: prompt)
-        case .anthropic, .ollama, .claudeCode:
-            throw AIError.imagesUnsupported(cfg.provider.displayName)
-        }
+    /// Providers with a key that can make images, the default one first.
+    static var imageProviders: [AIProvider] {
+        let all = ["gemini", "openai", "xai"].compactMap { AIProvider.provider(id: $0) }
+        #if DEBUG
+        if DebugSeed.fakesAI { return all }
+        #endif
+        let store = AIProviderStore()
+        let ready = all.filter { store.hasKey($0) }
+        return ready.filter { $0.id == store.defaultProviderID } + ready.filter { $0.id != store.defaultProviderID }
     }
 
-    /// OpenAI / xAI image-capable model ids; nil = no image generation.
-    private static func openAIImageModel(for providerID: String) -> String? {
-        switch providerID {
-        case "openai": return "gpt-image-1"
-        case "xai":    return "grok-2-image"
-        default:       return nil   // OpenRouter/DeepSeek/Mistral: not wired
-        }
-    }
+    /// One variation of `image` (PNG data), as the provider returns it.
+    static func makeVariation(of image: Data, instruction: String, provider: AIProvider) async throws -> Data {
+        #if DEBUG
+        if DebugSeed.fakesAI { return try await DebugSeed.fakeVariation(of: image) }
+        #endif
+        let store = AIProviderStore()
+        let key = store.apiKey(for: provider)
+        guard !key.isEmpty, let model = imageModels[provider.id] else { throw AIError.notConnected }
+        let base = trimSlash(store.baseURL(for: provider))
+        let encoded = image.base64EncodedString()
 
-    private static func openAIImage(cfg: ResolvedProvider, model: String, prompt: String) async throws -> Data {
-        let url = try makeURL("\(cfg.baseURL)/images/generations")
-        let headers = ["Content-Type": "application/json", "Authorization": "Bearer \(cfg.key)"]
-        // Minimal body: gpt-image-1 always returns base64 and rejects extra params.
-        let body: [String: Any] = ["model": model, "prompt": prompt, "n": 1]
-        let data = try await post(url, headers: headers, body: body, timeout: 120)
-        guard let first = (json(data)?["data"] as? [[String: Any]])?.first else { throw AIError.badResponse }
-        if let b64 = first["b64_json"] as? String, let imgData = Data(base64Encoded: b64) {
-            return imgData
-        }
-        if let urlStr = first["url"] as? String, let imageURL = URL(string: urlStr) {
-            return try await URLSession.shared.data(from: imageURL).0
-        }
-        throw AIError.badResponse
-    }
-
-    private static func geminiVariation(cfg: ResolvedProvider, asset: AssetItem, prompt: String) async throws -> Data {
-        let src = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
-        guard let imgData = try? Data(contentsOf: src) else { throw AIError.badResponse }
-        let mime = mimeType(for: asset.relativeFilePath)
-        let instruction = "Create a new variation of this image. Keep the same subject, " +
-            "style, mood and colour palette, but vary the composition and details. " +
-            "Return only the image. Reference description: \(prompt)"
-
-        // Use the dedicated image model regardless of the chosen chat model.
-        let url = try makeURL("\(cfg.baseURL)/models/gemini-2.5-flash-image:generateContent?key=\(cfg.key)")
-        let body: [String: Any] = ["contents": [[
-            "parts": [
+        if provider.kind == .gemini {
+            let url = try makeURL("\(base)/models/\(model):generateContent?key=\(key)")
+            let data = try await post(url, headers: ["Content-Type": "application/json"], body: ["contents": [["parts": [
                 ["text": instruction],
-                ["inline_data": ["mime_type": mime, "data": imgData.base64EncodedString()]]
-            ]
-        ]]]
-        let data = try await post(url, headers: ["Content-Type": "application/json"], body: body, timeout: 120)
-
-        let parts = (((json(data)?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]]) ?? []
-        for part in parts {
-            // Gemini returns either inlineData (camelCase) or inline_data.
-            let inline = (part["inlineData"] as? [String: Any]) ?? (part["inline_data"] as? [String: Any])
-            if let b64 = inline?["data"] as? String, let out = Data(base64Encoded: b64) {
-                return out
+                ["inline_data": ["mime_type": "image/png", "data": encoded]],
+            ]]]], timeout: 180)
+            let content = (json(data)?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any]
+            for part in content?["parts"] as? [[String: Any]] ?? [] {
+                // Gemini returns either inlineData (camelCase) or inline_data.
+                let inline = (part["inlineData"] ?? part["inline_data"]) as? [String: Any]
+                if let b64 = inline?["data"] as? String, let result = Data(base64Encoded: b64) { return result }
             }
+            throw AIError.badResponse
+        }
+
+        let dataURL = "data:image/png;base64,\(encoded)"
+        var body: [String: Any] = ["model": model, "prompt": instruction]
+        if provider.id == "xai" {
+            body["image"] = ["url": dataURL, "type": "image_url"]
+        } else {
+            body["images"] = [["image_url": dataURL]]
+        }
+        let data = try await post(try makeURL("\(base)/images/edits"),
+                                  headers: ["Content-Type": "application/json", "Authorization": "Bearer \(key)"],
+                                  body: body, timeout: 180)
+        guard let first = (json(data)?["data"] as? [[String: Any]])?.first else { throw AIError.badResponse }
+        if let b64 = first["b64_json"] as? String, let result = Data(base64Encoded: b64) { return result }
+        if let address = first["url"] as? String, let url = URL(string: address) {
+            return try await URLSession.shared.data(from: url).0
         }
         throw AIError.badResponse
     }
@@ -209,6 +207,12 @@ enum AIClient {
 
     /// Writes an image-generation prompt that would recreate the image.
     static func describePrompt(for asset: AssetItem) async throws -> String {
+        #if DEBUG
+        if DebugSeed.fakesAI {
+            try await Task.sleep(for: .seconds(4))
+            return "A described picture, soft light, calm colors, wide framing"
+        }
+        #endif
         guard let cfg = resolveDefault() else { throw AIError.notConnected }
         guard !asset.relativeFilePath.isEmpty else { throw AIError.badResponse }
         let src = FileManagerHelper.absolutePath(for: asset.relativeFilePath)

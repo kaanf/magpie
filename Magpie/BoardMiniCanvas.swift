@@ -75,7 +75,7 @@ struct BoardMiniCanvas: View {
         switch item.kind {
         case .image:
             if let id = item.assetID, let path = imagePaths[id], !path.isEmpty {
-                CachedImageView(relativePath: path, maxSize: 300, contentMode: .fill)
+                CachedImageView(relativePath: path, maxSize: 300, contentMode: .fill, usesLayer: true)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .elevation(.low)
             } else {

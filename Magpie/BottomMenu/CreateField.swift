@@ -35,13 +35,14 @@ struct CreateField: View {
     let kind: CreateKind
     /// Names a new collection can't take.
     let takenNames: [String]
+    @Binding var emoji: String?
+    /// The emoji panel is open above the menu.
+    @Binding var isPickingEmoji: Bool
     let onCancel: () -> Void
-    /// The text, trimmed (empty only for a board), and a collection's emoji.
-    let onCreate: (String, _ emoji: String?) -> Void
+    /// The text, trimmed (empty only for a board).
+    let onCreate: (String) -> Void
 
     @State private var text = ""
-    @State private var emoji: String?
-    @State private var isPickingEmoji = false
     /// Return was pressed on something that is not an address.
     @State private var isRejected = false
     @FocusState private var isFocused: Bool
@@ -61,6 +62,8 @@ struct CreateField: View {
     }
 
     private var problem: String? {
+        // Its place is the panel's.
+        if isPickingEmoji { return nil }
         if isTaken { return "You already have a collection with this name" }
         return isRejected ? "Enter a web address, like linear.app" : nil
     }
@@ -112,19 +115,26 @@ struct CreateField: View {
         .frame(maxWidth: SearchField.width)
         .overlay(alignment: .top) {
             if let problem {
+                // An alignment guide was ignored here: the pill covered the text.
                 HintPill(text: problem)
-                    .alignmentGuide(.top) { $0[.bottom] + FloatingMetrics.gap }
+                    .offset(y: -(HintPill.height + FloatingMetrics.gap))
                     .transition(.opacity)
             }
         }
         .animation(MagpieTheme.uiMotion, value: problem)
-        .onAppear { isFocused = true }
+        .onAppear {
+            isFocused = true
+            if kind == .collection { EmojiCatalog.shared.load() }
+            #if DEBUG
+            // Screenshot hook: `-debugOpenMenu newCollection -debugText "Typography"`
+            text = UserDefaults.standard.string(forKey: "debugText") ?? ""
+            #endif
+        }
     }
 
     private var emojiButton: some View {
         Button {
-            isFocused = false
-            isPickingEmoji = true
+            withAnimation(MagpieTheme.menuMotion) { isPickingEmoji.toggle() }
         } label: {
             ZStack {
                 Circle().fill(MagpieTheme.floatingHighlight)
@@ -142,9 +152,15 @@ struct CreateField: View {
         .linkPointer()
         .help("Choose an emoji")
         .accessibilityLabel(emoji.map { "Emoji \($0), change" } ?? "Choose an emoji")
-        .background { EmojiPicker(isPresented: $isPickingEmoji) { emoji = $0 } }
         .onChange(of: isPickingEmoji) { _, isPicking in
-            if !isPicking { isFocused = true }
+            guard !isPicking else { return }
+            isFocused = true
+            // A field selects its text when it gets the focus: the next letter
+            // would replace the name.
+            DispatchQueue.main.async {
+                guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            }
         }
         .padding(.trailing, 8)
     }
@@ -155,6 +171,6 @@ struct CreateField: View {
             isFocused = true    // Return would leave the field
             return
         }
-        onCreate(trimmed, emoji)
+        onCreate(trimmed)
     }
 }

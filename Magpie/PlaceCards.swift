@@ -137,7 +137,7 @@ struct CollectionMosaic: View {
         Color.clear
             .overlay {
                 CachedImageView(relativePath: item.relativeFilePath, maxSize: 800, contentMode: .fill,
-                                placeholderTint: MagpieTheme.floatingHighlight)
+                                placeholderTint: MagpieTheme.floatingHighlight, usesLayer: true)
             }
             .clipped()
     }

@@ -58,14 +58,15 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   `inverted` / `scrim` в `Theme.swift`. НЕ рисовать свои фоны меню и плашек. Размеры средние
   (решение владельца: 13/12/11 — слишком мелко): текст только `FloatingMetrics.menuText/panelText/captionText` (14/13/12). Фон — системный блюр macOS
   (`VisualEffectView`, `.popover`, `withinWindow`) + лёгкая вуаль `FloatingMetrics.tint`; диалоги — сплошные
-  (`isSolid`). НЕ оборачивать фон в `.compositingGroup()` — блюр перестаёт видеть карточки под собой.
+  (`isSolid`). У нижнего меню обводки НЕТ (`hasBorder: false`, решение владельца). НЕ оборачивать фон в `.compositingGroup()` — блюр перестаёт видеть карточки под собой.
 - **Вид карточки — `CardStyle.swift`** (радиус 4, рамка выделения 4 pt и галочка — синие, как в
   Photos). Под курсором картинка НЕ двигается, имя и тень НЕ показываются (решение владельца):
   только пустой кружок справа внизу (клик по нему выделяет) и курсор-рука (`updateCursor` в холсте,
   `.linkPointer()` в SwiftUI).
 - Что показывает библиотека (категория, тип, цвет, сортировка) — `LibraryViewOptions`; состояние
   поиска — `LibrarySearch`. Поиск внутри коллекции или досок показывает результаты в Library.
-- Переход между страницами — только `show(_:collection:)` в `GalleryGridView`.
+- Переход между страницами — только `show(_:collection:)` в `GalleryGridView`. Анимация — только fade:
+  со сдвигом (`.offset`) SwiftUI перерисовывал страницу в каждом кадре и ждал оконный сервер (~20 fps, замерено).
 - Сетка библиотеки и коллекций — ОДНА: виртуальная masonry «единый стол»
   (`VirtualMasonryGrid.swift`, `GalleryGridView.masonryGrid`). Старая колоночная сетка
   (LazyVStack на колонку, `matchedGeometryEffect`, `pinchToResize`) и флаг `virtualGrid`
@@ -134,7 +135,8 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   Shift/Option (поэтому ⌘K, а не ⌘/, и `ZoomInKey`: ⌘* вместо ⌘+).
   **Перетаскивание** (`LibraryDrag.swift`): карточка (или всё выделение) — AppKit-сессия из `CardCanvasView`:
   наружу уходит файл (ссылка — адрес), только копия. Пока тянут, меню внизу — `CollectionDropSpots`
-  (новые коллекции, More, New), на месте карточки остаётся её бледный след. Внутри Magpie это НЕ обычный drop (маска пустая, иначе окно
+  (новые коллекции, More, New), на месте карточки остаётся её бледный след. Стопку под курсором
+  рисуем сами (`dragPreview`, веер — `CardStyle.pile`), НЕ `.pile` системы: та делает задние карточки полупрозрачными. Внутри Magpie это НЕ обычный drop (маска пустая, иначе окно
   импортировало бы свои же файлы): холст сообщает координаты курсора, `LibraryDrag` ищет цель в `spots`.
   Дальше по плану: жесты просмотра, доски.
 - Смена темы — кроссфейд снимка окна (`ThemeTransition` в `Theme.swift`, GPU, 0.18 с);
@@ -152,8 +154,10 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   снимается скриншот — `WebsiteScreenshotManager.capturing`. Файлы над окном: страница бледнеет, меню
   показывает, куда бросить (`WindowDrop`, `FileDropScrim`, `LibraryDrag.files`). После добавления — Undo.
   Формы кода/скиллов/MCP из раздела 9 макета НЕ делаем (решение владельца).
-- **Эмодзи коллекции** (10.1–10.5): `AssetCollection.emoji`, выбор — системное окно эмодзи macOS
-  (`EmojiPicker.swift`: невидимое текстовое поле ловит символ). Стоит перед именем; в кружках (`PlaceThumb`)
+- **Эмодзи коллекции** (10.1–10.5): `AssetCollection.emoji`, выбор — своя панель
+  `EmojiPanel.swift` (поиск, недавние, группы; список — `Emoji.txt` из данных Unicode, читает `EmojiCatalog`).
+  НЕ возвращать системное окно эмодзи: это чужой процесс, оно открывалось без перехода и иногда отдавало символ
+  на 0,6 с позже (замерено). Ряд эмодзи — одна картинка (`EmojiRowImage`), не кнопка на каждый. Стоит перед именем; в кружках (`PlaceThumb`)
   заменяет обложку. Меню коллекции — Add/Change/Remove emoji. Переносится при экспорте библиотеки.
 - **Удаление «в пыль»** (как щелчок Таноса): Move to Trash / Delete Permanently из
   правого клика — карточка рассыпается на песчинки (1 на point), их уносит
@@ -192,10 +196,21 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
 - Фон — `ViewerStageBackdrop`: размытая картинка + вуаль цвета страницы; под инспектором вуаль плотнее.
 - **Просмотр открывается с закрытым инспектором** (решение владельца). Состояние — `isInspectorOpen` в
   `GalleryGridView`; скрытый инспектор НЕ удаляется (opacity 0): построение стоило ~150 мс в кадре.
-- **Инспектор** (`InspectorView`, 236 pt, текст 12 pt как в системных инспекторах, без своей панели): имя и «8 of 48», палитра (клик копирует
-  hex), промпт (клик — правка), строки Collections (меню) · Tags (текст через запятую) · Source · File ·
-  Saved · Note, внизу полупрозрачная кнопка с иконкой (`SoftButton`; НЕ чёрная — решение владельца) «Generate variation» / «Visit site». Факты и AI-действия — в
-  `InspectorModel`, вью только раскладывает. Зум — пинч и двойной клик, кнопок зума нет.
+- **Инспектор** («Redesign flow» → 11.1–11.6; `InspectorView`, 272 pt, текст 12 pt): имя и «8 of 48», палитра
+  (клик копирует hex) и полупрозрачные группы (`.inspectorBox`): промпт · вариации · Collections/Tags/Source/Note ·
+  Kind/Dimensions/Size/Saved. Кнопки внутри групп — `SmallPill`. Факты и описание — в `InspectorModel`.
+  Длинный инспектор тает у краёв (`fades`; отступы содержимого = высоте затухания), прокрутка идёт до низа окна.
+  Зум — пинч и двойной клик, кнопок зума нет.
+  Увеличенная картинка занимает всё окно (`stageClip`; при открытом инспекторе — до него), под светофором — та же капсула.
+- **Промпт** (`InspectorPrompt.swift`): Describe image → «Describing…» со Stop → Undo; правка по клику; копирование.
+  Нет AI → «Open AI settings». Подключённых провайдеров `refreshProviders()` спрашивает при открытии и после настроек,
+  НЕ на каждом листании (Keychain).
+- **Вариации**: поповер `VariationPopover` (что изменить, сила, 1/2/4, модель) → `VariationMaker` (живёт в галерее,
+  поэтому работа идёт дальше при листании и закрытии просмотра) → полоска `InspectorVariations`. Связь с оригиналом —
+  `AssetItem.variationOf` (всегда id оригинала, `familyID`); переносится при экспорте библиотеки.
+  Модели картинок — `AIClient.imageModels` (OpenAI, Gemini, xAI; их снимают с поддержки примерно раз в год — проверять
+  по документации). Проверка без сети: `MAGPIE_FAKE_AI=1` вместе с `MAGPIE_STORE_DIR` (файлы вариаций при этом пишутся
+  в настоящую `MagpieAssets` — удалить после теста).
 - По каким ассетам листаем — `ViewerPages` (одно место для клавиш, меню и «8 of 48»).
 - **Производительность просмотра** (замерено, 26.12.2026): картинку и размытый фон
   рисует Core Animation (`ViewerLayers.swift`: `ViewerImageLayer` — слой с contents,
@@ -228,6 +243,9 @@ AI-агент (Claude Code и т.п.) построил проект на осн�
   (одни и те же числа для просмотра и полёта). Поля инспектора —
   `InlineEditableText` (текст → поле ввода по клику), промпт — `Text` до клика:
   NSTextField/NSTextView стоили CPU-отрисовку глифов на каждом листании.
+  При быстром листании (→ зажата) и пока инспектор скрыт, он обновляется через 0.25 с после последнего шага
+  (`updateInspector`). **Замер всего сразу:** `-debugOpenMenu fullBench` (нужны `MAGPIE_STORE_DIR` и
+  `MAGPIE_SEED_ASSETS`; часть — `-debugBench library|pages|emoji|viewer|inspector`), сценарии и результаты — `PERFORMANCE.md`.
   Замер: `-debugOpenMenu detailBench` (DEBUG, `DetailBench.swift`) — открывает,
   листает, прячет/показывает инспектор, закрывает; сводка в консоль и
   `~/Library/Logs/Magpie/detail.log`.
@@ -503,9 +521,9 @@ API умеет лишь операции с библиотекой (не про�
       connection, CLI-агенты) — см. раздел «Настройки». Осталось подключить сами
       фичи к ключам:
 - [x] AI-фичи поверх подключённых провайдеров — **реализовано**: «Generate
-      variation» (`AIClient.generateVariation`), AI-бриф для экспорта
+      variation» (`AIClient.makeVariation`), AI-бриф для экспорта
       (`ExportGoalSheet` → `AIClient.chat`) и **vision auto-tag**
-      (`AIClient.suggestTags` смотрит на саму картинку; `InspectorView.autoTag`
+      (`AIClient.suggestTags` смотрит на саму картинку; `InspectorModel.suggestTags`
       использует его, при отсутствии провайдера — фолбэк на слова из названия/промпта).
 - [x] Импорт скиллов/MCP-конфигов из `~/.claude/` — **реализовано**
       (`ClaudeImporter.swift`): сканирует `~/.claude/skills/<slug>/SKILL.md` и
@@ -618,7 +636,8 @@ Magpie/
 ├── Preferences.swift            — настройки вне окна: движение, куда падают новые сохранения, автоочистка корзины
 ├── AssetItem.swift              — SwiftData-модель ассета + AssetType
 ├── AssetCollection.swift        — SwiftData-модель коллекции (реальный объект)
-├── EmojiPicker.swift            — системное окно эмодзи для коллекции
+├── EmojiPanel.swift             — панель выбора эмодзи коллекции
+├── EmojiCatalog.swift           — список эмодзи (Emoji.txt), поиск, недавние
 ├── PlaceCards.swift             — карточки коллекций и досок, мозаика коллекции
 ├── BoardMiniCanvas.swift        — уменьшенная доска на её карточке
 ├── PageScroll.swift             — отступы страниц, капсула под светофором
@@ -633,6 +652,10 @@ Magpie/
 ├── AssetDetailView.swift        — полноэкранный просмотр + навигация
 ├── InspectorView.swift          — инспектор просмотра (раскладка)
 ├── InspectorModel.swift         — его факты и AI-действия
+├── InspectorPrompt.swift        — группа промпта: описание, правка, запуск вариаций
+├── InspectorVariations.swift    — оригинал и вариации рядом
+├── VariationPopover.swift       — «What should change?»
+├── VariationMaker.swift         — создание и сохранение вариаций
 ├── CachedImageView.swift        — async-загрузка изображений с кешем
 ├── CardLayerCanvas.swift        — карточки сетки как CALayer'ы (Core Animation): FLIP, ховер, клик
 ├── SoftShadow.swift            — тени для CA-слоёв готовой картинкой (просмотр, полёт)

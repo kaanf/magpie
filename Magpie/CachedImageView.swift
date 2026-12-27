@@ -17,6 +17,11 @@ struct CachedImageView: View {
     /// of a spinner, so a card that scrolls or zooms into view is never empty.
     var placeholderTint: Color? = nil
 
+    /// Core Animation shows the picture (always filling, cropped). SwiftUI
+    /// may paint its own `Image` again while something around it animates.
+    /// Not for views drawn by `ImageRenderer`, it leaves AppKit views out.
+    var usesLayer = false
+
     @State private var image: NSImage?
     @State private var loadedPath: String? // which path the displayed image belongs to
     /// Pixel bucket of the displayed image (Int.max = full image). Lets a growing
@@ -28,7 +33,9 @@ struct CachedImageView: View {
 
     var body: some View {
         Group {
-            if let image = image {
+            if let image, usesLayer {
+                LayerImage(image: image)
+            } else if let image = image {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
@@ -195,5 +202,30 @@ struct CachedImageView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// A picture as the contents of a layer, filling the view.
+private struct LayerImage: NSViewRepresentable {
+    let image: NSImage
+
+    final class ImageView: NSView {
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layerContentsRedrawPolicy = .never
+            layer?.contentsGravity = .resizeAspectFill
+            layer?.masksToBounds = true
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func makeBackingLayer() -> CALayer { CALayer() }
+        // Clicks belong to the card.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> ImageView { ImageView() }
+
+    func updateNSView(_ view: ImageView, context: Context) {
+        view.layer?.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 }
