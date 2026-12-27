@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+## [0.1.19] — 2026-12-27
+
+Redesigned settings, folder cards for collections and much smoother boards.
+
+#### ⚙️ Settings
+- **Redesigned settings window** with a full-height sidebar and brand logos for
+  AI providers and CLI agents.
+- **New Appearance tab.** Theme, grid density, interface size, Reduce Motion and
+  the dust effect in one place.
+- **Defaults for new saves.** Pick a collection new saves go to and tag them
+  automatically; the trash can empty itself (off by default).
+- **What's new and update check** on the About page.
+
+#### 🗂 Collections
+- **Folder cards.** Each collection is an acrylic folder tinted by the colors of
+  its images; it opens when you point at it.
+- **Design language in two panes.** One section per page instead of a single
+  long text, and Magpie asks before removing a guide.
+
+#### 🧩 Boards
+- **Smooth panning and zooming** at 60 fps, and boards open without a freeze.
+- The viewer and the board now share the same toolbar layout.
+
+#### ✨ Polish
+- The toolbar matches the app's background, in full screen too, and cards melt
+  into its lower edge.
+- The blue toolbar button follows the tab: Add, New Collection or New Board.
+
+#### 🐞 Fixes
+- **Safer database recovery.** A library that won't open is moved to a dated
+  backup and never deleted.
+- Fixed an image disappearing after opening it in the viewer.
+- Fixed an empty strip under the toolbar on Boards and Collections.
+
 ## [0.1.18] — 2026-12-26
 
 A new look, a native macOS toolbar and a viewer that opens right out of the grid.
