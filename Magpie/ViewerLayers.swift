@@ -90,6 +90,7 @@ final class ViewerImageView: NSView {
     var heroAssetID: UUID? { displayedID ?? pendingID }
     var hasImage: Bool { cgImage != nil }
     private var pendingID: UUID?
+    private var hasCrumbled = false
     private static let cutoutShadow: Float = 0.24
 
     override init(frame: NSRect) {
@@ -165,11 +166,16 @@ final class ViewerImageView: NSView {
             } else if assetID != displayedID, cgImage != nil, newImage != nil {
                 let fade = CATransition()
                 fade.type = .fade
-                fade.duration = 0.18
+                // Into the empty place after the dust it comes more softly.
+                fade.duration = hasCrumbled ? 0.35 : 0.18
                 frameLayer.add(fade, forKey: "contents")
             }
             imageLayer.contents = newImage
             cgImage = newImage
+            if hasCrumbled, assetID != displayedID {
+                hasCrumbled = false
+                frameLayer.opacity = 1
+            }
             // Around a cutout they would draw the frame it no longer has.
             let isCutout = newImage.map(ThumbnailPipeline.usesAlpha) ?? false
             imageLayer.borderWidth = isCutout ? 0 : 0.5
@@ -243,11 +249,20 @@ final class ViewerImageView: NSView {
 
     /// The flying copy landed: this image takes over.
     func heroFinished() {
+        let hasFlown = heroActive
         heroActive = false
         heroSource = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.opacity = 1
+        if !hasFlown, !MotionPreference.isReduced {
+            // Another kind of save was here before, or its dust.
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.25
+            frameLayer.add(fade, forKey: "arrive")
+        }
         if imageLayer.shadowOpacity > 0 {
             // The flying copy had none.
             let fade = HeroMotion.fade(duration: 0.2)
@@ -276,10 +291,26 @@ final class ViewerImageView: NSView {
     /// The image as it is on screen now (window coordinates), to fly back
     /// from. Only at fit size: a zoomed-in image just fades with the viewer.
     func heroCloseSource() -> HeroSource? {
-        guard let cgImage, window != nil, abs(zoom - 1) < 0.01,
+        guard let cgImage, window != nil, !hasCrumbled, abs(zoom - 1) < 0.01,
               offset == .zero, !heroActive else { return nil }
         let shown = frameLayer.presentation() ?? frameLayer
         return HeroSource(contents: cgImage, windowRect: convert(shown.frame, to: nil))
+    }
+
+    /// The picture as it stands on screen, for its dust (DustEffect); it is gone
+    /// from here at once, until another one is shown.
+    func crumble() -> DustEffect.Card? {
+        guard let cgImage, let window, let content = window.contentView, !heroActive, !hasCrumbled else { return nil }
+        let full = convert((frameLayer.presentation() ?? frameLayer).frame, to: nil)
+        guard let card = DustEffect.picture(of: cgImage, at: full, within: content.convert(content.bounds, to: nil),
+                                            radius: CardStyle.viewerRadius * zoom, scale: window.backingScaleFactor) else { return nil }
+        hasCrumbled = true
+        cover?.hide()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameLayer.opacity = 0
+        CATransaction.commit()
+        return card
     }
 
     private func relayout(animated: Bool) {

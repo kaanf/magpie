@@ -28,6 +28,7 @@
 - **Deleting looks better.** The card comes apart from one corner and drifts away
   in soft veils of dust in its own colours. A whole selection
   and a deleted collection go the same way, and the other collections slide into the free place.
+- **Delete and go on.** In an open picture the dust plays right there, and then the next one comes.
 
 #### ⚙️ Settings
 - **Simpler settings.** A smaller, flat window with everything in the same style

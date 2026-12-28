@@ -11,12 +11,16 @@ import AppKit
 struct AnimatedGifView: NSViewRepresentable {
     let url: URL
 
+    /// The one in the open viewer: deleting it crumbles what it shows.
+    static weak var shown: NSImageView?
+
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
     func makeNSView(context: Context) -> NSImageView {
         let imageView = NSImageView()
+        Self.shown = imageView
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.animates = true
         imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

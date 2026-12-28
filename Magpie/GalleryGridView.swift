@@ -151,6 +151,8 @@ struct GalleryGridView: View {
     @State private var emojiTarget: EmojiTarget?
 
     @State private var isInspectorOpen = false
+    /// Deleted in the viewer, while its dust is in the air.
+    @State private var leavingSave: LeavingSave?
     @State private var variations = VariationMaker()
     @State private var cutout = CutoutSession()
     /// The viewer was opened from the one selected card.
@@ -305,6 +307,10 @@ struct GalleryGridView: View {
             }
             .animation(MagpieTheme.overlayMotion, value: selectedAsset != nil)
 
+            DustOverlay()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
             // One menu for the pages and the viewer.
             Observing { bottomLayer(visibleAssets) }
 
@@ -340,6 +346,9 @@ struct GalleryGridView: View {
         .emptyWindowToolbar()
         // Every opening starts with the inspector closed: reset on the way out,
         // so it never flashes open on the way in.
+        .onChange(of: selectedAsset?.id) { _, id in
+            if let leavingSave, leavingSave.asset.id != id { finishLeaving() }
+        }
         .onChange(of: selectedAsset == nil) { _, isClosed in
             if isClosed { isInspectorOpen = false }
         }
@@ -463,6 +472,14 @@ struct GalleryGridView: View {
                         }
                     }
                 }
+            case "viewerDust":
+                // Deleting in the viewer, twice, then the button in the selection's menu. Only in a test store.
+                guard DebugSeed.storeDirectory != nil else { break }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { selectedAsset = visibleAssets[1] }
+                for delay in [4.0, 7.0] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { run(.trash) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { selectedAsset = nil }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 11) { selection.select(visibleAssets[0].id) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 12) { trashSelection(crumbles: true) }
             case "dust":
                 // A selection, then a collection deleted (DustEffect), only in a test store.
                 guard DebugSeed.storeDirectory != nil else { break }
@@ -634,7 +651,6 @@ struct GalleryGridView: View {
         .overlay {
             if selectedTab == .collections, openCollection == nil { BirthOverlay(birth: birth) }
             GlassLensOverlay(lens: lens)
-            DustOverlay()
             // LightWaveOverlay(wave: wave)
         }
         .overlay(alignment: .topLeading) {
@@ -746,7 +762,7 @@ struct GalleryGridView: View {
                         },
                         onCopy: { copySelection() },
                         onRestore: { restoreSelection() },
-                        onTrash: { trashSelection() }
+                        onTrash: { trashSelection(crumbles: true) }
                     )
                 } dropSpots: {
                     CollectionDropSpots(drag: drag, collections: dropCollections)
@@ -1311,7 +1327,7 @@ struct GalleryGridView: View {
     // MARK: - Remove background
 
     private func startCutout() {
-        guard let asset = selectedAsset else { return }
+        guard let asset = selectedAsset, leavingSave == nil else { return }
         let source = asset.cutoutOf
         cutout.start(on: asset, original: assets.first { $0.id == source && !$0.isDeleted && !$0.relativeFilePath.isEmpty })
     }
@@ -1416,21 +1432,74 @@ struct GalleryGridView: View {
     }
 
     private func moveAssetToTrash(_ asset: AssetItem) {
-        crumble([asset])
-        if selectedAsset?.id == asset.id {
-            withAnimation(MagpieTheme.overlayMotion) {
-                selectedAsset = nil
+        if selectedAsset === asset {
+            leaveViewer(of: asset) { trash([asset]) }
+        } else {
+            crumble([asset])
+            Task { @MainActor in
+                trash([asset])
             }
-        }
-        Task { @MainActor in
-            trash([asset])
         }
     }
 
-    /// The cards on screen fall to dust. Call before they leave the grid; not from the open viewer, which covers it.
-    private func crumble(_ assets: [AssetItem]) {
-        guard showsGrid, selectedAsset == nil, DustEffect.shared.isEnabled, let canvas = CardCanvasView.current else { return }
+    /// The open save falls to dust; when that has settled, `delete` takes it
+    /// out of the library and the next one comes. Until then it stays in the
+    /// list: the arrows and the menu work as before.
+    private func leaveViewer(of asset: AssetItem, delete: @escaping () -> Void) {
+        // Already falling: the next one must not be deleted unseen.
+        guard leavingSave == nil else { return }
+        let hasDust = crumble([asset])
+        leavingSave = LeavingSave(asset: asset, delete: delete)
+        guard hasDust else { return finishLeaving() }
+        Task {
+            try? await Task.sleep(for: DustEffect.settles)
+            if leavingSave?.asset === asset { finishLeaving() }
+        }
+    }
+
+    /// Also at once, when the viewer is closed or paged meanwhile.
+    private func finishLeaving() {
+        guard let save = leavingSave else { return }
+        leavingSave = nil
+        if selectedAsset === save.asset { openNext(after: save.asset) }
+        save.delete()
+    }
+
+    /// The next save (after the last one: the one before); closes the viewer after the only one.
+    /// Call while `asset` is still in the list.
+    private func openNext(after asset: AssetItem) {
+        let pages = viewerPages(filteredAssets)
+        if let next = pages.next ?? pages.previous {
+            selectedAsset = next
+        } else {
+            withAnimation(MagpieTheme.overlayMotion) { selectedAsset = nil }
+        }
+    }
+
+    /// What is on screen falls to dust: the open save, or the cards. Call before they leave.
+    /// False: there is nothing to see of it.
+    @discardableResult
+    private func crumble(_ assets: [AssetItem]) -> Bool {
+        guard DustEffect.shared.isEnabled else { return false }
+        if let selectedAsset {
+            guard assets.contains(where: { $0 === selectedAsset }) else { return false }
+            switch selectedAsset.assetType {
+            case .image, .video:
+                guard let viewer = HeroTransition.shared.viewer, viewer.heroAssetID == selectedAsset.id,
+                      let card = viewer.crumble() else { return false }
+                DustEffect.shared.crumble([card])
+            case .gif:
+                guard let view = AnimatedGifView.shown, view.window != nil else { return false }
+                DustEffect.shared.crumble(DustEffect.pictures(of: [view.bounds], in: view, radius: 0))
+                view.isHidden = true
+            case .webLink, .codeSnippet, .mcpServer, .skill:
+                return false
+            }
+            return true
+        }
+        guard showsGrid, let canvas = CardCanvasView.current else { return false }
         DustEffect.shared.crumble(canvas.dustCards(of: Set(assets.map(\.id))))
+        return true
     }
 
     private func confirmDelete(_ assets: [AssetItem]) {
@@ -1440,8 +1509,12 @@ struct GalleryGridView: View {
             message: "\(assets.count > 1 ? "The files are" : "The file is") removed from your Mac. This can't be undone.",
             confirm: "Delete"
         ) {
-            crumble(assets)
-            for asset in assets { deleteAssetPermanently(asset) }
+            if let open = selectedAsset, assets.contains(where: { $0 === open }) {
+                leaveViewer(of: open) { assets.forEach(deleteAssetPermanently) }
+            } else {
+                crumble(assets)
+                assets.forEach(deleteAssetPermanently)
+            }
         }
     }
 
@@ -1704,14 +1777,9 @@ struct GalleryGridView: View {
         let filePath = asset.relativeFilePath
         let id = asset.id
 
+        if selectedAsset === asset { openNext(after: asset) }
         // Mark soft-deleted immediately so the card disappears while animation plays
         asset.isDeleted = true
-
-        if selectedAsset?.id == id {
-            withAnimation(MagpieTheme.overlayMotion) {
-                selectedAsset = nil
-            }
-        }
 
         // Drop the in-memory caches on the main actor (where this runs — fast,
         // just removing dictionary entries)...
@@ -1786,7 +1854,7 @@ extension GalleryGridView {
                         addNewCollection(name)
                         fill(name, with: selectedAssets)
                     },
-                    onTrash: { trashSelection() },
+                    onTrash: { trashSelection(crumbles: true) },
                     onRestore: { restoreSelection() },
                     onDismiss: { dismissSelectionMenu() }
                 )
@@ -1852,6 +1920,7 @@ extension GalleryGridView {
         }
         // Its notice also stands over the open viewer.
         if command == .undo, selectedAsset != nil, !showSettings, question == nil {
+            finishLeaving()
             undo.undoLast()
             return
         }
@@ -2040,7 +2109,8 @@ extension GalleryGridView {
         undo.note(assets.count == 1 ? "Copied" : "Copied \(assets.count) items")
     }
 
-    private func trashSelection() {
+    /// `crumbles`: also a single card, after a click on a button.
+    private func trashSelection(crumbles: Bool = false) {
         let assets = selectedAssets
         guard !assets.isEmpty else { return }
         if showsTrash {
@@ -2050,8 +2120,8 @@ extension GalleryGridView {
         }
         // One card: go on to the next, so several can be sorted out in a row.
         let next = assets.count == 1 ? selection.successor(of: assets[0].id) : nil
-        // A single one goes at once: they are sorted out in a row, with ⌘⌫.
-        if assets.count > 1 { crumble(assets) }
+        // With ⌘⌫ a single one goes at once: they are sorted out in a row.
+        if crumbles || assets.count > 1 { crumble(assets) }
         trash(assets)
         if let next { selection.select(next) } else { selection.clear() }
         LibraryQuickLook.shared.show(selectedAssets)
@@ -2384,3 +2454,9 @@ extension GalleryGridView {
     }
 }
 #endif
+
+/// A save that is being deleted in the viewer.
+private struct LeavingSave {
+    let asset: AssetItem
+    let delete: () -> Void
+}

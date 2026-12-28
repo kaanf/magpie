@@ -48,6 +48,9 @@ final class DustEffect {
     /// How much later the last of many cards starts than the first.
     private static let spread: CGFloat = 0.35
 
+    /// From the start of the dust until hardly a grain is left.
+    static let settles = Duration.milliseconds(1400)
+
     private var overlay: DustOverlayView?
     /// Where the dust is drawn: over the page, below the bottom menu.
     fileprivate(set) weak var host: NSView?
@@ -92,6 +95,25 @@ final class DustEffect {
         })
     }
 
+    /// An image shown at `full`, cut to `visible` (both in the window, y up).
+    static func picture(of image: CGImage, at full: CGRect, within visible: CGRect, radius: CGFloat, scale: CGFloat) -> Card? {
+        let part = full.intersection(visible)
+        guard part.width >= 1, part.height >= 1, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil, width: Int(part.width * scale), height: Int(part.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              )
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        context.interpolationQuality = .medium
+        let rect = full.offsetBy(dx: -part.minX, dy: -part.minY)
+        let corner = min(radius, rect.width / 2, rect.height / 2)
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))
+        context.clip()
+        context.draw(image, in: rect)
+        return context.makeImage().map { Card(image: $0, rect: part) }
+    }
+
     /// What `view` shows at `frames` (in its coordinates), with rounded corners
     /// cut out. Only the part in view of a card that is partly scrolled away.
     static func pictures(of frames: [CGRect], in view: NSView, radius: CGFloat) -> [Card] {
@@ -133,7 +155,7 @@ final class DustEffect {
 
 // MARK: - Overlay view
 
-/// Lies over the page, below the bottom menu.
+/// Lies over the page and the open viewer, below the bottom menu.
 struct DustOverlay: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = Host()
