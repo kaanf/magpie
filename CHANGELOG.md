@@ -10,6 +10,11 @@
 - **Saved as a copy.** The original never changes; both stand side by side in the inspector,
   and a cutout can be opened and edited again.
 
+#### 🎬 Videos
+- **Rest the pointer on a video** and it plays silently in its card.
+- **A new mark for videos and GIFs.** A small capsule of frosted glass shows a video's length.
+- **Videos open like pictures.** They grow out of their card and fly back into it.
+
 #### 🪶 Motion
 - **The bottom menu opens like glass.** Search and the name and link fields run out from
   the icon you pressed, pushing the others aside, and come into focus.
@@ -65,6 +70,7 @@
   in the library; the boards themselves, with their notes and shapes, are removed.
 
 #### 🐞 Fixes
+- Opening a video no longer closes the app.
 - ⌘F puts the cursor in the search field again.
 - Changing only the capitals in a collection's name no longer loses the collection.
 - Zoom In has a key you can press on Turkish keyboards: ⌘*.

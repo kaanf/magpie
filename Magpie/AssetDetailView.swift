@@ -53,6 +53,9 @@ struct AssetDetailView: View {
     /// Whose image was loaded last.
     @State private var shownAsset: AssetItem?
     @State private var videoPlayer: AVPlayer?
+    @State private var videoCover = VideoCover()
+    /// Its still picture is in place: the player may cover it.
+    @State private var hasVideoLanded = false
     @State private var inspected: InspectedPage?
     @State private var inspecting: Task<Void, Never>?
     @State private var lastStep: CFTimeInterval = 0
@@ -266,11 +269,21 @@ struct AssetDetailView: View {
             }
             .clipShape(stageClip)
         case .video:
-            if let videoPlayer {
-                VideoPlayer(player: videoPlayer)
-                    .clipShape(shape)
-                    .elevation(.high)
-                    .id(asset.id)
+            GeometryReader { geometry in
+                // The still picture flies in from the grid like any image; the
+                // player comes on top of it once it has landed.
+                ViewerImageLayer(image: loadedImage, assetID: asset.id, zoom: 1, offset: .zero, fitWidth: imageFitWidth,
+                                 cover: videoCover, onShown: { hasVideoLanded = true })
+                    .overlay {
+                        if hasVideoLanded, let videoPlayer {
+                            let size = videoSize(in: geometry.size)
+                            VideoPlayerView(player: videoPlayer, cover: videoCover)
+                                .frame(width: size.width, height: size.height)
+                                .clipShape(shape)
+                                .id(asset.id)
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
             }
         case .webLink:
             if let url = URL(string: asset.sourceURL) {
@@ -283,6 +296,13 @@ struct AssetDetailView: View {
         case .codeSnippet, .mcpServer, .skill:
             textContentViewer(for: asset)
         }
+    }
+
+    /// The player covers exactly its still picture.
+    private func videoSize(in stage: CGSize) -> CGSize {
+        guard let picture = loadedImage?.size, picture.width > 0, picture.height > 0 else { return stage }
+        let scale = min(stage.width / picture.width, stage.height / picture.height)
+        return CGSize(width: picture.width * scale, height: picture.height * scale)
     }
 
     // MARK: - Zoom
@@ -459,6 +479,7 @@ struct AssetDetailView: View {
 
         let path = asset.relativeFilePath
         let assetID = asset.id
+        let isVideo = asset.assetType == .video
 
         // Anything already in memory shows at once. Otherwise the previous
         // image stays up until this one is ready and cross-fades over it
@@ -472,7 +493,8 @@ struct AssetDetailView: View {
 
         loadTask = Task {
             // The full-resolution image for the foreground.
-            let img = await ImageCache.shared.fullImageAsync(for: path)
+            let img = isVideo ? await ImageCache.shared.thumbnail(for: path, maxSize: 1600)
+                : await ImageCache.shared.fullImageAsync(for: path)
             guard !Task.isCancelled, self.asset?.id == assetID else { return }
             // A failed decode must not take away the thumbnail already shown.
             self.loadedImage = img ?? ImageCache.shared.anyCachedImage(for: path)
@@ -496,7 +518,13 @@ struct AssetDetailView: View {
                     _ = await ViewerBackdrop.image(for: path)
                     _ = await ImageCache.shared.fullImageAsync(for: path)
                 }
-            case .video, .codeSnippet, .mcpServer, .skill:
+            case .video:
+                let path = neighbor.relativeFilePath
+                Task(priority: .utility) {
+                    _ = await ViewerBackdrop.image(for: path)
+                    _ = await ImageCache.shared.thumbnail(for: path, maxSize: 1600)
+                }
+            case .codeSnippet, .mcpServer, .skill:
                 break
             }
         }

@@ -306,12 +306,14 @@ final class CardCanvasView: NSView {
     }
 
     #if DEBUG || SCROLLBENCH
+    /// As if the pointer rested on the card (nil: on none).
+    func debugHover(_ id: UUID?) { setHovered(id) }
     var debugVisibleIDs: [UUID] { items.filter { $0.frame.intersects(visibleRect) }.map(\.asset.id) }
     #endif
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { Self.current = self }
+        if window != nil { Self.current = self } else { VideoPreview.shared.stop() }
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         scrollObserver = nil
         // Content moving under a still pointer (scrolling) changes the
@@ -522,7 +524,7 @@ final class CardCanvasView: NSView {
             scattered.insert(item.asset.id)
         }
         // Other types have no flying image; their viewer just fades in.
-        if let item = items.first(where: { $0.asset.id == id }), item.asset.assetType == .image,
+        if let item = items.first(where: { $0.asset.id == id }), [.image, .video].contains(item.asset.assetType),
            item.frame.width > 0, item.frame.height > 0 {
             HeroTransition.shared.takeOff(canvas: self, assetID: id, towards: viewerEstimate(for: item.frame.size), dark: dark)
         }
@@ -999,7 +1001,7 @@ final class CardLayer: CALayer {
     private let body = CALayer()
     private let image = CALayer()
     private let hoverFill = CALayer()
-    /// Native extras: GIF badge, video play icon, web link caption.
+    /// Native extras: GIF and video badge, web link caption.
     private var extras: [CALayer] = []
     private let gradient = CAGradientLayer()
     /// SwiftUI bitmap of the card content (non-native cards).
@@ -1185,6 +1187,10 @@ final class CardLayer: CALayer {
             renderRaster(asset: asset, look: newLook, dark: dark, backing: backing)
         }
         if lookChanged || themeChanged {
+            if let badge = extras.first as? CardBadge {
+                badge.setDark(dark)
+                badge.place(in: size)
+            }
             hoverFill.backgroundColor = Self.hoverColor(dark: dark, on: isHovered && !isSelected)
         }
     }
@@ -1284,6 +1290,14 @@ final class CardLayer: CALayer {
         hoverFill.backgroundColor = Self.hoverColor(dark: dark, on: hovered && !selected)
         updateCheck(dark: dark)
         CATransaction.commit()
+        guard let look, look.type == .video else { return }
+        if hovered { VideoPreview.shared.start(on: self, path: look.path) } else { VideoPreview.shared.stop(self) }
+    }
+
+    /// The playing video, between the still picture and the badge.
+    func insertPreview(_ layer: CALayer) {
+        layer.frame = CGRect(origin: .zero, size: size)
+        body.insertSublayer(layer, above: image)
     }
 
     private static func hoverColor(dark: Bool, on: Bool) -> CGColor {
@@ -1385,9 +1399,9 @@ final class CardLayer: CALayer {
         extras = []
         switch look.type {
         case .gif:
-            extras = [Self.badge("GIF")]
+            extras = [CardBadge(path: look.path, isVideo: false)]
         case .video:
-            if let play = Self.playIcon() { extras = [play] }
+            extras = [CardBadge(path: look.path, isVideo: true)]
         case .webLink where !look.path.isEmpty:
             var layers: [CALayer] = [gradient]
             if let host = URL(string: look.sourceURL)?.host, !host.isEmpty {
@@ -1408,15 +1422,8 @@ final class CardLayer: CALayer {
     private func layoutExtras() {
         guard let look, size.width > 0 else { return }
         switch look.type {
-        case .gif:
-            if let badge = extras.first {
-                badge.frame.origin = CGPoint(x: 8, y: 8)
-            }
-        case .video:
-            if let play = extras.first {
-                // The lower right corner belongs to the check.
-                play.frame.origin = CGPoint(x: 8, y: 8)
-            }
+        case .gif, .video:
+            (extras.first as? CardBadge)?.place(in: size)
         case .webLink:
             // Bottom-up: title, then the host above it.
             var bottom = size.height - 12
@@ -1460,45 +1467,6 @@ final class CardLayer: CALayer {
             turn.isRemovedOnCompletion = false
             layer.add(turn, forKey: "turn")
         }
-        return layer
-    }
-
-    private static func badge(_ label: String) -> CALayer {
-        let font = NSFont.systemFont(ofSize: 8, weight: .bold)
-        let string = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: NSColor.white])
-        let size = string.size()
-        let text = CATextLayer()
-        text.string = string
-        text.frame = CGRect(x: 5, y: 2, width: ceil(size.width), height: ceil(size.height))
-        let back = CALayer()
-        back.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
-        back.cornerRadius = 3
-        back.cornerCurve = .continuous
-        back.frame = CGRect(x: 0, y: 0, width: ceil(size.width) + 10, height: ceil(size.height) + 4)
-        back.addSublayer(text)
-        return back
-    }
-
-    private static let playImage: CGImage? = {
-        let config = NSImage.SymbolConfiguration(pointSize: 24, weight: .regular)
-            .applying(.init(paletteColors: [NSColor.white.withAlphaComponent(0.85)]))
-        guard let symbol = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(config) else { return nil }
-        var rect = CGRect(origin: .zero, size: symbol.size)
-        let scaled = NSImage(size: symbol.size, flipped: false) { r in
-            symbol.draw(in: r)
-            return true
-        }
-        rect.size = CGSize(width: symbol.size.width * 2, height: symbol.size.height * 2)
-        return scaled.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform(scale: 2)])
-    }()
-
-    private static func playIcon() -> CALayer? {
-        guard let image = playImage else { return nil }
-        let layer = CALayer()
-        layer.contents = image
-        layer.contentsGravity = .resizeAspect
-        layer.frame = CGRect(x: 0, y: 0, width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2)
         return layer
     }
 

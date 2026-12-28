@@ -538,10 +538,16 @@ struct GalleryGridView: View {
                     (35, { undo.undoLast() }),
                 ]
                 for (delay, step) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: step) }
+            case "videoHover":
+                // The pointer resting on each video in turn, and leaving at the end (VideoPreview).
+                let videos = visibleAssets.filter { $0.assetType == .video }.prefix(4).map(\.id)
+                for (i, id) in (videos.map(Optional.some) + [nil]).enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i) * 3) { CardCanvasView.current?.debugHover(id) }
+                }
             case "hero":
                 // Viewer transition (HeroTransition.swift): open and close a
                 // few cards, 3 s apart. Add `-debugHeroSlow YES` to watch it.
-                let images = visibleAssets.filter { $0.assetType == .image }
+                let images = visibleAssets.filter { [.image, .video].contains($0.assetType) }
                 for (i, index) in [0, 6, 3].enumerated() where index < images.count {
                     let start = 2 + Double(i) * 3 * HeroMotion.slow
                     DispatchQueue.main.asyncAfter(deadline: .now() + start) { selectedAsset = images[index] }

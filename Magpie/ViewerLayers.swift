@@ -38,12 +38,18 @@ struct ViewerImageLayer: NSViewRepresentable {
     /// made the image tick across. With the target known, Core Animation moves
     /// the image there in one go and the per-frame resizes are ignored.
     var fitWidth: CGFloat? = nil
+    /// The player that lies on a video's still picture.
+    var cover: VideoCover? = nil
+    /// The image is in place: landed, or there was no flight.
+    var onShown: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> ViewerImageView { ViewerImageView() }
 
     func updateNSView(_ view: ViewerImageView, context: Context) {
+        view.cover = cover
+        view.onShown = onShown
         view.update(
             image: image,
             assetID: assetID,
@@ -79,6 +85,8 @@ final class ViewerImageView: NSView {
     private var heroActive = false
     /// Called once when the first image arrives (a flight waiting to land).
     var onFirstImage: (() -> Void)?
+    var cover: VideoCover?
+    var onShown: (() -> Void)?
     var heroAssetID: UUID? { displayedID ?? pendingID }
     var hasImage: Bool { cgImage != nil }
     private var pendingID: UUID?
@@ -249,6 +257,8 @@ final class ViewerImageView: NSView {
             imageLayer.add(fade, forKey: "shadow")
         }
         CATransaction.commit()
+        // Not within SwiftUI's own layout pass.
+        if let onShown { DispatchQueue.main.async(execute: onShown) }
     }
 
     /// The viewer is closing and its image flies back into the grid.
@@ -256,6 +266,7 @@ final class ViewerImageView: NSView {
         heroActive = false
         heroSource = nil
         onFirstImage = nil
+        cover?.hide()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.opacity = 0
@@ -506,7 +517,8 @@ enum ViewerBackdrop {
         if let blurred, cache[key] == nil {
             cache[key] = blurred
             order.append(key)
-            if order.count > 48 { cache[order.removeFirst()] = nil }
+            // 16 KB each; the badges in the grid keep theirs here, too.
+            if order.count > 400 { cache[order.removeFirst()] = nil }
         }
         return blurred
     }
