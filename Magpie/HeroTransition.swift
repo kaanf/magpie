@@ -308,7 +308,9 @@ final class HeroFlight {
         layer.bounds = CGRect(origin: .zero, size: local.size)
         layer.position = CGPoint(x: local.midX, y: local.midY)
         // Same hairline as the viewer's image.
-        layer.borderWidth = 0.5
+        let isCutout = ThumbnailPipeline.usesAlpha(contents)
+        layer.borderWidth = isCutout ? 0 : 0.5
+        shadow.isHidden = isCutout
         layer.borderColor = (dark ? NSColor.white : NSColor.black).withAlphaComponent(0.08).cgColor
         if let soft = SoftShadow.viewer(dark: dark) {
             soft.apply(to: shadow)

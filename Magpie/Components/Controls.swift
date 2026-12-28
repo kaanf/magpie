@@ -171,6 +171,7 @@ struct StepSlider: View {
     let range: ClosedRange<Double>
 
     var width: CGFloat = 170
+    var showsValue = true
 
     private static let knob: CGFloat = 20
 
@@ -194,11 +195,13 @@ struct StepSlider: View {
                 let part = min(max(drag.location.x / width, 0), 1)
                 set((range.lowerBound + part * (range.upperBound - range.lowerBound)).rounded())
             })
-            Text("\(Int(shown))")
-                .font(.system(size: 13, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(ControlColor.ink)
-                .frame(width: 24, alignment: .trailing)
+            if showsValue {
+                Text("\(Int(shown))")
+                    .font(.system(size: 13, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(ControlColor.ink)
+                    .frame(width: 24, alignment: .trailing)
+            }
         }
         .accessibilityElement()
         .accessibilityLabel(name)

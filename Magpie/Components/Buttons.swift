@@ -63,6 +63,8 @@ struct PillButton: View {
     /// Overlapping dots before the title.
     var colors: [String] = []
     var role = PillRole.primary
+    /// Shown after the title.
+    var key: String?
     let action: () -> Void
 
     var body: some View {
@@ -82,6 +84,7 @@ struct PillButton: View {
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                     .fixedSize()
+                if let key { Text(key).font(.system(size: 12)).opacity(0.65) }
             }
             .padding(.horizontal, 16)
             .frame(height: ControlMetrics.button)

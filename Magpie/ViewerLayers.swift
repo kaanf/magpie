@@ -82,6 +82,7 @@ final class ViewerImageView: NSView {
     var heroAssetID: UUID? { displayedID ?? pendingID }
     var hasImage: Bool { cgImage != nil }
     private var pendingID: UUID?
+    private static let cutoutShadow: Float = 0.24
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -161,6 +162,15 @@ final class ViewerImageView: NSView {
             }
             imageLayer.contents = newImage
             cgImage = newImage
+            // Around a cutout they would draw the frame it no longer has.
+            let isCutout = newImage.map(ThumbnailPipeline.usesAlpha) ?? false
+            imageLayer.borderWidth = isCutout ? 0 : 0.5
+            shadowLayer.isHidden = isCutout
+            // Its shadow follows its outline.
+            imageLayer.masksToBounds = !isCutout
+            imageLayer.shadowOpacity = isCutout ? Self.cutoutShadow : 0
+            imageLayer.shadowRadius = 18
+            imageLayer.shadowOffset = CGSize(width: 0, height: 14)
             if let image, image.size.width > 0, image.size.height > 0 {
                 pixelSize = image.size
             }
@@ -230,6 +240,14 @@ final class ViewerImageView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.opacity = 1
+        if imageLayer.shadowOpacity > 0 {
+            // The flying copy had none.
+            let fade = HeroMotion.fade(duration: 0.2)
+            fade.keyPath = "shadowOpacity"
+            fade.fromValue = 0
+            fade.toValue = Self.cutoutShadow
+            imageLayer.add(fade, forKey: "shadow")
+        }
         CATransaction.commit()
     }
 

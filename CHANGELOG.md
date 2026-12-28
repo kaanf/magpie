@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+#### ✂️ Remove background
+- **Cut out the subject.** Open a picture and press B: the background melts into
+  fog, right on your Mac, with no AI provider needed. Keep it transparent, or put white, black or a color
+  of the picture behind it.
+- **Touch up by hand.** Click a piece to erase all of it, or brush over what to keep or erase.
+- **Saved as a copy.** The original never changes; both stand side by side in the inspector,
+  and a cutout can be opened and edited again.
+
 #### 🪶 Motion
 - **The bottom menu opens like glass.** Search and the name and link fields run out from
   the icon you pressed, pushing the others aside, and come into focus.

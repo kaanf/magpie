@@ -228,6 +228,8 @@ struct FileManagerHelper {
     nonisolated static func deleteFile(relativePath: String) {
         let fileURL = absolutePath(for: relativePath)
         try? FileManager.default.removeItem(at: fileURL)
+        // A cutout's mask lies next to it.
+        try? FileManager.default.removeItem(at: CutoutEngine.maskURL(for: relativePath))
     }
 
     nonisolated static func displayName(from url: URL) -> String {

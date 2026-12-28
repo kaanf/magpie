@@ -156,6 +156,7 @@ struct GalleryGridView: View {
     @State private var openBoard: Board?
     @State private var isInspectorOpen = false
     @State private var variations = VariationMaker()
+    @State private var cutout = CutoutSession()
     /// The viewer was opened from the one selected card.
     @State private var viewerFollowsSelection = false
     @State private var boardLibraryOpen = false
@@ -303,6 +304,8 @@ struct GalleryGridView: View {
                         onOpen: { selectedAsset = $0 },
                         onInspector: { toggleInspector() },
                         variations: variations,
+                        cutout: cutout,
+                        onCutout: { startCutout() },
                         onCollections: { point in
                             guard let asset = selectedAsset else { return }
                             withAnimation(MagpieTheme.menuMotion) { cardMenu = .membership(asset, point: point) }
@@ -550,6 +553,22 @@ struct GalleryGridView: View {
             case "inspector":
                 selectedAsset = visibleAssets.first { $0.assetType == .image }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { isInspectorOpen = true }
+            case "cutout":
+                // Remove background, step by step, with real mouse events: sweep, color, a click on
+                // the subject, brushing it back, save, edit. Only in a test store.
+                guard DebugSeed.storeDirectory != nil else { break }
+                selectedAsset = visibleAssets.first { $0.assetType == .image }
+                let steps: [(Double, () -> Void)] = [
+                    (2, { startCutout() }), (5, { cutout.setBackground(.white) }), (7, { cutout.setBackground(.transparent); cutout.touchUp() }),
+                    (9, { cutout.stage?.debugDrag(from: CGPoint(x: 0.4, y: 0.2), to: CGPoint(x: 0.6, y: 0.8)) }),
+                    (12, { cutout.stage?.debugDrag(from: CGPoint(x: 0.45, y: 0.5), to: CGPoint(x: 0.45, y: 0.5)) }),
+                    (14, { cutout.setTool(.keep) }),
+                    (16, { cutout.stage?.debugDrag(from: CGPoint(x: 0.3, y: 0.5), to: CGPoint(x: 0.7, y: 0.5)) }),
+                    (18, { cutout.undoStroke(); cutout.undoStroke(); cutout.undoStroke() }), (20, { cutout.done() }),
+                    (22, { cutout.save() }), (26, { startCutout() }), (29, { cutout.setBackground(.black) }), (31, { cutout.save() }),
+                    (35, { undo.undoLast() }),
+                ]
+                for (delay, step) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: step) }
             case "hero":
                 // Viewer transition (HeroTransition.swift): open and close a
                 // few cards, 3 s apart. Add `-debugHeroSlow YES` to watch it.
@@ -795,6 +814,7 @@ struct GalleryGridView: View {
 
             VStack(spacing: FloatingMetrics.gap) {
                 LibraryNotice(undo: undo)
+                CutoutHint(session: cutout, undo: undo)
                 if selectedAsset == nil, creating == nil || openPanel == .emoji { panel }
                 BottomMenu(isViewing: selectedAsset != nil, creating: creating,
                            nextCreate: openPanel == .add ? .webLink : selectedTab == .spaces ? .board : .collection,
@@ -815,6 +835,8 @@ struct GalleryGridView: View {
                     ViewerMenu(
                         pages: viewerPages(visibleAssets),
                         isInspectorOpen: isInspectorOpen,
+                        cutout: cutout,
+                        onCutout: { startCutout() },
                         onOpen: { selectedAsset = $0 },
                         onTrash: { run(.trash) },
                         onInspector: { toggleInspector() }
@@ -1472,6 +1494,73 @@ struct GalleryGridView: View {
         }
     }
 
+    // MARK: - Remove background
+
+    private func startCutout() {
+        guard let asset = selectedAsset else { return }
+        let source = asset.cutoutOf
+        cutout.start(on: asset, original: assets.first { $0.id == source && !$0.isDeleted && !$0.relativeFilePath.isEmpty })
+    }
+
+    private func keep(_ saved: CutoutSession.Saved) {
+        if let asset = saved.edited { replaceCutout(asset, with: saved) } else { addCutout(saved) }
+    }
+
+    /// A new save in the same collections, next to the original in its inspector.
+    private func addCutout(_ saved: CutoutSession.Saved) {
+        let source = saved.source
+        let asset = AssetItem(
+            title: source.title, relativeFilePath: saved.path, sourceURL: source.sourceURL, prompt: source.prompt,
+            imageWidth: saved.size.width, imageHeight: saved.size.height, typeRaw: AssetType.image.rawValue,
+            collectionNames: source.collectionNames, libraryID: source.libraryID, tags: source.tags)
+        asset.variationOf = source.familyID
+        asset.cutoutOf = source.id
+        asset.cutoutBackground = saved.background.stored
+        modelContext.insert(asset)
+        ColorIndexer.shared.ensureColors(for: asset)
+        if selectedAsset === source {
+            selectedAsset = asset
+            if !isInspectorOpen { toggleInspector() }
+        }
+        noteAdded([asset], "Saved as a copy") {
+            guard selectedAsset === asset else { return }
+            selectedAsset = source.modelContext == nil || source.isTrash ? nil : source
+        }
+    }
+
+    /// An edited cutout stays the same save. The file it had goes; Undo keeps
+    /// its contents until then.
+    private func replaceCutout(_ asset: AssetItem, with saved: CutoutSession.Saved) {
+        guard asset.modelContext != nil, !asset.isDeleted else {
+            FileManagerHelper.deleteFile(relativePath: saved.path)
+            return
+        }
+        let old = asset.relativeFilePath
+        let before = (picture: try? Data(contentsOf: FileManagerHelper.absolutePath(for: old)),
+                      mask: try? Data(contentsOf: CutoutEngine.maskURL(for: old)),
+                      width: asset.imageWidth, height: asset.imageHeight, background: asset.cutoutBackground)
+        func show(_ path: String, width: Double, height: Double, background: String?) {
+            let gone = asset.relativeFilePath
+            asset.relativeFilePath = path
+            asset.imageWidth = width
+            asset.imageHeight = height
+            asset.cutoutBackground = background
+            asset.dominantColorsHex = nil
+            ColorIndexer.shared.ensureColors(for: asset)
+            try? modelContext.save()
+            ImageCache.shared.removeCachedImages(for: gone)
+            FileManagerHelper.deleteFile(relativePath: gone)
+        }
+        show(saved.path, width: saved.size.width, height: saved.size.height, background: saved.background.stored)
+        guard let picture = before.picture else { undo.note("Cutout saved"); return }
+        undo.note("Cutout saved") {
+            guard asset.modelContext != nil, !asset.isDeleted,
+                  let path = FileManagerHelper.saveImageData(picture, baseName: (old as NSString).deletingPathExtension, ext: "png") else { return }
+            try? before.mask?.write(to: CutoutEngine.maskURL(for: path))
+            show(path, width: before.width, height: before.height, background: before.background)
+        }
+    }
+
     // MARK: - Creating from the bottom menu
 
     /// The open collection: what is added there belongs to it.
@@ -1889,6 +1978,8 @@ extension GalleryGridView {
     private var selectionLayer: some View {
         let _ = (drag.onDrop = { dropped($0, on: $1) })
         let _ = (variations.onSaved = { noteVariations($1, of: $0) })
+        let _ = (cutout.onSaved = { keep($0) })
+        let _ = (cutout.onFailed = { undo.note($0) })
         if let target = selectionMenu {
             menuLayer(at: target.point, above: target.collectionsOnly, dismiss: { dismissSelectionMenu() }) { submenuOnLeft in
                 SelectionMenuView(
@@ -1950,6 +2041,11 @@ extension GalleryGridView {
             openPanel = nil
             LibraryQuickLook.shared.close()
             showShortcuts.toggle()
+            return
+        }
+        // The menu bar stays off a picture that is being cut.
+        if cutout.isActive {
+            if command == .undo { cutout.undoStroke() }
             return
         }
         if command == .trash, let asset = selectedAsset {

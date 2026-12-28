@@ -67,6 +67,7 @@ struct ShortcutsSheet: View {
                 Section(title: "Open asset", rows: [
                     Row("Previous, next", "←", "→"),
                     Row("Zoom", "Pinch", "Double-click"),
+                    Row("Remove background", "B"),
                     Row("Move to Trash", "⌘ ⌫"),
                     Row("Close", "Esc"),
                 ]),

@@ -82,6 +82,8 @@ enum LibraryArchive {
             if !asset.notes.isEmpty { entry["notes"] = asset.notes }
             if !asset.tags.isEmpty { entry["tags"] = asset.tags }
             if let original = asset.variationOf { entry["variationOf"] = original.uuidString }
+            if let background = asset.cutoutBackground { entry["cutoutBackground"] = background }
+            if let source = asset.cutoutOf { entry["cutoutOf"] = source.uuidString }
             if let name = asset.collectionName { entry["collectionName"] = name }
             if !asset.collectionNames.isEmpty { entry["collectionNames"] = asset.collectionNames }
             if let lang = asset.codeLanguage { entry["codeLanguage"] = lang }
@@ -97,6 +99,10 @@ enum LibraryArchive {
                     let ext = src.pathExtension
                     let destName = ext.isEmpty ? asset.id.uuidString : "\(asset.id.uuidString).\(ext)"
                     try? fm.copyItem(at: src, to: assetsDir.appendingPathComponent(destName))
+                    if asset.cutoutBackground != nil {
+                        try? fm.copyItem(at: CutoutEngine.maskURL(for: asset.relativeFilePath),
+                                         to: assetsDir.appendingPathComponent(destName + ".mask"))
+                    }
                     entry["file"] = "assets/\(destName)"
                 }
             }
@@ -184,6 +190,7 @@ enum LibraryArchive {
             // Imported assets get new ids; variations have to follow their original.
             var imported: [(asset: AssetItem, original: String?)] = []
             var newIDs: [String: UUID] = [:]
+            var cutouts: [(asset: AssetItem, source: String)] = []
             for entry in assets {
                 var relativePath = ""
                 if let file = entry["file"] as? String {
@@ -191,6 +198,7 @@ enum LibraryArchive {
                     if fm.fileExists(atPath: fileURL.path),
                        let copied = FileManagerHelper.copyFileToSandbox(from: fileURL) {
                         relativePath = copied
+                        try? fm.copyItem(at: baseDir.appendingPathComponent(file + ".mask"), to: CutoutEngine.maskURL(for: copied))
                     }
                 }
 
@@ -213,6 +221,8 @@ enum LibraryArchive {
                     tags: entry["tags"] as? [String] ?? []
                 )
                 asset.isTrash = entry["isTrash"] as? Bool ?? false
+                asset.cutoutBackground = entry["cutoutBackground"] as? String
+                if let source = entry["cutoutOf"] as? String { cutouts.append((asset, source)) }
                 context.insert(asset)
                 if let id = entry["id"] as? String { newIDs[id] = asset.id }
                 imported.append((asset, entry["variationOf"] as? String))
@@ -223,6 +233,7 @@ enum LibraryArchive {
                 newIDs[original] = id
                 asset.variationOf = id
             }
+            for (asset, source) in cutouts { asset.cutoutOf = newIDs[source] }
         }
 
         try? context.save()

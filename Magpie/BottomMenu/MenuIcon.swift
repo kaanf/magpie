@@ -29,6 +29,8 @@ enum MenuIcon: String {
     case generate = "sparkles"
     case visit = "safari"
     case done = "checkmark"
+    case cutout = "dot.viewfinder"
+    case undo = "arrow.uturn.backward"
     // Groups of the emoji panel.
     case recent = "clock"
     case people = "hand.wave"

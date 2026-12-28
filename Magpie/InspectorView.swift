@@ -64,6 +64,8 @@ struct InspectorView: View {
         .foregroundStyle(MagpieTheme.floatingInk)
         .frame(width: Self.width)
         .onChange(of: asset, initial: true) { _, asset in model.load(asset) }
+        // An edited cutout.
+        .onChange(of: asset.cutoutBackground == nil ? nil : asset.relativeFilePath) { _, _ in model.load(asset) }
         // The settings may have been where a provider was connected.
         .onChange(of: isActive, initial: true) { _, isActive in if isActive { model.refreshProviders() } }
     }
@@ -137,6 +139,9 @@ struct InspectorView: View {
     private var file: some View {
         VStack(spacing: 0) {
             InspectorRow("Kind", isFirst: true) { Text(asset.kindName) }
+            if let background = asset.cutoutBackground {
+                InspectorRow("Background") { Text(CutoutBackground(stored: background).title) }
+            }
             if asset.imageWidth > 0, asset.imageHeight > 0 {
                 InspectorRow("Dimensions") { Text(verbatim: "\(Int(asset.imageWidth)) × \(Int(asset.imageHeight))") }
             }

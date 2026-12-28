@@ -75,6 +75,12 @@ final class AssetItem {
     /// never another variation). Optional so older stores migrate cleanly.
     var variationOf: UUID? = nil
 
+    /// Set on a picture whose background was removed: what stands there now
+    /// (`CutoutBackground.stored`).
+    var cutoutBackground: String? = nil
+    /// The picture it was cut out of, to edit the cutout later.
+    var cutoutOf: UUID? = nil
+
     // Soft-delete flag (set before modelContext.delete so animations finish cleanly)
     var isDeleted: Bool = false
 

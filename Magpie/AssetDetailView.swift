@@ -28,6 +28,8 @@ struct AssetDetailView: View {
     let onOpen: (AssetItem?) -> Void
     let onInspector: () -> Void
     let variations: VariationMaker
+    let cutout: CutoutSession
+    let onCutout: () -> Void
     /// Gets the point (in the gallery space) the collections menu opens at.
     let onCollections: (CGPoint) -> Void
 
@@ -48,6 +50,8 @@ struct AssetDetailView: View {
     /// fit width before SwiftUI's animation gets there.
     @State private var viewerWidth: CGFloat = 0
     @State private var loadTask: Task<Void, Never>?
+    /// Whose image was loaded last.
+    @State private var shownAsset: AssetItem?
     @State private var videoPlayer: AVPlayer?
     @State private var inspected: InspectedPage?
     @State private var inspecting: Task<Void, Never>?
@@ -91,6 +95,7 @@ struct AssetDetailView: View {
             removeKeyMonitor()
             loadTask?.cancel()
             inspecting?.cancel()
+            cutout.cancel()
             videoPlayer?.pause()
             videoPlayer = nil
             ImageCache.shared.releaseFullImages()
@@ -107,8 +112,17 @@ struct AssetDetailView: View {
         }
         #endif
         .onChange(of: takesKeys, initial: true) { _, takesKeys in keys.isOn = takesKeys }
-        .onChange(of: pages.assets.map(ObjectIdentifier.init)) { _, _ in installKeyMonitor() }
+        .onChange(of: pages.assets.map(ObjectIdentifier.init)) { _, _ in
+            installKeyMonitor()
+            // A cutout is opened before the library lists it.
+            if let asset, inspected?.asset === asset { inspected = InspectedPage(asset: asset, position: pages.position) }
+        }
+        // An edited cutout is the same asset with another file.
+        .onChange(of: asset?.cutoutBackground == nil ? nil : asset?.relativeFilePath) { _, _ in
+            if asset === shownAsset { loadImage() }
+        }
         .onChange(of: asset) { _, _ in
+            if cutout.asset !== asset { cutout.cancel() }
             videoPlayer?.pause()
             videoPlayer = nil
             updateInspector()
@@ -175,13 +189,16 @@ struct AssetDetailView: View {
         let keys = keys
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // A popover of the inspector is a window of its own.
-            guard keys.isOn, event.window?.canBecomeMain == true, !(event.window?.firstResponder is NSText),
-                  event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return event }
+            guard keys.isOn, event.window?.canBecomeMain == true, !(event.window?.firstResponder is NSText) else { return event }
+            if cutout.handleKey(event) { return nil }
+            guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return event }
             switch event.keyCode {
             case 123: step(to: pages.previous) // ←
             case 124: step(to: pages.next)     // →
             case 53: onOpen(nil)               // Esc
-            default: return event
+            default:
+                guard event.characters(byApplyingModifiers: [])?.lowercased() == "b", CutoutSession.canStart(on: pages.current) else { return event }
+                if !event.isARepeat { onCutout() }
             }
             return nil
         }
@@ -220,9 +237,18 @@ struct AssetDetailView: View {
                 // overlay takes the gestures.
                 ViewerImageLayer(image: loadedImage, assetID: asset.id, zoom: zoomScale,
                                  offset: offset, fitWidth: imageFitWidth)
+                    // A cutout being edited shows the whole picture it came from.
+                    .opacity(cutout.isRevealed && cutout.edited != nil ? 0 : 1)
                     .overlay {
                         zoomable(Color.clear.contentShape(Rectangle()).padding(isZoomed ? Self.stageMargins : EdgeInsets()),
                                  viewSize: geometry.size)
+                    }
+                    .overlay {
+                        if cutout.isRevealed {
+                            cutoutStage(viewSize: geometry.size)
+                                // The sweep is the way in.
+                                .transition(.asymmetric(insertion: cutout.sweeps ? .identity : .opacity, removal: .opacity))
+                        }
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height)
             }
@@ -294,6 +320,24 @@ struct AssetDetailView: View {
         return content
             .gesture(drag.simultaneously(with: magnify))
             .onTapGesture(count: 2) { setZoom(zoomScale > 1 ? 1 : 2) }
+    }
+
+    /// Over the image and its gestures; it takes the mouse only while brushing.
+    private func cutoutStage(viewSize: CGSize) -> some View {
+        CutoutStage(
+            session: cutout, look: CutoutStage.Look(cutout), zoom: zoomScale, offset: offset, fitWidth: imageFitWidth,
+            onMagnify: { amount, isOver in
+                zoomScale = min(max(zoomScale * (1 + amount), 0.5), 4)
+                guard isOver else { return }
+                if zoomScale < 1 { setZoom(1) } else { lastZoomScale = zoomScale }
+            },
+            onPan: { step, isOver in
+                offset = CGSize(width: offset.width + step.width, height: offset.height + step.height)
+                lastOffset = offset
+                if isOver { limitOffset(viewSize: viewSize, imageSize: cutout.source?.size ?? viewSize) }
+            }
+        )
+        .allowsHitTesting(cutout.phase == .touchUp)
     }
 
     private func setZoom(_ value: Double) {
@@ -390,6 +434,7 @@ struct AssetDetailView: View {
 
     private func loadImage() {
         guard let asset else { return }
+        shownAsset = asset
 
         // Reset zoom & pan
         zoomScale = 1.0

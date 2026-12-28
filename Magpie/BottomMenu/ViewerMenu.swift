@@ -32,15 +32,32 @@ struct ViewerPages {
 struct ViewerMenu: View {
     let pages: ViewerPages
     let isInspectorOpen: Bool
+    let cutout: CutoutSession
+    let onCutout: () -> Void
     let onOpen: (AssetItem?) -> Void
     let onTrash: () -> Void
     let onInspector: () -> Void
 
     var body: some View {
+        // In one place, so they cross-fade while the menu stretches.
+        ZStack {
+            if cutout.isActive {
+                CutoutMenu(session: cutout).transition(.opacity)
+            } else {
+                buttons.transition(.opacity)
+            }
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 0) {
             BottomMenuButton(icon: .back, title: "Back", key: "Esc", isOn: true) { onOpen(nil) }
             step(.previous, "Previous", key: "←", to: pages.previous)
             step(.next, "Next", key: "→", to: pages.next)
+            if CutoutSession.canStart(on: pages.current) {
+                BottomMenuButton(icon: .cutout, title: pages.current?.cutoutBackground == nil ? "Remove background" : "Edit cutout",
+                                 key: "B", action: onCutout)
+            }
             if let url = pages.current?.shareURL {
                 ShareLink(item: url) {
                     BottomMenuIconLabel(icon: .share, title: "Share")

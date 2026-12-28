@@ -459,7 +459,7 @@ nonisolated enum ThumbnailPipeline {
 
     /// Samples a 32×32 render and reports whether any pixel is meaningfully
     /// transparent. The alpha flag alone proves nothing (most PNGs carry one).
-    private static func usesAlpha(_ image: CGImage) -> Bool {
+    static func usesAlpha(_ image: CGImage) -> Bool {
         switch image.alphaInfo {
         case .none, .noneSkipFirst, .noneSkipLast: return false
         default: break

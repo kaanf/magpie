@@ -34,10 +34,11 @@ struct InspectorVariations: View {
         let job = maker.jobs[asset.familyID]
         let members = family.filter { !$0.isDeleted }
         let made = members.count { $0.variationOf != nil }
+        let hasCutouts = members.contains { $0.cutoutBackground != nil }
         if job != nil || made > 0 && members.count > 1 {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(job.map { $0.count == 1 ? "Making 1 variation…" : "Making \($0.count) variations…" } ?? "Variations")
+                    Text(job.map { $0.count == 1 ? "Making 1 variation…" : "Making \($0.count) variations…" } ?? (hasCutouts ? "Versions" : "Variations"))
                         .fontWeight(.medium)
                     Spacer()
                     if job != nil {
@@ -47,7 +48,7 @@ struct InspectorVariations: View {
                     }
                 }
                 .padding(.top, 10)
-                tiles(members, pending: job.map { $0.count - $0.finished } ?? 0)
+                tiles(members, hasNames: hasCutouts, pending: job.map { $0.count - $0.finished } ?? 0)
                     .padding(.top, 8 - Self.ring)
                     .padding(.bottom, 12 - Self.ring)
                     .padding(.horizontal, -Self.ring)
@@ -56,16 +57,28 @@ struct InspectorVariations: View {
         }
     }
 
-    private func tiles(_ members: [AssetItem], pending: Int) -> some View {
+    private func name(of member: AssetItem) -> String {
+        member.cutoutBackground != nil ? "Cutout" : member.variationOf == nil ? "Original" : "Variation"
+    }
+
+    private func tiles(_ members: [AssetItem], hasNames: Bool, pending: Int) -> some View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     ForEach(members) { member in
-                        Button { onOpen(member) } label: { tile(member) }
+                        Button { onOpen(member) } label: {
+                            VStack(spacing: 8) {
+                                tile(member)
+                                if hasNames {
+                                    Text(name(of: member))
+                                        .foregroundStyle(member.id == asset.id ? MagpieTheme.floatingInk : InspectorStyle.muted)
+                                }
+                            }
+                        }
                             .buttonStyle(.plain)
                             .focusable(false)
-                            .help(member.variationOf == nil ? "Original" : "Variation")
-                            .accessibilityLabel(member.variationOf == nil ? "Original" : "Variation")
+                            .help(name(of: member))
+                            .accessibilityLabel(name(of: member))
                             .accessibilityAddTraits(member.id == asset.id ? .isSelected : [])
                             .id(member.id)
                     }
@@ -96,7 +109,7 @@ struct InspectorVariations: View {
     }
 
     private func picture(_ member: AssetItem) -> some View {
-        TilePicture(path: member.relativeFilePath)
+        TilePicture(path: member.relativeFilePath, isWhole: member.cutoutBackground == CutoutBackground.transparent.stored)
             .frame(width: Self.tile.width, height: Self.tile.height)
             .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
@@ -115,12 +128,17 @@ struct InspectorVariations: View {
 /// has just loaded it, which looks jagged this small.
 private struct TilePicture: View {
     let path: String
+    /// A cutout: all of it, on a plain ground.
+    var isWhole = false
     @State private var image: NSImage?
 
     var body: some View {
         Color.clear
             .overlay {
-                if let image {
+                if let image, isWhole {
+                    MagpieTheme.raised
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit().padding(4)
+                } else if let image {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                 } else {
                     MagpieTheme.fg(0.06)
