@@ -81,13 +81,6 @@ struct ShortcutsSheet: View {
                     Row("Undo", "⌘ Z"),
                     Row("To an app or a collection", "Drag"),
                 ]),
-                Section(title: "Board", rows: [
-                    Row("Select", "V"),
-                    Row("Rectangle, ellipse, triangle", "R", "E", "Y"),
-                    Row("Line, arrow, elbow", "L", "A", "B"),
-                    Row("Delete item", "⌫"),
-                    Row("Undo, redo", "⌘ Z", "⇧ ⌘ Z"),
-                ]),
             ],
             [Section(title: "Anywhere", rows: anywhere)],
         ]
@@ -95,7 +88,7 @@ struct ShortcutsSheet: View {
 
     private var anywhere: [Row] {
         var rows = [
-            Row("Switch section", "⌘ 1", "⌘ 2", "⌘ 3"),
+            Row("Switch section", "⌘ 1", "⌘ 2"),
             Row("Back to collections", "⌘ ←"),
             Row("Search", "⌘ F"),
             Row("Add or create", "⌘ N"),

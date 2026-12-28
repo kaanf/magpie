@@ -3,7 +3,7 @@
 //  Magpie
 //
 //  What stands right above the bottom menu: the notice with Undo, the active
-//  filter, and the collections or boards a search has found.
+//  filter, and the collections a search has found.
 //
 
 import SwiftUI
@@ -106,7 +106,7 @@ struct FilterPill: View {
     }
 }
 
-/// A collection or board whose name matches the search.
+/// A collection whose name matches the search.
 struct PlacePill: View {
     let title: String
     let detail: String

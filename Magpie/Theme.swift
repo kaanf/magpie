@@ -205,9 +205,6 @@ extension MagpieTheme {
         },
         startPoint: .bottomLeading, endPoint: .topTrailing
     )
-
-    /// Text on an accent-filled control (white in both themes).
-    static let onAccent = Color.white
 }
 
 // MARK: - Elevation (shadows)

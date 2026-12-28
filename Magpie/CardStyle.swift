@@ -2,7 +2,7 @@
 //  CardStyle.swift
 //  Magpie
 //
-//  How every card looks — in the grid, on a collection or a board, while it is
+//  How every card looks — in the grid, on a collection, while it is
 //  dragged and in the viewer. AppKit types: most cards are Core Animation
 //  layers (CardLayerCanvas.swift).
 //

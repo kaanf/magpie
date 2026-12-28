@@ -11,7 +11,6 @@ import SwiftUI
 enum MainTab: String, CaseIterable, Identifiable {
     case library = "Library"
     case collections = "Collections"
-    case spaces = "Boards"
 
     var id: String { rawValue }
 
@@ -19,7 +18,6 @@ enum MainTab: String, CaseIterable, Identifiable {
         switch self {
         case .library: return .library
         case .collections: return .collections
-        case .spaces: return .boards
         }
     }
 
@@ -27,7 +25,6 @@ enum MainTab: String, CaseIterable, Identifiable {
         switch self {
         case .library: return "⌘1"
         case .collections: return "⌘2"
-        case .spaces: return "⌘3"
         }
     }
 }

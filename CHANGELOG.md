@@ -60,6 +60,10 @@
 - **Full menu bar.** File, Edit and Go list the library's commands with their
   keys; right-click menus show them too. ⌘N adds, ⌘← goes back to Collections.
 
+#### 🧹 Removed
+- **Boards are gone.** Magpie is about your library and collections. Pictures used on a board stay
+  in the library; the boards themselves, with their notes and shapes, are removed.
+
 #### 🐞 Fixes
 - ⌘F puts the cursor in the search field again.
 - Changing only the capitals in a collection's name no longer loses the collection.

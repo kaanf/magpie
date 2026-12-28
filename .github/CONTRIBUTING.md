@@ -42,7 +42,7 @@ a change without a Mac.
 
 ## Pull request checklist
 
-1. **Branch** off `main` with a descriptive name (e.g. `fix/board-export-clipping`).
+1. **Branch** off `main` with a descriptive name (e.g. `fix/collection-export`).
 2. **Keep it focused** — one logical change per PR is much easier to review.
 3. **Build passes** — make sure CI is green before requesting review.
 4. **Update the docs** when behavior changes: `README.md`, `CLAUDE.md`, and add a

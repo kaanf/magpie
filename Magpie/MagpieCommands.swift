@@ -18,7 +18,7 @@ enum LibraryCommand {
     case newItem, importFiles, webLink
     case open, preview, trash
     case undo, redo, copy, paste, selectAll, find
-    case library, collections, boards, back
+    case library, collections, back
     case shortcuts
 }
 
@@ -36,7 +36,7 @@ final class LibraryMenuState {
         /// False once the window is closed (the app keeps running).
         var hasWindow = false
         var newTitle = "Add to Library…"
-        /// Nothing (viewer, board, dialog) covers the library.
+        /// Nothing (viewer, dialog) covers the library.
         var isFree = false
         var hasSelection = false
         var canTrash = false
@@ -115,7 +115,6 @@ struct MagpieCommands: Commands {
         CommandMenu("Go") {
             item("Library", .library, "1").disabled(!now.isFree)
             item("Collections", .collections, "2").disabled(!now.isFree)
-            item("Boards", .boards, "3").disabled(!now.isFree)
             Divider()
             item("Back to Collections", .back, .leftArrow, inText: #selector(NSResponder.moveToBeginningOfLine(_:)))
                 .disabled(!now.canGoBack)

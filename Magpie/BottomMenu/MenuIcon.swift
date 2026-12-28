@@ -10,7 +10,6 @@ import SwiftUI
 enum MenuIcon: String {
     case library = "square.grid.2x2"
     case collections = "rectangle.stack"
-    case boards = "rectangle.3.group"
     case search = "magnifyingglass"
     case add = "plus"
     case link = "link"

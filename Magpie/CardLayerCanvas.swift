@@ -922,7 +922,7 @@ final class CardCanvasView: NSView {
         let clip = scrollView.contentView
         let windowTop = window?.contentView.map { $0.bounds.height } ?? 0
         let gridTop = convert(visibleRect, to: nil).maxY
-        let covered = max(0, WindowChrome.shared.toolbarHeight - max(0, windowTop - gridTop))
+        let covered = max(0, WindowChrome.titleBarHeight - max(0, windowTop - gridTop))
         let top = visibleRect.minY + covered + 16
         let bottom = visibleRect.maxY - 76
         var delta: CGFloat = 0

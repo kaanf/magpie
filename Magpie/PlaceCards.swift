@@ -2,7 +2,7 @@
 //  PlaceCards.swift
 //  Magpie
 //
-//  The Collections and Boards pages: one grid, one card (a picture, the name
+//  The Collections page: one grid, one card (a picture, the name
 //  and a count under it), and what fills the picture. (Design: Cape →
 //  "Redesign flow" → 5.1)
 //
@@ -11,7 +11,7 @@ import SwiftUI
 
 // MARK: - Page
 
-/// The scrolling grid of the Collections and Boards pages.
+/// The scrolling grid of the Collections page.
 struct PlaceGrid<Cards: View>: View {
     let scroll: PageScrollState
     /// The id of a card to bring into view, e.g. a new one.

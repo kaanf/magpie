@@ -50,7 +50,7 @@ enum MagpieTheme {
     // Pick the curve by intent — never inline an ad-hoc spring:
     //   • microMotion   — hover lift, button press, small scale (tactile)
     //   • uiMotion      — tabs, filters, selection, toggles, layout, zoom
-    //   • overlayMotion — viewer / board / settings / large overlays
+    //   • overlayMotion — viewer / settings / large overlays
     //   • menuMotion    — floating menus & popovers (open + close)
     //   • pulse         — gentle continuous loop (drag-drop target ring)
     //   • fade          — image / screenshot crossfades
@@ -77,10 +77,6 @@ enum MagpieTheme {
         light: Color(white: 246/255),
         dark: Color(red: 20/255, green: 20/255, blue: 21/255)
     )
-    static let viewerPanel = Color.dynamic(
-        light: Color(red: 0.985, green: 0.985, blue: 0.98),
-        dark: Color(red: 0.11, green: 0.115, blue: 0.125)
-    )
     static let viewerField = Color.dynamic(
         light: Color.black.opacity(0.045),
         dark: Color(red: 0.16, green: 0.165, blue: 0.175).opacity(0.72)
@@ -92,150 +88,22 @@ enum MagpieTheme {
 
 }
 
-/// The Aqua push button of boards: a clear lens, the white/grey "non-default" button from classic
-/// Mac OS X dialogs (Cancel next to the blue OK). Grey rim · pale body that
-/// dips to grey in the middle · white gloss on the top half · soft white
-/// glow pooling at the bottom. In dark mode the same lens in graphite.
-struct AquaSecondary<S: InsettableShape>: View {
-    let shape: S
-
-    static func isRound(_ size: CGSize) -> Bool { abs(size.width - size.height) < 1 }
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let dark = colorScheme == .dark
-        GeometryReader { geo in
-            let h = geo.size.height
-            ZStack(alignment: .top) {
-                // Body: light top, greyest just below the middle, lifting again at the bottom.
-                shape.fill(LinearGradient(
-                    stops: dark
-                        ? [.init(color: Color(white: 0.34), location: 0),
-                           .init(color: Color(white: 0.22), location: 0.55),
-                           .init(color: Color(white: 0.27), location: 1)]
-                        : [.init(color: Color(white: 0.97), location: 0),
-                           .init(color: Color(white: 0.85), location: 0.55),
-                           .init(color: Color(white: 0.95), location: 1)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ))
-                // Caustic: light collecting at the bottom of the lens.
-                shape.fill(
-                    EllipticalGradient(
-                        colors: [Color.white.opacity(dark ? 0.16 : 0.95), Color.white.opacity(dark ? 0.04 : 0.3), .clear],
-                        center: .bottom,
-                        startRadiusFraction: 0,
-                        endRadiusFraction: 0.75
-                    )
-                )
-                // Inner shade under the top rim.
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [Color.black.opacity(dark ? 0.35 : 0.14), .clear, Color.white.opacity(dark ? 0.12 : 0.7)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1.5
-                )
-                .blur(radius: 0.8)
-                .clipShape(shape)
-                // Gloss: white reflection on the top half with a crisp lower edge.
-                Capsule()
-                    .fill(LinearGradient(
-                        stops: [
-                            .init(color: .white.opacity(dark ? 0.30 : 1.0), location: 0),
-                            .init(color: .white.opacity(dark ? 0.12 : 0.7), location: 0.45),
-                            .init(color: .white.opacity(dark ? 0.02 : 0.2), location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                    .frame(height: h * (Self.isRound(geo.size) ? 0.42 : 0.47))
-                    // On a circle a near-full-width gloss runs into the rim and
-                    // the top reads as sliced off; inset it like classic Aqua.
-                    .padding(.horizontal, Self.isRound(geo.size) ? geo.size.width * 0.2 : max(4, h * 0.14))
-                    .padding(.top, Self.isRound(geo.size) ? 1.5 : 2)
-                // Rim: a soft grey edge.
-                shape.strokeBorder(Color.black.opacity(dark ? 0.55 : 0.26), lineWidth: 0.5)
-            }
-            // Keep the gloss inside the shape.
-            .clipShape(shape)
-        }
-        .shadow(color: .black.opacity(dark ? 0.35 : 0.14), radius: 1.2, y: 1)
-        .flattened(margin: 4)
-    }
-}
-
-extension View {
-    /// Renders the view, shadows included, into one bitmap (`drawingGroup`).
-    /// The Aqua lenses stack gradients, a blur and shadows; drawn live, the
-    /// window server redid all of it on every frame something around them
-    /// moved (the inspector slide: ~19 ms per frame, measured). Flattened,
-    /// it is drawn once and only composited. `margin` keeps the shadows from
-    /// being clipped. Only for pure drawing — never around text fields or
-    /// other AppKit-backed views.
-    func flattened(margin: CGFloat) -> some View {
-        padding(margin).drawingGroup().padding(-margin)
-    }
-}
-
-extension View {
-    /// Text/glyph on the secondary Aqua button: dark grey with a white
-    /// emboss below in light mode, near-white with a dark drop in dark mode.
-    func aquaSecondaryInk() -> some View {
-        modifier(AquaSecondaryInk())
-    }
-}
-
-private struct AquaSecondaryInk: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-    func body(content: Content) -> some View {
-        let dark = colorScheme == .dark
-        content
-            .foregroundStyle(dark ? Color(white: 0.92) : Color(white: 0.16))
-            .shadow(color: dark ? .black.opacity(0.6) : .white.opacity(0.85), radius: 0, y: dark ? -0.5 : 0.5)
-    }
-}
-
 /// Rescues the window onto whatever display the user is actually looking at.
 /// On a multi-monitor setup SwiftUI tends to (re)open the window on the last
 /// "active" screen — which may be a monitor the user isn't watching, making the
 /// app seem to "not show up". On launch we bring the window to front and, if it
 /// isn't on the screen under the cursor, recenter it there. If it's already on
 /// the cursor's screen we leave the user's manual placement alone.
-/// Window state the toolbar layout depends on.
+/// Window state the top edge depends on.
 @Observable
 final class WindowChrome {
     static let shared = WindowChrome()
 
-    /// In full screen there are no traffic lights, so the row needs no inset for them.
+    /// In full screen there are no traffic lights, so no pill behind them.
     fileprivate(set) var isFullScreen = false
 
-    // Golden Gate toolbar band: one 56 pt bar holding the traffic lights and
-    // the toolbar row side by side (design: Cape → "Golden Gate × Aqua" → 02).
-    static let bandHeight: CGFloat = 56
-    static let rowHeight: CGFloat = 38
-    /// Traffic lights' leading margin.
-    static let lightsLeading: CGFloat = 20
-
-    /// Top of every screen's 38 pt toolbar row (centred in the band).
-    var toolbarRowTop: CGFloat { (Self.bandHeight - Self.rowHeight) / 2 }
-    /// Height of the toolbar the window content starts under (Aqua sheets
-    /// drop from its lower edge).
-    var toolbarHeight: CGFloat { NativeToolbarExperiment.isOn ? 52 : Self.bandHeight }
-
-    /// Gap between the last traffic light and the first toolbar control.
-    static let lightsGap: CGFloat = 12
-    /// Right edge of the zoom (green) button, measured when the lights are
-    /// placed — its size and spacing differ between macOS versions.
-    fileprivate(set) var lightsTrailing: CGFloat = 74
-    /// Extra leading room the row leaves for the traffic lights (after its
-    /// usual side padding), so the first control sits `lightsGap` after them.
-    /// Zero in full screen, where there are none.
-    var lightsInset: CGFloat {
-        guard !isFullScreen, !NativeToolbarExperiment.isOn else { return 0 }
-        return max(0, lightsTrailing + Self.lightsGap - ToolbarMetrics.sidePadding)
-    }
+    /// Height of the empty window toolbar (see `emptyWindowToolbar`).
+    static let titleBarHeight: CGFloat = 52
 
     /// The three window buttons, measured from the window's top-left corner
     /// (`WindowButtonsPill` goes behind them).
@@ -245,6 +113,8 @@ final class WindowChrome {
         guard let content = window.contentView?.superview,
               let close = window.standardWindowButton(.closeButton),
               let zoom = window.standardWindowButton(.zoomButton) else { return }
+        // In full screen they are gone, or in a window of their own.
+        guard !window.styleMask.contains(.fullScreen) else { return }
         let rect = content.convert(close.bounds, from: close).union(content.convert(zoom.bounds, from: zoom))
         let y = content.isFlipped ? rect.minY : content.bounds.height - rect.maxY
         let frame = CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height)
@@ -256,16 +126,16 @@ final class WindowChrome {
 
     func observe(_ window: NSWindow) {
         // In full screen macOS moves the toolbar to a window of its own and
-        // paints it with this color: keep it equal to `ToolbarBand`.
+        // paints it with this color.
         window.backgroundColor = NSColor(MagpieTheme.page)
         // A window restored straight into full screen posts no notification.
         isFullScreen = window.styleMask.contains(.fullScreen)
-        layoutTrafficLights(window)
+        measureButtons(window)
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
         let relayout: (Notification) -> Void = { [weak self, weak window] _ in
             guard let window else { return }
-            self?.layoutTrafficLights(window)
+            self?.measureButtons(window)
         }
         observers = [
             center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
@@ -273,18 +143,17 @@ final class WindowChrome {
             },
             center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 self?.isFullScreen = false
-                if let window { self?.layoutTrafficLights(window) }
+                if let window { self?.measureButtons(window) }
             },
-            // AppKit puts the buttons back on resize/activation: re-apply.
+            // AppKit lays the buttons out again on resize and activation.
             center.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main, using: relayout),
             center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main, using: relayout),
             center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main, using: relayout),
             center.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main, using: relayout),
         ]
-        // A theme switch re-lays out the title bar and puts the buttons back
-        // in the top-left corner: re-apply once AppKit is done.
+        // A theme switch lays out the title bar again: measure once AppKit is done.
         appearanceObservation = window.observe(\.effectiveAppearance) { [weak self] window, _ in
-            DispatchQueue.main.async { self?.layoutTrafficLights(window) }
+            DispatchQueue.main.async { self?.measureButtons(window) }
         }
         // Any other title-bar relayout AppKit does on its own (it resets the
         // container's frame) is caught here.
@@ -292,37 +161,9 @@ final class WindowChrome {
             container.postsFrameChangedNotifications = true
             observers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: container, queue: .main) { [weak self, weak window] _ in
                 guard let window else { return }
-                DispatchQueue.main.async { self?.layoutTrafficLights(window) }
+                DispatchQueue.main.async { self?.measureButtons(window) }
             })
         }
-    }
-
-    /// Centres the traffic lights vertically in the toolbar band (the same
-    /// technique Electron uses for `trafficLightPosition`): grow the titlebar
-    /// container to the band's height and place the three buttons inside it.
-    func layoutTrafficLights(_ window: NSWindow) {
-        defer { if !window.styleMask.contains(.fullScreen) { measureButtons(window) } }
-        guard !window.styleMask.contains(.fullScreen),
-              !NativeToolbarExperiment.isOn,
-              let close = window.standardWindowButton(.closeButton),
-              let mini = window.standardWindowButton(.miniaturizeButton),
-              let zoom = window.standardWindowButton(.zoomButton),
-              let container = close.superview?.superview else { return }
-        let height = Self.bandHeight
-        var frame = container.frame
-        frame.size.height = height
-        frame.origin.y = window.frame.height - height
-        // Only write real changes: the frame-change observer calls back here.
-        if container.frame != frame { container.frame = frame }
-        let spacing = mini.frame.origin.x - close.frame.origin.x
-        for (i, button) in [close, mini, zoom].enumerated() {
-            var origin = button.frame.origin
-            origin.x = Self.lightsLeading + CGFloat(i) * (spacing > 0 ? spacing : 20)
-            origin.y = (height - button.frame.height) / 2
-            if button.frame.origin != origin { button.setFrameOrigin(origin) }
-        }
-        let trailing = zoom.frame.maxX
-        if lightsTrailing != trailing { lightsTrailing = trailing }
     }
 }
 

@@ -14,14 +14,14 @@ put them in a collection, and when you start a new project, export that collecti
 
 - a masonry grid of everything you saved: images, gifs, videos, web links (with an automatic screenshot of the page), code snippets, skills and mcp configs
 - search across names, prompts, notes, tags and code. filter by one of seven colours, which are picked out of every image when you save it
-- collections, and an asset can sit in more than one. boards too: a canvas for moodboards with notes, text, shapes, frames and arrows, exported as png
+- collections, and an asset can sit in more than one.
 - a detail view with the colour palette (click to copy hex), the generation prompt, notes, tags and collections
 - several libraries, each one exportable as a zip
 - imports your skills and mcp servers from `~/.claude` in one click
 
 <p align="center"><img src="docs/library-light.jpg" alt="the library in the light theme, with a code snippet, a skill and an mcp server among the images" width="100%"></p>
 
-<p align="center"><img src="docs/collections.jpg" alt="collections page, with the export menu open: claude code, agents.md or generic" width="49%"> <img src="docs/boards.jpg" alt="boards page with four moodboards" width="49%"></p>
+<p align="center"><img src="docs/collections.jpg" alt="collections page, with the export menu open: claude code, agents.md or generic" width="100%"></p>
 
 ### context packs
 
@@ -84,7 +84,6 @@ you need xcode 27 (the macos 26.5 sdk). with ad-hoc signing safari treats the ex
 Magpie/GalleryGridView.swift          the main window: toolbar, grid, filters, import
 Magpie/AssetItem.swift                the asset model (swiftdata)
 Magpie/AssetDetailView.swift          full screen view, with InspectorView beside it
-Magpie/Board*.swift                   the moodboard canvas
 Magpie/ContextPackExporter.swift      collection → context pack
 Magpie/MCPServer.swift                json-rpc / mcp tools, MCPLibraryService does the work
 Magpie/BrowserExtensionBridge.swift   where the safari extension talks to the app

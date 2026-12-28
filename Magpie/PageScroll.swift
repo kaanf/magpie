@@ -2,7 +2,7 @@
 //  PageScroll.swift
 //  Magpie
 //
-//  What every page of the window (library, a collection, collections, boards)
+//  What every page of the window (library, a collection, collections)
 //  shares: its margins, and what happens at the top edge while it scrolls.
 //  There is no toolbar: cards run to the top of the window, and the window
 //  buttons get a small pill of their own to stay readable over them.

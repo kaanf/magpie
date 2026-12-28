@@ -25,7 +25,7 @@ struct CachedImageView: View {
     @State private var image: NSImage?
     @State private var loadedPath: String? // which path the displayed image belongs to
     /// Pixel bucket of the displayed image (Int.max = full image). Lets a growing
-    /// `maxSize` (e.g. zooming in on a board) upgrade to a sharper thumbnail.
+    /// `maxSize` upgrade to a sharper thumbnail.
     @State private var loadedBucket: Int = 0
     @State private var isLoading = false
     @State private var hasFailed = false

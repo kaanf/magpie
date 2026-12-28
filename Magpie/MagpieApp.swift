@@ -30,8 +30,6 @@ struct MagpieApp: App {
         let schema = Schema([
             AssetItem.self,
             AssetCollection.self,
-            Board.self,
-            BoardItem.self,
             Library.self,
         ])
         // Own store file. The app isn't sandboxed, so the default location

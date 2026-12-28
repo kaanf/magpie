@@ -120,7 +120,7 @@ struct BottomMenu<Places: View, Viewer: View, Actions: View, DropSpots: View, Cr
     }
 }
 
-/// Library · Collections · Boards · Search · Add, and the way out of an open
+/// Library · Collections · Search · Add, and the way out of an open
 /// collection.
 struct PlacesMenu: View {
     let tab: MainTab

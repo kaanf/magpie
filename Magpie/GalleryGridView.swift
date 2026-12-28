@@ -35,10 +35,9 @@ struct SelectionMenuTarget {
     let collectionsOnly: Bool
 }
 
-/// A collection or board card whose right-click menu is open.
+/// A collection card whose right-click menu is open.
 enum CardMenuTarget {
     case collection(name: String, point: CGPoint)
-    case board(Board, point: CGPoint)
     /// Under the export button of an open collection; the point is its corner.
     case export(name: String, point: CGPoint)
     /// The collections of the asset in the viewer.
@@ -46,7 +45,7 @@ enum CardMenuTarget {
 
     var point: CGPoint {
         switch self {
-        case .collection(_, let point), .export(_, let point), .board(_, let point), .membership(_, let point): return point
+        case .collection(_, let point), .export(_, let point), .membership(_, let point): return point
         }
     }
 }
@@ -147,28 +146,15 @@ struct GalleryGridView: View {
     @State private var contentsOfNewCollection = NewCollectionContents()
     /// ⌘K: the list of keys and gestures.
     @State private var showShortcuts = false
-    /// Right-click menu of a collection / board card.
+    /// Right-click menu of a collection card.
     @State private var cardMenu: CardMenuTarget?
     @State private var emojiTarget: EmojiTarget?
 
-    // Boards tab: all boards the user created (across projects).
-    @Query(sort: \Board.dateModified, order: .reverse) private var allBoards: [Board]
-    @State private var openBoard: Board?
     @State private var isInspectorOpen = false
     @State private var variations = VariationMaker()
     @State private var cutout = CutoutSession()
     /// The viewer was opened from the one selected card.
     @State private var viewerFollowsSelection = false
-    @State private var boardLibraryOpen = false
-    /// The board's Library panel is built on its first opening, not with the board.
-    @State private var boardPanelLoaded = false
-    @State private var boardStage: BoardStage = .closed
-    @State private var boardPanelBridge = BoardPanelBridge()
-    /// The screen on top: it owns the window's toolbar (and inspector).
-    private var toolbarOwner: ToolbarOwner {
-        boardStage >= .toolbar ? .board : .library
-    }
-
     @Query(sort: \AssetCollection.dateAdded, order: .reverse) private var savedCollections: [AssetCollection]
 
     // Libraries the user can switch between (view panel, Settings). The active
@@ -335,7 +321,7 @@ struct GalleryGridView: View {
                 .zIndex(12)
             }
 
-            // Right-click menu of a collection / board card.
+            // Right-click menu of a collection card.
             if let target = cardMenu {
                 cardMenuOverlay(target)
                     .zIndex(12)
@@ -349,21 +335,9 @@ struct GalleryGridView: View {
 
             selectionLayer
 
-            boardLayer
-            // Drives the opening steps. Kept off the root's modifier chain: with
-            // them there the compiler gives up on this body.
-            Color.clear
-                .frame(width: 0, height: 0)
-                .task(id: openBoard?.id) { await stageBoard() }
-                .onChange(of: boardLibraryOpen) { _, open in
-                    if open { boardPanelLoaded = true }
-                }
         }
         .coordinateSpace(name: "gallerySpace")
-        // The window's toolbar and inspector; only an open board fills them
-        // (see MagpieToolbar.swift).
-        .magpieWindowToolbar(owner: toolbarOwner)
-        .modifier(WindowInspector(isPresented: $boardLibraryOpen) { boardInspectorContent })
+        .emptyWindowToolbar()
         // Every opening starts with the inspector closed: reset on the way out,
         // so it never flashes open on the way in.
         .onChange(of: selectedAsset == nil) { _, isClosed in
@@ -519,7 +493,6 @@ struct GalleryGridView: View {
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4.5 + Double(i) * 3) { search.close(); stopCreating() }
                 }
-            case "newBoard": selectedTab = .spaces; startCreating(.board)
             case "webLink": startCreating(.webLink)
             case "saveLink": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { create(.webLink, UserDefaults.standard.string(forKey: "debugLink") ?? "example.com") }
             case "dropFiles": drag.beginFiles(count: 3, home: .library)
@@ -532,10 +505,6 @@ struct GalleryGridView: View {
             case "selectOne": DispatchQueue.main.asyncAfter(deadline: .now() + 1) { selection.select(visibleAssets[1].id) }
             case "selectAll": DispatchQueue.main.asyncAfter(deadline: .now() + 1) { selection.selectAll() }
             case "notice": undo.note("Moved to Trash") {}
-            case "boards": selectedTab = .spaces
-            case "board":
-                openBoard = allBoards.first
-                    ?? DebugSeed.demoBoard(context: modelContext, images: visibleAssets.filter { $0.assetType == .image })
             case "settings": showSettings = true
             case "design": if let name = collectionNames.first { designLanguageTarget = DesignLanguageTarget(name: name) }
             case "export":
@@ -653,9 +622,6 @@ struct GalleryGridView: View {
                     }
                 }
                 .transition(Self.pageTransition)
-            case .spaces:
-                boardsPage
-                    .transition(Self.pageTransition)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -694,88 +660,6 @@ struct GalleryGridView: View {
 
     private func toggleInspector() {
         withAnimation(MagpieTheme.uiMotion) { isInspectorOpen.toggle() }
-    }
-
-    // MARK: - Boards
-
-    /// A board opened from the Boards tab. Mounted in steps (`BoardStage`):
-    /// an empty canvas at once, then the board, its toolbar, its content.
-    @ViewBuilder
-    private var boardLayer: some View {
-        if openBoard != nil {
-            // Not over the toolbar band: every screen paints the same one, so
-            // it must stand still while the screens below it fade.
-            BoardBackdrop()
-                .transition(.opacity)
-                .zIndex(10.9)
-        }
-        if let board = openBoard, boardStage >= .canvas {
-            BoardView(
-                board: board,
-                showsContent: boardStage >= .content,
-                libraryOpen: $boardLibraryOpen,
-                panelBridge: boardPanelBridge
-            ) {
-                withAnimation(MagpieTheme.overlayMotion) {
-                    openBoard = nil
-                }
-            }
-            // Fades as one picture: layer by layer, the dark canvas showed
-            // through the toolbar band and dimmed it.
-            .compositingGroup()
-            // Fade only: a scale transition doubled the work of opening.
-            .transition(.opacity)
-            .zIndex(11)
-        }
-    }
-
-    /// Opens a board over several frames. Building the board, swapping the
-    /// window toolbar and drawing the items in one go froze the window for
-    /// ~70 ms right on the click (measured); now the empty canvas answers the
-    /// click and the rest follows within ~0.25 s.
-    private func stageBoard() async {
-        guard openBoard != nil else {
-            // Closing: the toolbar changes just after the fade has started.
-            if boardStage != .closed { try? await Task.sleep(for: .milliseconds(50)) }
-            guard !Task.isCancelled else { return }
-            boardStage = .closed
-            boardLibraryOpen = false
-            return
-        }
-        // Reopened before the last close finished: everything is still there.
-        guard boardStage == .closed else { boardStage = .content; return }
-
-        boardPanelLoaded = false
-        try? await Task.sleep(for: .milliseconds(130)) // the empty canvas fades in
-        guard !Task.isCancelled else { return }
-        boardStage = .canvas
-        try? await Task.sleep(for: .milliseconds(50))
-        guard !Task.isCancelled else { return }
-        boardStage = .toolbar
-        try? await Task.sleep(for: .milliseconds(50))
-        guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.15)) { boardStage = .content }
-    }
-
-    private var boardInspectorContent: some View {
-        ZStack {
-            if boardLibraryOpen || boardPanelLoaded {
-                BoardLibraryPanel(
-                    assets: assets.filter { !$0.isTrash && !$0.isDeleted && ($0.assetType == .image || $0.assetType == .gif) },
-                    onAdd: { boardPanelBridge.add($0) },
-                    onClose: { boardLibraryOpen = false },
-                    embedded: true
-                )
-            } else {
-                Color.clear
-            }
-        }
-        .inspectorColumnWidth(BoardLibraryPanel.width)
-        .windowInspectorToggle(visible: toolbarOwner == .board) {
-            ToolbarIconButton(icon: "books.vertical", help: "Add images from your library", pressed: boardLibraryOpen) {
-                boardLibraryOpen.toggle()
-            }
-        }
     }
 
     // MARK: - Library switcher
@@ -817,7 +701,7 @@ struct GalleryGridView: View {
                 CutoutHint(session: cutout, undo: undo)
                 if selectedAsset == nil, creating == nil || openPanel == .emoji { panel }
                 BottomMenu(isViewing: selectedAsset != nil, creating: creating,
-                           nextCreate: openPanel == .add ? .webLink : selectedTab == .spaces ? .board : .collection,
+                           nextCreate: openPanel == .add ? .webLink : .collection,
                            newEmoji: newEmoji, placesLook: "places \(selectedTab) \(openCollection != nil) \(openPanel == .add)",
                            hasPanel: openPanel != nil || showsSearchPanel, selection: selection, drag: drag, undo: undo, search: search) {
                     PlacesMenu(
@@ -968,7 +852,7 @@ struct GalleryGridView: View {
         let open: () -> Void
     }
 
-    /// Collections and boards whose name matches the search.
+    /// Collections whose name matches the search.
     private var foundPlaces: [FoundPlace] {
         let query = search.trimmedQuery
         let collections = collectionNames
@@ -978,20 +862,11 @@ struct GalleryGridView: View {
                            detail: "Collection, \(savesLabel(assets(inCollection: name).count))",
                            cover: cover(of: name)) { show(.collections, collection: name) }
             }
-        let boards = allBoards
-            .filter { $0.title.localizedStandardContains(query) }
-            .map { board in
-                FoundPlace(id: "board:" + board.id.uuidString, title: board.title, detail: "Board", cover: nil) {
-                    show(.spaces)
-                    open(board)
-                }
-            }
-        return Array((collections + boards).prefix(2))
+        return Array(collections.prefix(2))
     }
 
     private var addTitle: String {
-        if selectedTab == .collections && openCollection == nil { return "New collection" }
-        return selectedTab == .spaces ? "New board" : "Add"
+        selectedTab == .collections && openCollection == nil ? "New collection" : "Add"
     }
 
     /// Dimmed backdrop + the centered settings window. Clicking the backdrop or
@@ -1125,11 +1000,6 @@ struct GalleryGridView: View {
         return false
     }
 
-    private func isMenuTarget(board: Board) -> Bool {
-        if case .board(let target, _) = cardMenu { return target.id == board.id }
-        return false
-    }
-
     // MARK: - Collection detail (browse inside one collection)
 
     @ViewBuilder
@@ -1165,41 +1035,6 @@ struct GalleryGridView: View {
         .onRightClick(in: .named("gallerySpace")) { point in
             guard name != "Unassigned" else { return }
             withAnimation(MagpieTheme.menuMotion) { cardMenu = .collection(name: name, point: point) }
-        }
-    }
-
-    // MARK: - Boards page
-
-    private func open(_ board: Board) {
-        withAnimation(MagpieTheme.overlayMotion) { openBoard = board }
-    }
-
-    private var boardsPage: some View {
-        // Paths for the image items the mini canvases draw.
-        var imagePaths: [UUID: String] = [:]
-        for asset in assets where !asset.relativeFilePath.isEmpty {
-            imagePaths[asset.id] = asset.relativeFilePath
-        }
-
-        return Group {
-            if allBoards.isEmpty {
-                PageMessage(title: "No boards yet", detail: "Lay out images, notes and shapes for your next build.") {
-                    PillButton(title: "New board", role: .primary) { startCreating(.board) }
-                }
-            } else {
-                PlaceGrid(scroll: pageScroll) {
-                    ForEach(allBoards) { board in
-                        PlaceCard(title: board.title.isEmpty ? "Untitled board" : board.title,
-                                  detail: "\(board.items.count)", isMenuTarget: isMenuTarget(board: board)) {
-                            open(board)
-                        } onMenu: { point in
-                            withAnimation(MagpieTheme.menuMotion) { cardMenu = .board(board, point: point) }
-                        } preview: {
-                            BoardMiniCanvas(board: board, imagePaths: imagePaths)
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1300,35 +1135,6 @@ struct GalleryGridView: View {
         if openCollection == name { show(.collections) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             if leaving == name { leaving = nil }
-        }
-    }
-
-    private func duplicateBoard(_ board: Board) {
-        let copy = Board(
-            title: board.title + " copy",
-            details: board.details,
-            projectName: board.projectName,
-            cameraX: board.cameraX,
-            cameraY: board.cameraY,
-            zoom: board.zoom
-        )
-        modelContext.insert(copy)
-        for item in board.items {
-            let newItem = BoardItem(
-                kind: item.kind,
-                x: item.x,
-                y: item.y,
-                width: item.width,
-                height: item.height,
-                zIndex: item.zIndex,
-                assetID: item.assetID,
-                text: item.text,
-                fillColorHex: item.fillColorHex,
-                shapeKind: item.shapeKindRaw == nil ? nil : item.shapeKind,
-                frameTitle: item.frameTitle
-            )
-            newItem.board = copy
-            modelContext.insert(newItem)
         }
     }
 
@@ -1597,10 +1403,6 @@ struct GalleryGridView: View {
             addNewCollection(text)?.emoji = emoji
             fill(text, with: contents.assets)
             if !contents.files.isEmpty { importFiles(contents.files, to: text) }
-        case .board:
-            let board = Board(title: text.isEmpty ? "Untitled board" : text, projectName: "")
-            modelContext.insert(board)
-            withAnimation(MagpieTheme.overlayMotion) { openBoard = board }
         }
         try? modelContext.save()
     }
@@ -1716,7 +1518,7 @@ struct GalleryGridView: View {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    // MARK: - Collection / board card menus
+    // MARK: - Collection card menus
 
     private func cardMenuOverlay(_ target: CardMenuTarget) -> some View {
         var isExport = false
@@ -1759,17 +1561,6 @@ struct GalleryGridView: View {
         case .export(let name, _):
             let items = assets(inCollection: name)
             return MenuEntry.exports { pendingExport = PendingExport(name: name, assets: items, target: $0) }
-        case .board(let board, _):
-            return [
-                .action("Open") { open(board) },
-                .action("Rename") { askForName(of: board) },
-                .action("Duplicate") { duplicateBoard(board) },
-                .divider("1"),
-                .action("Delete board", destructive: true) {
-                    if openBoard?.id == board.id { openBoard = nil }
-                    modelContext.delete(board)
-                },
-            ]
         case .membership(let asset, _):
             return MenuEntry.collections(of: asset, in: collectionCovers,
                                          onCreate: { addNewCollection($0) },
@@ -1788,13 +1579,6 @@ struct GalleryGridView: View {
     }
 
     // MARK: - Rename
-
-    private func askForName(of board: Board) {
-        question = Question(title: "Rename board", name: board.title, confirm: "Rename") { newName in
-            board.title = newName
-            board.dateModified = Date()
-        }
-    }
 
     private func askForName(ofCollection name: String) {
         question = Question(title: "Rename collection", name: name, confirm: "Rename") { rename(name, to: $0) }
@@ -1966,7 +1750,7 @@ extension GalleryGridView {
 
     /// Something covers the grid: its keys belong to that.
     private var gridIsCovered: Bool {
-        selectedAsset != nil || openBoard != nil || showSettings || openPanel != nil || creating != nil
+        selectedAsset != nil || showSettings || openPanel != nil || creating != nil
             || contextTarget != nil || cardMenu != nil || emojiTarget != nil
             || selectionMenu != nil || question != nil || showShortcuts
             || designLanguageTarget != nil || pendingExport != nil
@@ -2004,8 +1788,7 @@ extension GalleryGridView {
 
         LibraryMenuSync(
             selection: selection,
-            newTitle: selectedTab == .spaces ? "New Board…"
-                : selectedTab == .collections && openCollection == nil ? "New Collection…" : "Add to Library…",
+            newTitle: selectedTab == .collections && openCollection == nil ? "New Collection…" : "Add to Library…",
             isFree: { !gridIsCovered },
             viewerOpen: selectedAsset != nil && !showShortcuts,
             canGoBack: selectedTab == .collections && openCollection != nil
@@ -2078,7 +1861,6 @@ extension GalleryGridView {
         case .find: openSearch()
         case .library: show(.library)
         case .collections: show(.collections)
-        case .boards: show(.spaces)
         case .back: show(.collections)
         case .redo, .paste, .shortcuts: break
         }
@@ -2088,8 +1870,6 @@ extension GalleryGridView {
     private func runPrimaryAction() {
         if selectedTab == .collections && openCollection == nil {
             startCreating(.collection)
-        } else if selectedTab == .spaces {
-            startCreating(.board)
         } else {
             // New saves don't show up in the trash.
             if isTrashView { options.category = .all }
@@ -2385,23 +2165,6 @@ extension GalleryGridView {
     }
 }
 
-/// How far an opening board has got (see `GalleryGridView.stageBoard`).
-private enum BoardStage: Int, Comparable {
-    case closed, canvas, toolbar, content
-
-    static func < (a: BoardStage, b: BoardStage) -> Bool { a.rawValue < b.rawValue }
-}
-
-/// The empty canvas below the toolbar band. A view of its own, so a change of
-/// the toolbar's height re-renders only this and not the whole gallery.
-private struct BoardBackdrop: View {
-    var body: some View {
-        MagpieTheme.page
-            .padding(.top, WindowChrome.shared.toolbarHeight)
-            .ignoresSafeArea()
-    }
-}
-
 #if DEBUG
 extension GalleryGridView {
     /// `-debugOpenMenu fullBench`: every scenario of the library and the viewer
@@ -2490,7 +2253,6 @@ extension GalleryGridView {
             await bench.step("page collections \(round)") { show(.collections) }
             await bench.step("collection open \(round)") { show(.collections, collection: "Portfolio refs") }
             await bench.step("collection back \(round)") { show(.collections) }
-            await bench.step("page boards \(round)") { show(.spaces) }
             await bench.step("page library \(round)") { show(.library) }
         }
         await bench.step("settings open") { openSettings(on: .general) }

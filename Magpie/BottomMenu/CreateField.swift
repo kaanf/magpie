@@ -3,20 +3,19 @@
 //  Magpie
 //
 //  What needs only a line of text is asked for in the bottom menu's place: a
-//  web address, or the name of a new collection or board.
+//  web address, or the name of a new collection.
 //  (Design: Cape → "Redesign flow" → 8.2, 8.5, 8.6)
 //
 
 import SwiftUI
 
 enum CreateKind {
-    case webLink, collection, board
+    case webLink, collection
 
     var icon: MenuIcon {
         switch self {
         case .webLink: return .link
         case .collection: return .collections
-        case .board: return .boards
         }
     }
 
@@ -24,7 +23,6 @@ enum CreateKind {
         switch self {
         case .webLink: return "Paste a web address"
         case .collection: return "Collection name"
-        case .board: return "Untitled board"
         }
     }
 
@@ -39,7 +37,7 @@ struct CreateField: View {
     /// The emoji panel is open above the menu.
     @Binding var isPickingEmoji: Bool
     let onCancel: () -> Void
-    /// The text, trimmed (empty only for a board).
+    /// The text, trimmed.
     let onCreate: (String) -> Void
 
     @State private var text = ""
@@ -58,7 +56,6 @@ struct CreateField: View {
         switch kind {
         case .webLink: return AssetIngest.webURL(from: trimmed) != nil
         case .collection: return !trimmed.isEmpty && !isTaken
-        case .board: return true
         }
     }
 

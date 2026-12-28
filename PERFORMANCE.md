@@ -13,7 +13,7 @@ Tekrar çalıştırmak için (yalnızca DEBUG derlemesi, gerçek kütüphaneye d
 
 ✅ otomatik ölçüldü · ◐ yalnızca bir kısmı ölçüldü · ☐ ölçülmedi, elle denenmeli
 
-### Dashboard (Library, Collections, Boards)
+### Dashboard (Library, Collections)
 - ✅ Kaydırma: ilk geçiş ve önbellek doluyken · ◐ trafik ışığı kapsülünün belirip kaybolması
 - ✅ İmleci kartların üzerinde gezdirme (boş daire) · ☐ el imleci, daireye tıklayarak seçme
 - ✅ Pinch ile yakınlaştırma ve bırakma, sütun sayısı 2/4/6 · ☐ ⌘+ ⌘− ⌘0 arayüz ölçeği
@@ -25,7 +25,7 @@ Tekrar çalıştırmak için (yalnızca DEBUG derlemesi, gerçek kütüphaneye d
 - ✅ Kart sağ tık menüsü · ☐ çoklu seçim menüsü, koleksiyon/pano menüsü, menüde klavye
 - ✅ Çöpe atma, geri alma bildirimi, toz efekti · ☐ kalıcı silme onayı, geri yükleme
 - ◐ Dosya bırakma perdesi · ☐ kartı dışarı ya da koleksiyona sürükleme, hayalet kart
-- ✅ Sekme geçişleri, koleksiyona girme/çıkma (Boards boştu) · ☐ dolu Boards sayfası, pano açma
+- ✅ Sekme geçişleri, koleksiyona girme/çıkma
 - ✅ Settings, ⌘K penceresi, tema değişimi · ☐ Settings içi sekmeler, dışa aktarma ve Design language pencereleri
 - ☐ Buton basma animasyonu, menü ipuçları, boş ekranlar, Reduce Motion
 
@@ -55,7 +55,6 @@ Tekrar çalıştırmak için (yalnızca DEBUG derlemesi, gerçek kütüphaneye d
 - **Settings açılışı:** yaklaşık 85 ms. Pencere tek karede kuruluyor.
 - **Çöpe atma/geri alma, arama, detayda tek adım:** tek karelik 45–70 ms takılmalar.
 - **Pinch:** hareket sırasında ara ara tek kare (33 ms) kaçıyor.
-- **Boards sayfası** her çizimde bütün kayıtları dolaşıyor (`boardsPage`, `imagePaths`); büyük kütüphanede yavaşlar.
 - **Dosyası kayıp görsel** detayda mesajsız boş görünür (`AssetDetailView.loadImage`; koddan okundu, denenmedi).
 
 ## Ölçümler
@@ -102,12 +101,10 @@ Geç kare sayısı / en kötü kare (ms). İdeal kare 16,7 ms. Birer koşu; ±1 
 | page collections 1 | 2 / 54 | 1 / 43 |
 | collection open 1 | 2 / 50 | 2 / 57 |
 | collection back 1 | 7 / 66 | 1 / 50 |
-| page boards 1 | 1 / 34 | 2 / 33 |
 | page library 1 | 0 / 17 | 1 / 35 |
 | page collections 2 | 10 / 76 | 1 / 43 |
 | collection open 2 | 1 / 45 | 1 / 48 |
 | collection back 2 | 7 / 71 | 1 / 34 |
-| page boards 2 | 2 / 39 | 2 / 43 |
 | page library 2 | 2 / 41 | 1 / 35 |
 | settings open | 1 / 87 | 1 / 86 |
 | settings close | 2 / 38 | 1 / 33 |

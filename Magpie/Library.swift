@@ -8,8 +8,7 @@
 //  library as a ZIP to share it (see LibraryArchive).
 //
 //  Assets and collections point at their library by id (AssetItem.libraryID /
-//  AssetCollection.libraryID). Boards are intentionally NOT scoped to a library
-//  — they stay global, shared across all libraries (owner decision, June 2026).
+//  AssetCollection.libraryID).
 //
 
 import Foundation
