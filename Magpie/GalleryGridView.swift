@@ -779,7 +779,9 @@ struct GalleryGridView: View {
                     )
                 case .add:
                     AddMenuView(
-                        onDismiss: { closePanels() },
+                        // Comes after the row's action: `closePanels` would also
+                        // close the address field that "Web link…" just opened.
+                        onDismiss: { if openPanel == .add { toggle(.add) } },
                         onImport: { isImporting = true },
                         onWebLink: { startCreating(.webLink) },
                         onPaste: { run(.paste) }
