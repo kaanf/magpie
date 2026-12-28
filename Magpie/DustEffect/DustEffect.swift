@@ -2,23 +2,21 @@
 //  DustEffect.swift
 //  Magpie
 //
-//  A card removed from the grid (Move to Trash / Delete Permanently) crumbles
-//  into dust instead of just fading.
+//  Deleted cards crumble into dust instead of just fading: one save, a whole
+//  selection, or a collection.
 //
 //  How it works:
-//  1. While a card is hovered it reports its window frame (`CardFrameProbe`,
-//     one probe at a time — no per-card cost while scrolling).
-//  2. When its right-click menu opens, `DustEffect.capture` snapshots that
-//     part of the window (before the menu is drawn over it).
-//  3. When the asset is then trashed/deleted, `DustEffect.dissolve` lays a
-//     transparent Metal overlay over the window and plays the snapshot as
-//     grains (one per point), simulated on the GPU: DustEffectShaders.metal
+//  1. The moment before the cards leave the page, `DustEffect.picture` takes
+//     their pictures from it (`CardCanvasView.dustCards` in the library).
+//  2. `DustEffect.crumble` lays a transparent Metal overlay over the page
+//     (`DustOverlay`) and plays the pictures as grains (one per point, larger ones when many
+//     cards go at once), simulated on the GPU: DustEffectShaders.metal
 //     (grains), DustFluidSimulation.swift + DustFluidShaders.metal (the air
-//     that carries them). The card itself leaves the grid at once; the
+//     that carries them). The cards themselves leave the page at once; the
 //     overlay goes away when the last grain fades (~2.5 s).
 //
-//  Skipped with Reduce Motion, or if Metal is unavailable — the card then
-//  simply disappears as before.
+//  Skipped with Reduce Motion, or if Metal is unavailable: the cards then
+//  simply disappear.
 //
 
 import AppKit
@@ -40,132 +38,115 @@ enum CardFrameTracker {
 final class DustEffect {
     static let shared = DustEffect()
 
-    private struct Pending {
-        let id: UUID
+    /// A card as it is on screen now.
+    struct Card {
         let image: CGImage
+        /// In the window (AppKit's coordinates).
         let rect: CGRect
-        weak var window: NSWindow?
-        let date: Date
     }
 
-    private var pending: Pending?
+    /// How much later the last of many cards starts than the first.
+    private static let spread: CGFloat = 0.35
+
     private var overlay: DustOverlayView?
+    /// Where the dust is drawn: over the page, below the bottom menu.
+    fileprivate(set) weak var host: NSView?
 
-    private var isEnabled: Bool {
-        MotionPreference.dustEnabled && DustRenderer.shared != nil
-    }
-
-    /// Snapshot the hovered card `id` as it is on screen now. Call right
-    /// before a menu is drawn over it.
-    func capture(assetID id: UUID) {
-        pending = nil
-        guard isEnabled,
-              let frame = CardFrameTracker.frames[id], frame.width > 2, frame.height > 2,
-              let window = NSApp.mainWindow ?? NSApp.keyWindow,
-              let content = window.contentView
-        else { return }
-
-        let zoom = UserDefaults.standard.double(forKey: "uiZoom")
-        let scale = zoom > 0 ? zoom : 1
-        guard let shot = snapshot(of: content, rect: frame, radius: CardStyle.radius * scale)
-        else { return }
-        pending = Pending(id: id, image: shot.image, rect: shot.rect, window: window, date: Date())
-        #if DEBUG
-        // `--args -debugDustOnMenu YES`: play the dust as soon as the menu
-        // opens (nothing is deleted) to check the captured card lines up.
-        if UserDefaults.standard.bool(forKey: "debugDustOnMenu") {
-            print("DUST capture frame", frame)
-            dissolve(assetID: id)
-        }
-        #endif
-    }
+    var isEnabled: Bool { MotionPreference.dustEnabled && DustRenderer.shared != nil }
 
     #if DEBUG
     /// Visual check without deleting anything: `--args -debugDust YES` crumbles
     /// a fixed area of the window a few seconds after launch.
     func debugDissolve(rect: CGRect) {
-        guard let window = NSApp.mainWindow ?? NSApp.keyWindow, let content = window.contentView,
-              let shot = snapshot(of: content, rect: rect, radius: CardStyle.radius)
-        else { print("DUST debug: no snapshot"); return }
-        let id = UUID()
-        pending = Pending(id: id, image: shot.image, rect: shot.rect, window: window, date: Date())
-        print("DUST debug: playing =", dissolve(assetID: id))
+        guard let window = NSApp.mainWindow ?? NSApp.keyWindow, let content = window.contentView else { return }
+        let area = content.isFlipped ? rect : CGRect(x: rect.minX, y: content.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+        crumble(Self.pictures(of: [area], in: content, radius: CardStyle.radius))
     }
     #endif
 
-    /// Forget a captured card (e.g. it is being removed some other way).
-    func discard() { pending = nil }
-
-    /// Play the dust for `id` if it was captured. Returns whether it plays.
-    @discardableResult
-    func dissolve(assetID id: UUID) -> Bool {
-        defer { pending = nil }
-        guard let p = pending, p.id == id, Date().timeIntervalSince(p.date) < 120,
-              isEnabled,
-              let window = p.window,
-              let content = window.contentView,
-              let container = content.superview
-        else { return false }
+    /// Plays the dust of `cards`. With several the wind takes them one after
+    /// another, from the top right as within each card.
+    func crumble(_ cards: [Card]) {
+        guard isEnabled, !cards.isEmpty, let host, host.window != nil else { return }
 
         let view: DustOverlayView
-        if let existing = overlay, existing.superview === container {
-            view = existing
+        if let overlay, overlay.superview === host {
+            view = overlay
         } else {
             overlay?.removeFromSuperview()
-            view = DustOverlayView(frame: content.frame)
+            view = DustOverlayView(frame: host.bounds)
             view.autoresizingMask = [.width, .height]
-            // Directly above the content, still below the traffic lights.
-            container.addSubview(view, positioned: .above, relativeTo: content)
+            host.addSubview(view)
             view.onEmpty = { [weak self, weak view] in
                 view?.removeFromSuperview()
                 if self?.overlay === view { self?.overlay = nil }
             }
             overlay = view
         }
-        return view.add(image: p.image, rect: p.rect)
+
+        // The slant of the front in DustEffectShaders.metal.
+        let ways = cards.map { -0.68 * $0.rect.midX - 0.32 * $0.rect.midY }
+        let first = ways.min() ?? 0, length = max((ways.max() ?? 0) - first, 1)
+        view.add(zip(cards, ways).map { card, way in
+            (card.image, view.convert(card.rect, from: nil), cards.count == 1 ? 0 : Float(Self.spread * (way - first) / length))
+        })
     }
 
-    /// The window region `rect` (top-left points) as an sRGB image with the
-    /// card's rounded corners cut out. A card partly scrolled out yields
-    /// just its visible part (and that part's rect).
-    private func snapshot(of content: NSView, rect: CGRect, radius: CGFloat) -> (image: CGImage, rect: CGRect)? {
-        let visible = rect.intersection(content.bounds)
-        guard !visible.isEmpty else { return nil }
-        var drawRect = visible
-        if !content.isFlipped {
-            drawRect.origin.y = content.bounds.height - visible.maxY
+    /// What `view` shows at `frames` (in its coordinates), with rounded corners
+    /// cut out. Only the part in view of a card that is partly scrolled away.
+    static func pictures(of frames: [CGRect], in view: NSView, radius: CGFloat) -> [Card] {
+        let visible = view.visibleRect
+        let shown = frames.filter { !$0.intersection(visible).isEmpty }
+        guard let first = shown.first else { return [] }
+        // One picture for all of them: drawing the view is what takes time.
+        let area = shown.dropFirst().reduce(first) { $0.union($1) }.intersection(visible).integral
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: area) else { return [] }
+        view.cacheDisplay(in: area, to: rep)
+        guard let whole = rep.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+        let scale = CGFloat(whole.width) / area.width
+
+        return shown.compactMap { frame in
+            let part = frame.intersection(area)
+            // In pixels of `whole`, whose origin is at the top left.
+            func pixels(_ rect: CGRect) -> CGRect {
+                CGRect(x: (rect.minX - area.minX) * scale, y: (view.isFlipped ? rect.minY - area.minY : area.maxY - rect.maxY) * scale,
+                       width: rect.width * scale, height: rect.height * scale)
+            }
+            let crop = pixels(part).integral.intersection(CGRect(x: 0, y: 0, width: whole.width, height: whole.height))
+            guard crop.width >= 1, crop.height >= 1, let raw = whole.cropping(to: crop),
+                  let context = CGContext(
+                    data: nil, width: raw.width, height: raw.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                  )
+            else { return nil }
+            let full = pixels(frame)
+            context.addPath(CGPath(
+                roundedRect: CGRect(x: full.minX - crop.minX, y: crop.maxY - full.maxY, width: full.width, height: full.height),
+                cornerWidth: min(radius * scale, full.width / 2), cornerHeight: min(radius * scale, full.height / 2), transform: nil))
+            context.clip()
+            context.draw(raw, in: CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
+            guard let image = context.makeImage() else { return nil }
+            return Card(image: image, rect: view.convert(part, to: nil))
         }
-        guard let rep = content.bitmapImageRepForCachingDisplay(in: drawRect) else { return nil }
-        content.cacheDisplay(in: drawRect, to: rep)
-        guard let raw = rep.cgImage else { return nil }
-
-        let width = raw.width, height = raw.height
-        let pxScale = CGFloat(width) / visible.width
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(
-                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-              )
-        else { return nil }
-
-        // Rounded card shape in the bitmap's coordinates (origin bottom-left).
-        let full = CGRect(
-            x: (rect.minX - visible.minX) * pxScale,
-            y: CGFloat(height) - (rect.maxY - visible.minY) * pxScale,
-            width: rect.width * pxScale,
-            height: rect.height * pxScale
-        )
-        ctx.addPath(CGPath(roundedRect: full, cornerWidth: radius * pxScale,
-                           cornerHeight: radius * pxScale, transform: nil))
-        ctx.clip()
-        ctx.draw(raw, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let image = ctx.makeImage() else { return nil }
-        return (image, visible)
     }
 }
 
 // MARK: - Overlay view
+
+/// Lies over the page, below the bottom menu.
+struct DustOverlay: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = Host()
+        DustEffect.shared.host = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Host: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
 
 /// Transparent, click-through Metal layer over the window that draws the
 /// dust of one or more cards: DustEffectShaders.metal (grains) carried by
@@ -176,17 +157,21 @@ final class DustOverlayView: NSView {
         let frame: CGRect
         let texture: MTLTexture
         let particleBuffer: MTLBuffer
-        var phase: Float = 0
+        let columns: Int
+        let rows: Int
+        /// In the effect's own time (`speed`). Negative while it waits for the cards before it.
+        var phase: Float
         var particleBufferIsInitialized = false
 
-        init(frame: CGRect, texture: MTLTexture, particleBuffer: MTLBuffer) {
+        init(frame: CGRect, texture: MTLTexture, particleBuffer: MTLBuffer, columns: Int, rows: Int, delay: Float) {
             self.frame = frame
             self.texture = texture
             self.particleBuffer = particleBuffer
+            self.columns = columns
+            self.rows = rows
+            phase = -delay
         }
 
-        var columns: Int { Int(frame.width) }
-        var rows: Int { Int(frame.height) }
         var particleCount: Int { columns * rows }
     }
 
@@ -200,9 +185,18 @@ final class DustOverlayView: NSView {
 
     var onEmpty: (() -> Void)?
 
+    /// How fast it all plays; every other time here and in the shaders is before this. Change the pace only here.
+    private static let speed = 1.3
+    /// Skipped at the start, when only a few grains have come loose: it looked like a pause after the click.
+    private static let headStart: Float = 0.1
+
     /// The front takes `DustFluidSimulation.sweepDuration`; a grain then lives
     /// up to 1.65 s (its lifetime in DustEffectShaders.metal).
     private static let duration = DustFluidSimulation.sweepDuration + 1.7
+
+    /// About as many grains as one frame has time for. Beyond it they get larger, up to `largestGrain` points.
+    private static let grainLimit: CGFloat = 300_000
+    private static let largestGrain: CGFloat = 1.7
 
     private let metalLayer = CAMetalLayer()
     private var items: [Item] = []
@@ -248,23 +242,23 @@ final class DustOverlayView: NSView {
         if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
     }
 
-    /// Starts the dust of a card snapshot at `rect` (overlay points, y down).
-    func add(image: CGImage, rect: CGRect) -> Bool {
-        guard let renderer = DustRenderer.shared,
-              rect.width >= 1, rect.height >= 1,
-              let texture = try? renderer.loader.newTexture(cgImage: image, options: [.SRGB: false as NSNumber])
-        else { return false }
-        let count = Int(rect.width) * Int(rect.height)
-        // Particle in DustEffectShaders.metal: offset, velocity, lifetime, age.
-        guard let buffer = renderer.device.makeBuffer(length: count * 4 * (2 + 2 + 1 + 1),
-                                                      options: .storageModePrivate)
-        else { return false }
-
-        items.append(Item(frame: rect, texture: texture, particleBuffer: buffer))
+    /// Starts the dust of card pictures at `rect` (overlay points, y down), each after its `delay` in seconds.
+    func add(_ cards: [(image: CGImage, rect: CGRect, delay: Float)]) {
+        guard let renderer = DustRenderer.shared else { return }
+        let area = cards.reduce(0) { $0 + $1.rect.width * $1.rect.height }
+        let grain = min(max(sqrt(area / Self.grainLimit), 1), Self.largestGrain)
+        for card in cards {
+            let columns = Int(card.rect.width / grain), rows = Int(card.rect.height / grain)
+            // Particle in DustEffectShaders.metal: offset, velocity, lifetime, age.
+            guard columns >= 1, rows >= 1,
+                  let texture = try? renderer.loader.newTexture(cgImage: card.image, options: [.SRGB: false as NSNumber]),
+                  let buffer = renderer.device.makeBuffer(length: columns * rows * 4 * (2 + 2 + 1 + 1), options: .storageModePrivate)
+            else { continue }
+            items.append(Item(frame: card.rect, texture: texture, particleBuffer: buffer, columns: columns, rows: rows, delay: card.delay - Self.headStart))
+        }
         updateDrawableSize()
         startLink()
-        render(timeStep: 0) // first frame now, so the card never blinks away
-        return true
+        render(timeStep: 0) // first frame now, so the cards never blink away
     }
 
     private func startLink() {
@@ -286,6 +280,7 @@ final class DustOverlayView: NSView {
         var deltaTime = lastTimestamp.map { now - $0 } ?? (1.0 / 60.0)
         if deltaTime <= 0.001 || deltaTime >= 0.2 { deltaTime = 1.0 / 60.0 }
         lastTimestamp = now
+        deltaTime *= Self.speed
 
         let containerHeight = Float(bounds.height)
 

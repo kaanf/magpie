@@ -70,6 +70,8 @@ struct LibraryNotice: View {
 struct FilterPill: View {
     let title: String
     let count: Int
+    /// In the trash: takes everything shown back out.
+    var onRestoreAll: (() -> Void)?
     let onClear: () -> Void
 
     var body: some View {
@@ -80,6 +82,10 @@ struct FilterPill: View {
             Text(savesLabel(count))
                 .monospacedDigit()
                 .foregroundStyle(MagpieTheme.floatingMuted)
+            if let onRestoreAll {
+                SmallPill(title: "Restore all", action: onRestoreAll)
+                    .padding(.leading, 4)
+            }
             Button(action: onClear) {
                 MenuGlyph(icon: .close, size: 13)
                     .foregroundStyle(MagpieTheme.floatingIdle)

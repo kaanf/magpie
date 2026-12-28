@@ -47,7 +47,7 @@ struct Particle {
     packed_float2 velocity;
     // Seconds the grain lives once it is loose.
     float lifetime;
-    // Seconds since it came loose; 0 while it is still part of the picture.
+    // Seconds since it came loose; negative while it is still part of the picture.
     float age;
 };
 
@@ -120,7 +120,7 @@ kernel void dustEffectInitializeParticle(
     float patch = smoothstep(-0.4, 0.45, dustNoise(position / 34.0 + 11.0) + 0.5 * dustNoise(position / 13.0 + 5.0));
     float luck = dustRandom(gid, 3);
     particle.lifetime = 0.4 + 0.5 * patch + 0.75 * luck * luck * luck;
-    particle.age = 0.0;
+    particle.age = -10.0;
     particles[gid] = particle;
 }
 
@@ -176,6 +176,7 @@ kernel void dustEffectUpdateParticle(
     float2 cell = float2(gid % size.x, gid / size.x);
     float age = phase - dustReleaseTime(size, cell, gid);
     if (age <= 0.0) {
+        particles[gid].age = age;
         return;
     }
 
@@ -228,7 +229,7 @@ vertex QuadVertexOut dustEffectVertex(
     // In place, a grain is exactly its square of the picture. Loose, it first swells, which hides the gaps that open
     // between grains, then dwindles to a speck: the picture turns to powder without a stage of static in between.
     float loose = smoothstep(0.0, 0.1, particle.age);
-    float life = particle.age / particle.lifetime;
+    float life = max(particle.age, 0.0) / particle.lifetime;
     float luck = dustRandom(particleId, 4);
     float grain = 2.3 + 0.7 * luck * luck * luck;
     float dwindle = mix(1.0, 0.36, smoothstep(0.1, 0.8, life));

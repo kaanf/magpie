@@ -12,6 +12,7 @@ struct SearchField: View {
     let search: LibrarySearch
 
     static let width: CGFloat = 440
+    private static let prompt = "Names, prompts, notes, tags, code"
 
     @FocusState private var isFocused: Bool
     @State private var text: String
@@ -30,9 +31,10 @@ struct SearchField: View {
             MenuGlyph(icon: .search)
                 .foregroundStyle(MagpieTheme.floatingInk)
                 .frame(width: FloatingMetrics.height)
+                .menuPiece()
 
             TextField("", text: $text,
-                      prompt: Text("Names, prompts, notes, tags, code").foregroundStyle(MagpieTheme.floatingMuted))
+                      prompt: Text(Self.prompt).foregroundStyle(MagpieTheme.floatingMuted))
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .foregroundStyle(MagpieTheme.floatingInk)
@@ -48,6 +50,7 @@ struct SearchField: View {
                     leave()
                     return .handled
                 }
+                .menuText(text, prompt: Self.prompt)
 
             if !search.trimmedQuery.isEmpty {
                 Text(savesLabel(resultCount))
@@ -55,6 +58,7 @@ struct SearchField: View {
                     .monospacedDigit()
                     .foregroundStyle(MagpieTheme.floatingMuted)
                     .padding(.horizontal, 6)
+                    .menuPiece()
             }
 
             BottomMenuButton(icon: .close, title: "Close", key: "Esc") { search.close() }

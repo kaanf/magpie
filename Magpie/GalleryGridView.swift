@@ -91,6 +91,11 @@ struct PendingExport: Identifiable {
     let target: ExportTarget
 }
 
+/// Not observed: only read when the collection is deleted.
+private final class CardPlace {
+    var frame: CGRect?
+}
+
 struct GalleryGridView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.displayScale) private var displayScale
@@ -174,6 +179,10 @@ struct GalleryGridView: View {
     @State private var openCollection: String? = nil
     /// The new collection coming into focus (BirthEffect).
     @State private var birth = CollectionBirth()
+    /// Where the card of the open collection menu lies on its page, for the dust.
+    @State private var menuPlace = CardPlace()
+    /// The collection being deleted.
+    @State private var leaving: String?
     /// Saves going into a new collection while the library stays open.
     @State private var lens = GlassLens()
     // The light wave (WaveEffect/) is kept but not in use: the glass lens took its place.
@@ -477,6 +486,36 @@ struct GalleryGridView: View {
                         }
                     }
                 }
+            case "dust":
+                // A selection, then a collection deleted (DustEffect), only in a test store.
+                guard DebugSeed.storeDirectory != nil else { break }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    selection.selectAll()
+                    // Not every card, so that some have to move.
+                    let ids = CardCanvasView.current?.debugVisibleIDs ?? []
+                    for n in [0, 5, 7] where n < ids.count { selection.click(ids[n], flags: .command) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { trashSelection() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 7) { undo.undoLast(); show(.collections) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8.5) {
+                    if let name = collectionNames.first { cardMenu = .collection(name: name, point: CGPoint(x: 330, y: 230)) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 9.5) {
+                    guard case .collection(let name, _) = cardMenu else { return }
+                    dismissCardMenu()
+                    deleteCollection(name)
+                }
+            case "wave":
+                // The menu opening into its fields and closing again (MenuWave).
+                if UserDefaults.standard.bool(forKey: "debugOnCollections") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { show(.collections) }
+                }
+                for i in 0..<4 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i) * 3) {
+                        if i % 2 == 0 { openSearch() } else { startCreating(.collection) }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4.5 + Double(i) * 3) { search.close(); stopCreating() }
+                }
             case "newBoard": selectedTab = .spaces; startCreating(.board)
             case "webLink": startCreating(.webLink)
             case "saveLink": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { create(.webLink, UserDefaults.standard.string(forKey: "debugLink") ?? "example.com") }
@@ -604,6 +643,7 @@ struct GalleryGridView: View {
         .overlay {
             if selectedTab == .collections, openCollection == nil { BirthOverlay(birth: birth) }
             GlassLensOverlay(lens: lens)
+            DustOverlay()
             // LightWaveOverlay(wave: wave)
         }
         .overlay(alignment: .topLeading) {
@@ -756,7 +796,9 @@ struct GalleryGridView: View {
             VStack(spacing: FloatingMetrics.gap) {
                 LibraryNotice(undo: undo)
                 if selectedAsset == nil, creating == nil || openPanel == .emoji { panel }
-                BottomMenu(isViewing: selectedAsset != nil, isCreating: creating != nil,
+                BottomMenu(isViewing: selectedAsset != nil, creating: creating,
+                           nextCreate: openPanel == .add ? .webLink : selectedTab == .spaces ? .board : .collection,
+                           newEmoji: newEmoji, placesLook: "places \(selectedTab) \(openCollection != nil) \(openPanel == .add)",
                            hasPanel: openPanel != nil || showsSearchPanel, selection: selection, drag: drag, undo: undo, search: search) {
                     PlacesMenu(
                         tab: selectedTab,
@@ -796,12 +838,10 @@ struct GalleryGridView: View {
                     )
                 } dropSpots: {
                     CollectionDropSpots(drag: drag, collections: dropCollections)
-                } create: {
-                    if let creating {
-                        CreateField(kind: creating, takenNames: collectionNames, emoji: $newEmoji,
-                                    isPickingEmoji: Binding { openPanel == .emoji } set: { openPanel = $0 ? .emoji : nil },
-                                    onCancel: { stopCreating() }, onCreate: { create(creating, $0, emoji: newEmoji) })
-                    }
+                } create: { kind, isBlank in
+                    CreateField(kind: kind, takenNames: collectionNames, emoji: isBlank ? .constant(nil) : $newEmoji,
+                                isPickingEmoji: Binding { openPanel == .emoji } set: { openPanel = $0 ? .emoji : nil },
+                                onCancel: { stopCreating() }, onCreate: { create(kind, $0, emoji: newEmoji) })
                 }
                 .environment(\.searchResultCount, visibleAssets.count)
             }
@@ -858,7 +898,8 @@ struct GalleryGridView: View {
                 }
             }
         } else if selectedTab == .library, options.isFiltered, !isTrashView || !filteredAssets.isEmpty {
-            FilterPill(title: options.filterTitle, count: filteredAssets.count) { clearFilters() }
+            FilterPill(title: options.filterTitle, count: filteredAssets.count,
+                       onRestoreAll: isTrashView ? { restore(filteredAssets) } : nil) { clearFilters() }
             .transition(Self.panelTransition)
         }
     }
@@ -1018,7 +1059,7 @@ struct GalleryGridView: View {
         // An asset can belong to several collections, so each one is built from
         // membership. Loose saves go into "Unassigned".
         let groups = self.groups
-        let names = collectionNames // real collections (incl. empty) + legacy names
+        let names = collectionNames.filter { $0 != leaving } // real collections (incl. empty) + legacy names
 
         return Group {
             if names.isEmpty && groups.unassigned.isEmpty {
@@ -1030,7 +1071,7 @@ struct GalleryGridView: View {
                     ForEach(names, id: \.self) { name in
                         let items = groups.items(in: name)
                         PlaceCard(title: name, emoji: emoji(of: name), detail: "\(items.count)", isMenuTarget: isMenuTarget(collection: name),
-                                  isHidden: birth.hides(name), onPlace: name != birth.name ? nil : { place in
+                                  isHidden: birth.hides(name), onPlace: name != birth.name ? (isMenuTarget(collection: name) ? { menuPlace.frame = $0 } : nil) : { place in
                                       birth.arrive(at: place, index: names.firstIndex(of: name) ?? 0,
                                                    of: names.count + (groups.unassigned.isEmpty ? 0 : 1))
                                   }) {
@@ -1040,6 +1081,8 @@ struct GalleryGridView: View {
                         } preview: {
                             CollectionMosaic(items: items, name: name)
                         }
+                        // A deleted one is gone at once: its dust lies there.
+                        .transition(.identity)
                     }
 
                     // Loose saves that aren't in any collection (read-only).
@@ -1213,13 +1256,29 @@ struct GalleryGridView: View {
     /// Delete a collection. Assets in it aren't deleted — they just fall back to
     /// "Unassigned" (so nothing is lost).
     private func deleteCollection(_ name: String) {
-        for asset in assets where asset.inCollection(name) {
-            asset.removeFromCollection(name)
+        // Its picture falls to dust; not its name, which the next card's takes the place of.
+        // Deleted from inside, it has no card on screen.
+        if openCollection == nil, let page = birth.page, let place = menuPlace.frame {
+            let seen = CGRect(x: place.minX, y: place.minY - page.documentVisibleRect.minY,
+                              width: place.width, height: PlaceCard<EmptyView>.previewHeight)
+            DustEffect.shared.crumble(DustEffect.pictures(of: [seen], in: page, radius: CardStyle.radius))
         }
-        for collection in activeCollections where collection.name == name {
-            modelContext.delete(collection)
+        menuPlace.frame = nil
+        // The other cards move into its place as in the library. The page follows `leaving`: the saved
+        // collections are queried, and what a query changes isn't animated.
+        withAnimation(MotionPreference.isReduced ? nil : VirtualMasonryMotion.settle) {
+            leaving = name
+            for asset in assets where asset.inCollection(name) {
+                asset.removeFromCollection(name)
+            }
+            for collection in activeCollections where collection.name == name {
+                modelContext.delete(collection)
+            }
         }
         if openCollection == name { show(.collections) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if leaving == name { leaving = nil }
+        }
     }
 
     private func duplicateBoard(_ board: Board) {
@@ -1326,8 +1385,6 @@ struct GalleryGridView: View {
                 }
                 return
             }
-            // Snapshot the card before the menu covers it (dust on delete).
-            DustEffect.shared.capture(assetID: asset.id)
             withAnimation(MagpieTheme.menuMotion) {
                 contextTarget = ContextTarget(asset: asset, point: point)
             }
@@ -1460,8 +1517,7 @@ struct GalleryGridView: View {
     }
 
     private func moveAssetToTrash(_ asset: AssetItem) {
-        // Crumbles into dust if its card was captured by the right-click menu.
-        DustEffect.shared.dissolve(assetID: asset.id)
+        crumble([asset])
         if selectedAsset?.id == asset.id {
             withAnimation(MagpieTheme.overlayMotion) {
                 selectedAsset = nil
@@ -1472,6 +1528,12 @@ struct GalleryGridView: View {
         }
     }
 
+    /// The cards on screen fall to dust. Call before they leave the grid; not from the open viewer, which covers it.
+    private func crumble(_ assets: [AssetItem]) {
+        guard showsGrid, selectedAsset == nil, DustEffect.shared.isEnabled, let canvas = CardCanvasView.current else { return }
+        DustEffect.shared.crumble(canvas.dustCards(of: Set(assets.map(\.id))))
+    }
+
     private func confirmDelete(_ assets: [AssetItem]) {
         guard let first = assets.first else { return }
         question = Question(
@@ -1479,6 +1541,7 @@ struct GalleryGridView: View {
             message: "\(assets.count > 1 ? "The files are" : "The file is") removed from your Mac. This can't be undone.",
             confirm: "Delete"
         ) {
+            crumble(assets)
             for asset in assets { deleteAssetPermanently(asset) }
         }
     }
@@ -1760,8 +1823,6 @@ struct GalleryGridView: View {
         let filePath = asset.relativeFilePath
         let id = asset.id
 
-        DustEffect.shared.dissolve(assetID: id)
-
         // Mark soft-deleted immediately so the card disappears while animation plays
         asset.isDeleted = true
 
@@ -1892,8 +1953,6 @@ extension GalleryGridView {
             return
         }
         if command == .trash, let asset = selectedAsset {
-            // Removed from the open viewer, not the grid: no dust.
-            DustEffect.shared.discard()
             if isTrashView { confirmDelete([asset]) } else { moveAssetToTrash(asset) }
             return
         }
@@ -2107,6 +2166,8 @@ extension GalleryGridView {
         }
         // One card: go on to the next, so several can be sorted out in a row.
         let next = assets.count == 1 ? selection.successor(of: assets[0].id) : nil
+        // A single one goes at once: they are sorted out in a row, with ⌘⌫.
+        if assets.count > 1 { crumble(assets) }
         trash(assets)
         if let next { selection.select(next) } else { selection.clear() }
         LibraryQuickLook.shared.show(selectedAssets)
@@ -2126,8 +2187,10 @@ extension GalleryGridView {
         }
     }
 
-    private func restoreSelection() {
-        let assets = selectedAssets
+    private func restoreSelection() { restore(selectedAssets) }
+
+    /// Out of the trash, with ⌘Z.
+    private func restore(_ assets: [AssetItem]) {
         guard !assets.isEmpty else { return }
         assets.forEach(restoreAsset)
         selection.clear()

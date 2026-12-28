@@ -30,6 +30,7 @@ struct SelectionActions: View {
                 .foregroundStyle(MagpieTheme.floatingInk)
                 .padding(.leading, 2)
                 .padding(.trailing, 13)
+                .menuPiece()
             if isTrash {
                 BottomMenuTextButton(title: "Restore", action: onRestore)
                 BottomMenuTextButton(title: "Delete permanently", isDestructive: true, action: onTrash)

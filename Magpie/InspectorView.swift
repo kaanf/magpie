@@ -191,8 +191,8 @@ extension View {
             .background {
                 shape.fill(isFocused ? MagpieTheme.floating : InspectorStyle.box)
                 if isFocused {
-                    shape.strokeBorder(MagpieTheme.selection, lineWidth: 1)
-                    shape.inset(by: -1.5).stroke(MagpieTheme.selection.opacity(0.35), lineWidth: 3)
+                    shape.strokeBorder(ControlColor.blue, lineWidth: 1)
+                    shape.inset(by: -1.5).stroke(ControlColor.blue.opacity(0.35), lineWidth: 3)
                 }
             }
     }

@@ -195,9 +195,16 @@ extension MagpieTheme {
 
     static let destructive = adaptive(light: Color(red: 193/255, green: 39/255, blue: 45/255),
                                       dark: Color(red: 1, green: 123/255, blue: 123/255))
-    /// Frame and check of selected cards, like Photos.
+    /// Check of selected cards.
     static let selection = adaptive(light: Color(nsColor: CardStyle.selection(dark: false)),
                                     dark: Color(nsColor: CardStyle.selection(dark: true)))
+    /// Their frame.
+    static let selectionFrame = LinearGradient(
+        stops: zip(CardStyle.frameColors(dark: false), CardStyle.frameColors(dark: true)).map { light, dark in
+            Gradient.Stop(color: adaptive(light: Color(nsColor: light.color), dark: Color(nsColor: dark.color)), location: light.place)
+        },
+        startPoint: .bottomLeading, endPoint: .topTrailing
+    )
 
     /// Text on an accent-filled control (white in both themes).
     static let onAccent = Color.white

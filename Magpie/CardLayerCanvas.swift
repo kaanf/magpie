@@ -294,6 +294,17 @@ final class CardCanvasView: NSView {
         return CardLayer.drawing(of: asset, size: size, dark: dark, backing: backing)
     }
 
+    /// Pictures of these cards for the dust, without their selection: call just before they leave.
+    func dustCards(of ids: Set<UUID>) -> [DustEffect.Card] {
+        let visible = visibleRect
+        let leaving = items.filter { ids.contains($0.asset.id) && $0.frame.intersects(visible) }
+        for item in leaving {
+            cards[item.asset.id]?.setPicked(false, dark: dark)
+            cards[item.asset.id]?.setHovered(false, dark: dark, selected: false)
+        }
+        return DustEffect.pictures(of: leaving.map(\.frame), in: self, radius: CardStyle.radius)
+    }
+
     #if DEBUG || SCROLLBENCH
     var debugVisibleIDs: [UUID] { items.filter { $0.frame.intersects(visibleRect) }.map(\.asset.id) }
     #endif
@@ -626,7 +637,7 @@ final class CardCanvasView: NSView {
     }
 
     /// Window frame of the hovered card (SwiftUI `.global`: top-left origin),
-    /// for the dust effect's snapshot (DustEffect.swift).
+    /// for the spotlight of its right-click menu (CardSpotlight).
     private func reportFrame(of id: UUID) {
         guard let frame = items.first(where: { $0.asset.id == id })?.frame,
               let content = window?.contentView else { return }
@@ -1048,7 +1059,6 @@ final class CardLayer: CALayer {
     func setRadius(_ radius: CGFloat) {
         guard body.cornerRadius != radius else { return }
         body.cornerRadius = radius
-        ring?.cornerRadius = radius + CardStyle.frameWidth
     }
 
     /// Sets the real frame (no animation; called inside a disabled transaction).
@@ -1196,7 +1206,7 @@ final class CardLayer: CALayer {
         if picked {
             let ring = self.ring ?? makeRing()
             ring.isHidden = false
-            ring.borderColor = CardStyle.selection(dark: dark).cgColor
+            CardFrame.around(radius: body.cornerRadius, dark: dark)?.apply(to: ring)
         } else {
             ring?.isHidden = true
         }
@@ -1206,9 +1216,6 @@ final class CardLayer: CALayer {
 
     private func makeRing() -> CALayer {
         let ring = CALayer()
-        ring.cornerRadius = body.cornerRadius + CardStyle.frameWidth
-        ring.cornerCurve = .continuous
-        ring.borderWidth = CardStyle.frameWidth
         insertSublayer(ring, at: 0)
         self.ring = ring
         layoutRing()
@@ -1586,6 +1593,7 @@ private final class CardCheckLayer: CALayer {
         mark.isHidden = !checked
         backgroundColor = checked ? CardStyle.selection(dark: dark).cgColor
                                   : NSColor.black.withAlphaComponent(0.18).cgColor
+        mark.strokeColor = checked ? CardStyle.onSelection(dark: dark).cgColor : .white
         guard pops else { return }
         let pop = CABasicAnimation(keyPath: "transform.scale")
         pop.fromValue = 0.6

@@ -3,14 +3,18 @@
 ## [Unreleased]
 
 #### 🪶 Motion
+- **The bottom menu opens like glass.** Search and the name and link fields run out from
+  the icon you pressed, pushing the others aside, and come into focus.
 - **New collections make an entrance.** The page softens and its cards glide over
   to make room; glass forms where the new card goes and picks up the colours around it, and everything comes back into
   focus with the card in place.
 - **Watch saves go into their new collection.** Put saves into a new collection from
   the library and they fly into a pane of frosted glass, which clears to show the
   collection and drops into the menu. You stay where you are.
+- **Restore all.** One button in the Trash brings everything back, with Undo.
 - **Deleting looks better.** The card comes apart from one corner and drifts away
-  in soft veils that keep its colours, in less time than before.
+  in soft veils of dust in its own colours. A whole selection
+  and a deleted collection go the same way, and the other collections slide into the free place.
 
 #### ⚙️ Settings
 - **Simpler settings.** A smaller, flat window with everything in the same style

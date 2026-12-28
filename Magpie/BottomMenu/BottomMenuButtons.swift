@@ -25,6 +25,7 @@ struct BottomMenuButton: View {
         }
         .buttonStyle(.microAnimated)
         .focusable(false)
+        .menuPiece()
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
@@ -71,6 +72,7 @@ struct BottomMenuTextButton: View {
         }
         .buttonStyle(.microAnimated)
         .focusable(false)
+        .menuPiece()
     }
 }
 
@@ -109,7 +111,7 @@ private struct MenuTooltip: ViewModifier {
                     .invertedSurface(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .offset(y: -38)
                     .allowsHitTesting(false)
-                    .transition(.opacity)
+                    .transition(.opacity.animation(.easeOut(duration: 0.1)))
                 }
             }
             .onChange(of: isHidden) { _, hidden in if hidden { isDismissed = true } }

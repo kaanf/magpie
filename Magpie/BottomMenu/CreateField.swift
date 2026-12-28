@@ -46,8 +46,9 @@ struct CreateField: View {
     /// Return was pressed on something that is not an address.
     @State private var isRejected = false
     @FocusState private var isFocused: Bool
+    @Environment(\.menuPicture) private var picture
 
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmed: String { (picture?.text ?? text).trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var isTaken: Bool {
         kind == .collection && takenNames.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
@@ -71,11 +72,12 @@ struct CreateField: View {
     var body: some View {
         HStack(spacing: 0) {
             if kind == .collection {
-                emojiButton
+                emojiButton.menuPiece()
             } else {
                 MenuGlyph(icon: kind.icon, isFilled: kind != .webLink)
                     .foregroundStyle(MagpieTheme.floatingInk)
                     .frame(width: FloatingMetrics.height)
+                    .menuPiece()
             }
 
             TextField("", text: $text, prompt: Text(kind.prompt).foregroundStyle(MagpieTheme.floatingMuted))
@@ -90,6 +92,7 @@ struct CreateField: View {
                 }
                 .onSubmit(submit)
                 .onChange(of: text) { _, _ in isRejected = false }
+                .menuText(text, prompt: kind.prompt)
 
             BottomMenuButton(icon: .close, title: "Cancel", key: "Esc", action: onCancel)
 
@@ -110,6 +113,7 @@ struct CreateField: View {
             .buttonStyle(.microAnimated)
             .focusable(false)
             .disabled(!isReady)
+            .menuPiece()
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: SearchField.width)

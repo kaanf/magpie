@@ -89,7 +89,7 @@ struct InspectorVariations: View {
                 if member.id == asset.id {
                     RoundedRectangle(cornerRadius: Self.radius + Self.ring, style: .continuous)
                         .inset(by: -Self.ring)
-                        .strokeBorder(MagpieTheme.selection, lineWidth: 2)
+                        .strokeBorder(MagpieTheme.selectionFrame, lineWidth: 2)
                 }
             }
             .contentShape(Rectangle())

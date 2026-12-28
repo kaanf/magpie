@@ -66,7 +66,7 @@ struct PlaceCard<Preview: View>: View {
     var isMenuTarget = false
     /// Just created and not to be seen yet (BirthEffect).
     var isHidden = false
-    /// Told where a new card lies on the page: not again while the page only scrolls.
+    /// Told where the card lies on the page, for the effects: not again while the page only scrolls.
     var onPlace: ((CGRect) -> Void)?
     let onOpen: () -> Void
     var onMenu: ((CGPoint) -> Void)?
@@ -85,7 +85,7 @@ struct PlaceCard<Preview: View>: View {
                         if isMenuTarget {
                             RoundedRectangle(cornerRadius: CardStyle.radius + CardStyle.frameWidth, style: .continuous)
                                 .inset(by: -CardStyle.frameWidth)
-                                .strokeBorder(MagpieTheme.selection, lineWidth: CardStyle.frameWidth)
+                                .strokeBorder(MagpieTheme.selectionFrame, lineWidth: CardStyle.frameWidth)
                         }
                     }
                 HStack(spacing: 8) {
@@ -101,6 +101,8 @@ struct PlaceCard<Preview: View>: View {
                 }
                 .lineLimit(1)
             }
+            // A count that changes while the card slides stays with it.
+            .geometryGroup()
             .opacity(isHidden ? 0 : 1)
             .contentShape(Rectangle())
         }
