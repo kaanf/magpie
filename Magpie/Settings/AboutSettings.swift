@@ -35,7 +35,7 @@ struct AboutSettingsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Offprint")
+                Text("Cumulus")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(ControlColor.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -72,12 +72,12 @@ struct AboutSettingsView: View {
     private var updatesSection: some View {
         SettingsSection("Updates") {
             if case .available(let version, let page) = updates.state {
-                SettingsRow(title: "Offprint \(version)", subtitle: "You have \(UpdateChecker.currentVersion)") {
+                SettingsRow(title: "Cumulus \(version)", subtitle: "You have \(UpdateChecker.currentVersion)") {
                     SmallPill(title: "Download", role: .primary) { NSWorkspace.shared.open(page) }
                 }
                 SettingsDivider()
             }
-            SettingsRow(title: "Check automatically", subtitle: "Once a day, when Offprint opens") {
+            SettingsRow(title: "Check automatically", subtitle: "Once a day, when Cumulus opens") {
                 HStack(spacing: 16) {
                     SmallPill(title: "Check now") { Task { await updates.check() } }
                         .disabled(updates.state == .checking)
@@ -94,7 +94,7 @@ struct AboutSettingsView: View {
             AboutLink(title: "Report a problem", url: reportURL)
             AboutLink(title: "Acknowledgements", url: UpdateChecker.acknowledgements)
             Spacer(minLength: 0)
-            Text("© 2026 Offprint")
+            Text("© 2026 Cumulus")
                 .font(.system(size: 13))
                 .foregroundStyle(MagpieTheme.floatingMuted)
         }

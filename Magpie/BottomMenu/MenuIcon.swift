@@ -59,6 +59,9 @@ struct MenuGlyph: View {
         Image(systemName: icon.rawValue)
             .symbolVariant(isFilled ? .fill : .none)
             .font(.system(size: size))
+            // Outline and fill change at once: animated, both stood half gray until the end.
+            .contentTransition(.identity)
+            .transaction(value: isFilled) { $0.animation = nil }
             .accessibilityHidden(true)
     }
 }

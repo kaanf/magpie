@@ -125,12 +125,12 @@ final class InspectorModel {
 
     func forgetMessage() { message = nil }
 
-    /// A vision model looks at the image; words from the name and the prompt
-    /// stand in when there is no provider, it fails, or this isn't an image.
+    /// A vision model looks at the picture or video; words from the name and the prompt
+    /// stand in when there is no provider, it fails, or there is nothing to look at.
     func suggestTags() {
         guard let asset, !isTagging else { return }
         let isAllowed = UserDefaults.standard.object(forKey: AIFeatures.autoTagKey) as? Bool ?? true
-        guard asset.isPicture, isAllowed, !asset.relativeFilePath.isEmpty else {
+        guard asset.canBeTaggedByAI, isAllowed, !asset.relativeFilePath.isEmpty else {
             asset.addTags(asset.tagsFromWords())
             return
         }
@@ -146,6 +146,9 @@ final class InspectorModel {
 extension AssetItem {
     /// Something AI can look at.
     var isPicture: Bool { assetType == .image || assetType == .gif }
+
+    /// Videos too: a few of their frames are looked at.
+    var canBeTaggedByAI: Bool { isPicture || assetType == .video }
 
     func addTags(_ new: [String]) {
         for tag in new where !tags.contains(tag) { tags.append(tag) }

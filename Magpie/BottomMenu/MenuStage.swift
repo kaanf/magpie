@@ -189,9 +189,13 @@ final class MenuStageView: NSView {
         }
     }
 
+    /// All that the stage plays is as high as the menu at rest. This view may still
+    /// have the height of what was there before: the places to drop on are higher.
+    private var height: CGFloat { isPlaying ? FloatingMetrics.height : bounds.height }
+
     /// Glass wide enough for all of the movement; `outline` cuts it.
     private func loosen(widest: CGFloat) {
-        let frame = CGRect(x: (Self.rootWidth - widest) / 2, y: 0, width: widest, height: bounds.height).insetBy(dx: -40, dy: -4)
+        let frame = CGRect(x: (Self.rootWidth - widest) / 2, y: 0, width: widest, height: height).insetBy(dx: -40, dy: -4)
         capsule.frame = frame
         capsule.layer?.cornerRadius = 0
         blur.frame = capsule.bounds
@@ -201,7 +205,7 @@ final class MenuStageView: NSView {
         capsule.layer?.mask = outline
         shadowLayer.isHidden = true
         liquidShadow.isHidden = false
-        liquidShadow.position = CGPoint(x: Self.rootWidth / 2, y: bounds.midY)
+        liquidShadow.position = CGPoint(x: Self.rootWidth / 2, y: height / 2)
     }
 
     /// Seen through the glass, a shadow would only make it dirty.
@@ -371,7 +375,7 @@ final class MenuStageView: NSView {
         placedWidth = toWidth
         withoutActions {
             loosen(widest: max(fromWidth, toWidth))
-            let paths = Self.progresses(opens: opens).map { stretch.outline(at: $0, height: bounds.height) }
+            let paths = Self.progresses(opens: opens).map { stretch.outline(at: $0, height: height) }
             animate(outline, "path", paths)
             animate(liquidShadow, "shadowPath", paths)
             animate(liquidShadowHole, "path", paths.map(hole))
@@ -429,7 +433,7 @@ final class MenuStageView: NSView {
             }
             let actor = CALayer()
             actor.bounds.size = piece.size
-            actor.position = CGPoint(x: Self.rootWidth / 2 + piece.x, y: bounds.midY + piece.y)
+            actor.position = CGPoint(x: Self.rootWidth / 2 + piece.x, y: height / 2 + piece.y)
             for (index, image) in piece.images.enumerated() {
                 let layer = CALayer()
                 layer.contents = image.image

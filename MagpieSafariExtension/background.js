@@ -1,9 +1,9 @@
-// Offprint for Safari — background script.
+// Cumulus for Safari — background script.
 //
-// Builds the right-click menu ("Save Image to Offprint" with a collection
-// submenu, "Save Page/Link to Offprint"), runs saves, and drives the toast that
+// Builds the right-click menu ("Save Image to Cumulus" with a collection
+// submenu, "Save Page/Link to Cumulus"), runs saves, and drives the toast that
 // the content script draws on the page. Everything is sent to the running
-// Offprint app over http://127.0.0.1 (see BrowserExtensionBridge.swift).
+// Cumulus app over http://127.0.0.1 (see BrowserExtensionBridge.swift).
 
 const API = "http://127.0.0.1:4320/ext";
 const menus = browser.menus || browser.contextMenus;
@@ -50,9 +50,9 @@ async function call(action, payload = {}) {
       body: JSON.stringify({ action, ...payload }),
     });
   } catch {
-    throw new AppError("Offprint isn't running.", true);
+    throw new AppError("Cumulus isn't running.", true);
   }
-  const json = await res.json().catch(() => ({ ok: false, error: `Offprint answered ${res.status}.` }));
+  const json = await res.json().catch(() => ({ ok: false, error: `Cumulus answered ${res.status}.` }));
   if (!json.ok) throw new AppError(json.error || "Something went wrong.");
   return json;
 }
@@ -111,7 +111,7 @@ async function buildMenus() {
   const last = p.recent[0] || UNSORTED;
   const add = (props) => menus.create(props);
 
-  add({ id: "img", title: "Save Image to Offprint", contexts: ["image"] });
+  add({ id: "img", title: "Save Image to Cumulus", contexts: ["image"] });
   const recent = p.recent.filter((n) => n === UNSORTED || p.collections.includes(n));
   if (recent.length) {
     add({ id: "img:hdr", parentId: "img", title: "Recent", enabled: false, contexts: ["image"] });
@@ -128,8 +128,8 @@ async function buildMenus() {
   add({ id: "img:sep2", parentId: "img", type: "separator", contexts: ["image"] });
   add({ id: "img:new", parentId: "img", title: "New Collection…", contexts: ["image"] });
 
-  add({ id: "page", title: "Save Page to Offprint", contexts: ["page"] });
-  add({ id: "link", title: "Save Link to Offprint", contexts: ["link"] });
+  add({ id: "page", title: "Save Page to Cumulus", contexts: ["page"] });
+  add({ id: "link", title: "Save Link to Cumulus", contexts: ["link"] });
 }
 
 menus.onClicked.addListener(async (info, tab) => {
@@ -164,7 +164,7 @@ async function saveImageFromMenu(info, tab, collection) {
   const src = info.srcUrl || target.src;
   if (!src) throw new AppError("No image found under the cursor.");
 
-  toast(tabId, { state: "saving", title: "Saving to Offprint…", thumb: src });
+  toast(tabId, { state: "saving", title: "Saving to Cumulus…", thumb: src });
   const result = await saveOne({ src, alt: target.alt, pageURL: info.pageUrl || tab.url, pageTitle: tab.title, collection, tabId });
   await rememberCollection(collection);
   await announceSaved(tabId, [result], collection, src);
@@ -208,7 +208,7 @@ async function savePage(url, title, tabId) {
   if (!url || !/^https?:/i.test(url)) throw new AppError("Only web pages (http/https) can be saved.");
   const p = await prefs();
   const collection = p.recent[0] || UNSORTED;
-  toast(tabId, { state: "saving", title: "Saving page to Offprint…" });
+  toast(tabId, { state: "saving", title: "Saving page to Cumulus…" });
   const result = await api("savePage", {
     url,
     title: title || null,
@@ -288,7 +288,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     case "undo":
       return api("undo", { ids: msg.ids }, { launch: false })
         .then(() => {
-          toast(sender.tab && sender.tab.id, { state: "undone", title: "Removed from Offprint" });
+          toast(sender.tab && sender.tab.id, { state: "undone", title: "Removed from Cumulus" });
           return { ok: true };
         })
         .catch((err) => ({ ok: false, error: err.message }));

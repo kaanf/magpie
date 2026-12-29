@@ -27,7 +27,7 @@ enum LibraryArchiveError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidArchive:
-            return "This ZIP isn't a Offprint library (no manifest.json found)."
+            return "This ZIP isn't a Cumulus library (no manifest.json found)."
         }
     }
 }
@@ -36,6 +36,27 @@ enum LibraryArchive {
 
     static let manifestName = "manifest.json"
     static let formatTag = "magpie-library"
+
+    /// Asks for a `.zip`, adds it as a library and opens that (Settings, the welcome screen).
+    @MainActor
+    static func chooseAndImport(into context: ModelContext) {
+        let panel = NSOpenPanel()
+        panel.title = "Import Library"
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            LibraryManager.setActive(try importArchive(from: url, context: context).id)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Import failed"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+    }
 
     // MARK: - Export
 

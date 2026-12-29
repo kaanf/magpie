@@ -128,12 +128,12 @@ struct MagpieApp: App {
         storeIssue = nil
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Offprint couldn't open your library"
+        alert.messageText = "Cumulus couldn't open your library"
         switch issue {
         case .movedToBackup:
-            alert.informativeText = "Nothing was deleted. Your library's database was moved to a backup folder, and Offprint started with an empty library. Your images and videos are still on this Mac."
+            alert.informativeText = "Nothing was deleted. Your library's database was moved to a backup folder, and Cumulus started with an empty library. Your images and videos are still on this Mac."
         case .inMemory:
-            alert.informativeText = "Nothing was deleted, but Offprint can't write its database right now. Anything you add will be lost when you quit. Check that your disk has free space, then reopen Offprint."
+            alert.informativeText = "Nothing was deleted, but Cumulus can't write its database right now. Anything you add will be lost when you quit. Check that your disk has free space, then reopen Cumulus."
         }
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: issue.backup == nil ? "Show Database" : "Show Backup")
@@ -166,7 +166,7 @@ struct MagpieApp: App {
             // leaves "Settings…" out of the Magpie menu. Add both items back
             // and route them to the in-app window.
             CommandGroup(replacing: .appInfo) {
-                Button("About Offprint") {
+                Button("About Cumulus") {
                     NotificationCenter.default.post(name: .magpieOpenSettings, object: SettingsTab.about)
                 }
             }

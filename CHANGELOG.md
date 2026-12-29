@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-29
+
 #### 🏷️ A new name and icon
-- **Magpie is now Offprint.** An offprint is a single piece printed on its own, which is what your
-  library is made of. Your saves, collections and settings stay where they were.
+- **Magpie is now Cumulus.** A cumulus is the cloud that piles up, and the Latin word for a heap, which is
+  what your library is. Your saves, collections and settings stay where they were.
+- **A welcome in the sky.** The first time you open Cumulus, its name is written among the clouds. Then you pick a theme,
+  bring your first saves and choose your agent. See it again in Help → Welcome to Cumulus.
 - **A new icon.** An old photo of clouds, printed on aged paper.
 - **New empty screens.** Chrome plates, a metal folder and an open box, a little worn, where a page has nothing to show.
 
@@ -20,6 +24,12 @@
 - **Rest the pointer on a video** and it plays silently in its card.
 - **A new mark for videos and GIFs.** A small capsule of frosted glass shows a video's length.
 - **Videos open like pictures.** They grow out of their card and fly back into it.
+
+#### ✨ Tags from AI
+- **Videos get tags too.** AI looks at a few moments of a video or GIF and tags the whole clip.
+- **Tags stay tidy.** AI reuses the tags your library already has instead of adding near twins.
+- **Lighter and faster.** Small copies are sent instead of the original files, and Claude Code tags with Haiku,
+  which uses less of your plan's limit.
 
 #### 🪶 Motion
 - **The bottom menu stretches like a liquid.** Whatever it turns into (search, a name field,
@@ -84,11 +94,11 @@
 - **Remove from this collection.** Press ⌫ inside a collection, or right-click; the save stays in your library.
 - **The trash is easier to find,** at the end of Collections, with ⌘3 and right from the notice after you
   move something there, and can be emptied at once.
-- **Paste tells you what it saved** and can be undone. Files Offprint can't show are no longer saved as
+- **Paste tells you what it saved** and can be undone. Files Cumulus can't show are no longer saved as
   broken cards; it tells you instead.
 
 #### 🧹 Removed
-- **Boards are gone.** Magpie is about your library and collections. Pictures used on a board stay
+- **Boards are gone.** Cumulus is about your library and collections. Pictures used on a board stay
   in the library; the boards themselves, with their notes and shapes, are removed.
 
 #### 🐞 Fixes

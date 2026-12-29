@@ -51,7 +51,7 @@ struct LibrariesSettingsView: View {
             VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
                 StorageSection(library: activeLibrary)
                 SettingsGroup {
-                    SettingsRow(title: "Empty trash automatically", subtitle: "In every library, checked when Offprint opens") {
+                    SettingsRow(title: "Empty trash automatically", subtitle: "In every library, checked when Cumulus opens") {
                         PopUpMenu(title: Self.trashOptions.first { $0.1 == trashDays }?.0 ?? "Never", width: 148) {
                             ForEach(Self.trashOptions, id: \.1) { label, days in
                                 Button { trashDays = days } label: {
@@ -154,25 +154,7 @@ struct LibrariesSettingsView: View {
         LibraryArchive.export(libraryName: library.name, assets: assets, collections: collections)
     }
 
-    private func importLibrary() {
-        let panel = NSOpenPanel()
-        panel.title = "Import Library"
-        panel.allowedContentTypes = [.zip]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.prompt = "Import"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let library = try LibraryArchive.importArchive(from: url, context: modelContext)
-            activeLibraryIDString = library.id.uuidString
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = "Import failed"
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
-        }
-    }
+    private func importLibrary() { LibraryArchive.chooseAndImport(into: modelContext) }
 }
 
 // MARK: - One library

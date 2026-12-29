@@ -53,12 +53,10 @@ final class LibraryDrag {
         hovered = home
     }
 
-    /// Ends a drag of files: where they were dropped.
-    func endFiles() -> Target? {
-        let target = hovered == .more ? files?.home : hovered
-        reset()
-        return target
-    }
+    /// Where files go when they are dropped now.
+    var fileTarget: Target? { hovered == .more ? files?.home : hovered }
+
+    func endFiles() { reset() }
 
     /// Returns true over something that takes the cards.
     @discardableResult
@@ -71,9 +69,10 @@ final class LibraryDrag {
 
     func end(at point: CGPoint?) {
         let takes = move(to: point)
-        let dropped = assets, target = hovered
+        // First what the drop leads to, then the end of the drag: the other way
+        // round the menu showed the selection for a moment before a new collection's field.
+        if takes, let hovered { onDrop?(assets, hovered) }
         reset()
-        if takes, let target { onDrop?(dropped, target) }
     }
 
     private func reset() {
@@ -124,12 +123,14 @@ struct WindowDrop: DropDelegate {
         return DropProposal(operation: .copy)
     }
     func dropExited(info: DropInfo) {
-        if !isOwnDrag { _ = drag.endFiles() }
+        if !isOwnDrag { drag.endFiles() }
     }
     func performDrop(info: DropInfo) -> Bool {
         guard !isOwnDrag else { return false }
         drag.move(to: Self.pointer)
-        let target = drag.endFiles() ?? home
+        let target = drag.fileTarget ?? home
+        // Last, as in `LibraryDrag.end`.
+        defer { drag.endFiles() }
         // Read now: the drag's pasteboard is only ours during the drop. The item
         // providers often offer a file's contents without its address.
         let dragged = NSPasteboard(name: .drag)

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Offprint",
-  "description": "Save images and pages from Safari to your Offprint library.",
+  "name": "Cumulus",
+  "description": "Save images and pages from Safari to your Cumulus library.",
   "version": "1.0",
   "icons": {
     "32": "icon-32.png",
@@ -22,7 +22,7 @@
     }
   ],
   "action": {
-    "default_title": "Save to Offprint",
+    "default_title": "Save to Cumulus",
     "default_popup": "popup.html",
     "default_icon": {
       "32": "icon-32.png",

@@ -168,6 +168,8 @@ struct GalleryGridView: View {
     @State private var searchHome: SearchHome?
     /// The new collection coming into focus (BirthEffect).
     @State private var birth = CollectionBirth()
+    /// The first launch (Welcome/). Here only `isOpen` may be read.
+    @State private var welcome = Welcome()
     /// Where the card of the open collection menu lies on its page, for the dust.
     @State private var menuPlace = CardPlace()
     /// The collection being deleted.
@@ -276,6 +278,7 @@ struct GalleryGridView: View {
                 .allowsHitTesting(false)
 
             pages(visibleAssets)
+                .modifier(WelcomeLift(welcome: welcome))
                 // Cards run to the top edge of the window.
                 .ignoresSafeArea(.container, edges: .top)
                 // The viewer is see-through (its background lies below): once
@@ -316,12 +319,20 @@ struct GalleryGridView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
 
+            if welcome.isOpen {
+                WelcomeView(welcome: welcome, assets: assets, onChoose: { isImporting = true },
+                            onSamples: { importFiles($0, to: nil) }, onImportLibrary: { LibraryArchive.chooseAndImport(into: modelContext) })
+                    .transition(.opacity)
+            }
+
             // One menu for the pages and the viewer.
             Observing { bottomLayer(visibleAssets) }
 
             // Right-click menu of a card
             if let target = contextTarget {
                 contextMenuOverlay(target)
+                    // Without it the menu fades out behind the cards.
+                    .zIndex(12)
             }
 
             // A collection gets another emoji, picked where its menu was.
@@ -587,7 +598,7 @@ struct GalleryGridView: View {
             // Search scope, filters, paste and the collection's Delete, printed step by step; only in a test store.
             guard DebugSeed.storeDirectory != nil else { break }
             let name = "Typography"
-            let board = NSPasteboard(name: .init("offprint.searchCheck"))
+            let board = NSPasteboard(name: .init("cumulus.searchCheck"))
             let steps: [(String, () -> Void)] = [
                 ("collection open", { NSApp.activate(); show(.collections, collection: name) }),
                 ("search in it", { openSearch(); search.query = "seed 1" }),
@@ -829,8 +840,9 @@ struct GalleryGridView: View {
     /// shows) and the notice with Undo.
     private func bottomLayer(_ visibleAssets: [AssetItem]) -> some View {
         let dialog = menuDialog
+        let isWelcoming = welcome.isOpen && !welcome.isLeaving
         return ZStack(alignment: .bottom) {
-            FileDropScrim(drag: drag)
+            if !isWelcoming { FileDropScrim(drag: drag) }
 
             if let dialog {
                 // The library stays bright: the sliders in the settings change it.
@@ -865,7 +877,7 @@ struct GalleryGridView: View {
                 if dialog != nil {
                     // It stands where the panels do.
                 } else if selectedAsset == nil, creating == nil || openPanel == .emoji { panel }
-                BottomMenu(dialog: dialog?.id,
+                BottomMenu(dialog: isWelcoming ? "welcome" : dialog?.id,
                            isViewing: selectedAsset != nil, creating: creating,
                            nextCreate: openPanel == .add ? .webLink : .collection,
                            newEmoji: newEmoji, placesLook: "places \(selectedTab) \(openCollection != nil) \(openPanel == .add)",
@@ -916,9 +928,12 @@ struct GalleryGridView: View {
                                 isPickingEmoji: Binding { openPanel == .emoji } set: { openPanel = $0 ? .emoji : nil },
                                 onCancel: { stopCreating() }, onCreate: { create(kind, $0, emoji: newEmoji) })
                 } dialogMenu: {
-                    if let dialog { dialogMenu(dialog) }
+                    if isWelcoming { WelcomeMenu(welcome: welcome) } else if let dialog { dialogMenu(dialog) }
                 }
                 .environment(\.searchResultCount, openCollection == nil ? visibleAssets.count : openCollectionAssets.count)
+                // Nothing to choose while the name is being written.
+                .opacity(isWelcoming && welcome.step == nil ? 0 : 1)
+                .allowsHitTesting(!isWelcoming || welcome.step != nil)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, FloatingMetrics.bottomMargin)
@@ -1260,6 +1275,7 @@ struct GalleryGridView: View {
 
     /// Opens the settings on `tab`, or goes there (view panel, app menu, ⌘,).
     private func openSettings(on tab: SettingsTab) {
+        guard !welcome.isOpen else { return }
         guard !showSettings else {
             withAnimation(MagpieTheme.uiMotion) { settings.tab = tab }
             return
@@ -1606,7 +1622,7 @@ struct GalleryGridView: View {
             )
         }, columnRange: GridColumns.range, onPinchColumns: { columns.count = Double($0) },
            pinchEnabled: {
-               selectedAsset == nil && !showSettings && contextTarget == nil
+               !welcome.isOpen && selectedAsset == nil && !showSettings && contextTarget == nil
                    && cardMenu == nil && selectionMenu == nil && openPanel == nil && creating == nil
            },
            selectedID: selectedAsset?.id,
@@ -2371,7 +2387,7 @@ extension GalleryGridView {
 
     /// Something covers the grid: its keys belong to that.
     private var gridIsCovered: Bool {
-        selectedAsset != nil || showSettings || openPanel != nil || creating != nil
+        welcome.isOpen || selectedAsset != nil || showSettings || openPanel != nil || creating != nil
             || contextTarget != nil || cardMenu != nil || emojiTarget != nil
             || selectionMenu != nil || question != nil || showShortcuts
             || dialogs.design != nil || dialogs.export != nil
@@ -2420,13 +2436,14 @@ extension GalleryGridView {
             options: showsGrid ? placeOptions : nil,
             undo: undo,
             cutout: cutout,
-            takesUndo: { !gridIsCovered || (selectedAsset != nil && !showSettings && question == nil) }
+            takesUndo: { welcome.isOpen || !gridIsCovered || (selectedAsset != nil && !showSettings && question == nil) }
         )
 
         LibraryKeys { handleLibraryKey($0) }
             .onReceive(NotificationCenter.default.publisher(for: .magpieCommand)) { note in
                 if let command = note.object as? LibraryCommand { run(command) }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .magpieOpenWelcome)) { _ in openWelcome() }
             .onChange(of: selectedTab) { _, _ in selection.clear() }
             .onChange(of: openCollection) { _, _ in selection.clear() }
             .onChange(of: options) { _, _ in selection.clear() }
@@ -2445,12 +2462,30 @@ extension GalleryGridView {
             }
     }
 
+    /// Help → Welcome to Cumulus: it ends in the library, so that is where it starts.
+    private func openWelcome() {
+        guard selectedAsset == nil, !cutout.isActive, menuDialog == nil else { return }
+        selection.clear()
+        search.close()
+        show(.library)
+        welcome.open()
+    }
+
     private func dismissSelectionMenu() {
         withAnimation(MagpieTheme.menuMotion) { selectionMenu = nil }
     }
 
     /// A menu command (MagpieCommands.swift).
     private func run(_ command: LibraryCommand) {
+        if welcome.isOpen {
+            switch command {
+            case .paste: paste()
+            case .undo: undo.undoLast()
+            case .redo: undo.redoLast()
+            default: break
+            }
+            return
+        }
         if command == .shortcuts {
             openPanel = nil
             LibraryQuickLook.shared.close()
@@ -2564,6 +2599,7 @@ extension GalleryGridView {
         // Typing (search, a name field) keeps its keys.
         if !inPreview, window.firstResponder is NSText { return false }
 
+        if welcome.isOpen { return welcome.handleKey(event) }
         if let target = contextTarget { return handleMenuKey(event, on: target.asset) }
         if event.keyCode == 53, openPanel != nil || cardMenu != nil {
             closePanels()
@@ -2911,7 +2947,7 @@ extension GalleryGridView {
         print("CHECK trash \(total) -> \(afterTrash) -> undo \(cards.count)")
         await bench.step("dust", 2.5) { DustEffect.shared.debugDissolve(rect: CGRect(x: 28, y: 120, width: 320, height: 360)) }
         await bench.step("drag files in") { drag.beginFiles(count: 3, home: .library) }
-        await bench.step("drag files out") { _ = drag.endFiles() }
+        await bench.step("drag files out") { drag.endFiles() }
 
         }
         if only == nil || only == "pages" {

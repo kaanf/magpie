@@ -149,7 +149,7 @@ final class MCPServer {
         return [
             "protocolVersion": proto,
             "capabilities": ["tools": ["listChanged": false]],
-            "serverInfo": ["name": "offprint", "version": appVersion]
+            "serverInfo": ["name": "cumulus", "version": appVersion]
         ]
     }
 
@@ -159,7 +159,7 @@ final class MCPServer {
         // Safety net in case a client cached a tool list from before the user
         // disabled its capability.
         guard MCPCapability.allows(toolNamed: name) else {
-            return errorResult("The \"\(MCPCapability.forTool(name).title)\" capability is turned off in Offprint (Settings → Agents).")
+            return errorResult("The \"\(MCPCapability.forTool(name).title)\" capability is turned off in Cumulus (Settings → Agents).")
         }
         do {
             switch name {

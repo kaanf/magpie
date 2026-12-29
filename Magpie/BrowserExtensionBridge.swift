@@ -121,7 +121,7 @@ final class BrowserExtensionBridge {
         [
             "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Methods": "POST, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type, X-Offprint-Extension",
+            "Access-Control-Allow-Headers": "Content-Type, X-Magpie-Extension",
             "Access-Control-Max-Age": "600",
             "Vary": "Origin",
         ]
@@ -175,7 +175,7 @@ final class BrowserExtensionBridge {
 
     private func perform(_ r: Request) async throws -> [String: Any] {
         guard let service, let ctx = container?.mainContext else {
-            throw MCPServiceError.badInput("Offprint is still starting up.")
+            throw MCPServiceError.badInput("Cumulus is still starting up.")
         }
         let libraryID = validLibrary(r.libraryID, ctx: ctx)
 
@@ -184,7 +184,7 @@ final class BrowserExtensionBridge {
             let libraries = service.listLibraries()
             return [
                 "ok": true,
-                "app": "Offprint",
+                "app": "Cumulus",
                 "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                 "libraryID": libraryID?.uuidString ?? libraries.first(where: \.isActive)?.id ?? "",
                 "libraries": libraries.map { ["id": $0.id, "name": $0.name] },

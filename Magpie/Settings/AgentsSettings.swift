@@ -34,7 +34,7 @@ struct AgentsSettingsView: View {
 
 // MARK: - One agent
 
-private struct AgentRow: View {
+struct AgentRow: View {
     let agent: CLIAgent
     let status: CLIStatus
     let isDefault: Bool
@@ -113,13 +113,13 @@ private struct MCPServerGroup: View {
     private var endpoint: String { "http://127.0.0.1:\(port)/mcp" }
 
     private func command(token: String) -> String {
-        "claude mcp add --transport http offprint \(endpoint) --header \"Authorization: Bearer \(token)\""
+        "claude mcp add --transport http cumulus \(endpoint) --header \"Authorization: Bearer \(token)\""
     }
 
     private var jsonConfig: String {
         """
         { "mcpServers": {
-            "offprint": {
+            "cumulus": {
               "type": "http",
               "url": "\(endpoint)",
               "headers": { "Authorization": "Bearer \(manager.token)" }

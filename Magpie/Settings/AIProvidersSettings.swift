@@ -72,7 +72,7 @@ struct AIProvidersSettingsView: View {
                     MagpieSwitch(isOn: $variationsOn).accessibilityLabel("Variations")
                 }
                 SettingsDivider()
-                SettingsRow(title: "Tags", subtitle: withDefault("From what's in the picture"), isCompact: true) {
+                SettingsRow(title: "Tags", subtitle: withDefault("From what's in the picture or video"), isCompact: true) {
                     MagpieSwitch(isOn: $tagsOn).accessibilityLabel("Tags")
                 }
                 SettingsDivider()

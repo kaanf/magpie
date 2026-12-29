@@ -1,4 +1,4 @@
-// Offprint for Safari — toolbar popup ("Save to Offprint").
+// Cumulus for Safari — toolbar popup ("Save to Cumulus").
 // Lists the images on the current page; the picked ones are saved by the
 // background script so saving keeps going after the popup closes.
 

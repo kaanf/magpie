@@ -132,7 +132,7 @@ struct MagpieCommands: Commands {
                 item(now.newTitle, .newItem, "n").disabled(!now.isFree)
             } else {
                 // Same as clicking the Dock icon.
-                Button("Open Offprint Window") { NSWorkspace.shared.open(Bundle.main.bundleURL) }
+                Button("Open Cumulus Window") { NSWorkspace.shared.open(Bundle.main.bundleURL) }
                     .keyboardShortcut("n")
             }
             Button("Import Files…") { send(.importFiles) }.disabled(!now.isFree)
@@ -225,6 +225,8 @@ struct MagpieCommands: Commands {
 
         CommandGroup(replacing: .help) {
             item("Keyboard Shortcuts", .shortcuts, "k")
+            Button("Welcome to Cumulus") { NotificationCenter.default.post(name: .magpieOpenWelcome, object: nil) }
+                .disabled(!now.isFree)
         }
     }
 

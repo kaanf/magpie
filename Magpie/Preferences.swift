@@ -70,7 +70,7 @@ enum NewSaves {
 
     /// One at a time: dropping fifty images must not start fifty AI calls at once.
     private static func enqueueTagging(_ asset: AssetItem) {
-        guard asset.assetType == .image || asset.assetType == .gif else { return }
+        guard asset.canBeTaggedByAI else { return }
         let previous = tail
         tail = Task { @MainActor in
             await previous?.value

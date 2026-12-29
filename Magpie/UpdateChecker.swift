@@ -71,7 +71,7 @@ final class UpdateChecker {
         UserDefaults.standard.set(version, forKey: Self.announcedKey)
 
         let alert = NSAlert()
-        alert.messageText = "Offprint \(version) is available"
+        alert.messageText = "Cumulus \(version) is available"
         alert.informativeText = "You have \(Self.currentVersion). You can also get it later from Settings → About."
         alert.addButton(withTitle: "Download")
         alert.addButton(withTitle: "Later")

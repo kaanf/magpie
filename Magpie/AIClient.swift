@@ -5,7 +5,8 @@
 //  Calls the user's default AI provider for the app's two AI features:
 //  • chat(…)              — refine the export goal text (any provider).
 //  • makeVariation(…)     — make an image variation (OpenAI / xAI / Gemini).
-//  • suggestTags / describePrompt — vision calls on an image.
+//  • suggestTags          — looks at a picture, or at frames of a GIF or video.
+//  • describePrompt       — a vision call on an image.
 //
 //  The "Claude Code (subscription)" provider doesn't use HTTP at all: those
 //  calls go through ClaudeCodeRunner, which runs the user's `claude` CLI.
@@ -17,6 +18,7 @@
 
 import Foundation
 import AppKit
+import SwiftData
 
 enum AIError: LocalizedError {
     case notConnected
@@ -210,24 +212,70 @@ enum AIClient {
 
     // MARK: - Vision auto-tag
 
-    /// Looks at the image with the default provider's (vision-capable) chat model
-    /// and returns 3–6 short topical tags. Throws if no provider is connected or
-    /// the asset has no readable image file.
+    /// Looks at a picture, or at a few frames of a GIF or a video, with the default
+    /// provider's (vision-capable) chat model and returns 3–6 short topical tags,
+    /// reusing the library's own ones where they fit. Throws if no provider is
+    /// connected or there is no readable file.
     static func suggestTags(for asset: AssetItem) async throws -> [String] {
-        guard let cfg = resolveDefault() else { throw AIError.notConnected }
+        guard let cfg = resolveDefault().map(forTagging) else { throw AIError.notConnected }
         guard !asset.relativeFilePath.isEmpty else { throw AIError.badResponse }
         let src = FileManagerHelper.absolutePath(for: asset.relativeFilePath)
         guard FileManager.default.fileExists(atPath: src.path) else { throw AIError.badResponse }
+        let isVideo = asset.assetType == .video
+        let known = tagsInUse(near: asset)
 
-        let instruction = "You are tagging a visual reference image for a design library. " +
-            "Look at the image and return 3 to 6 short lowercase tags (single words or two-word " +
-            "phrases) describing its subject, style, colours and mood. " +
-            "Return ONLY the tags as a comma-separated list — no numbering, no explanation."
-        let text = try await visionChat(cfg: cfg, instruction: instruction,
-                                        images: [(src, mimeType(for: asset.relativeFilePath))])
-        let tags = parseTags(text)
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("magpie-tags-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workDir) }
+        let frames = await MediaFrames.write(from: src, isVideo: isVideo, into: workDir)
+        guard !frames.isEmpty else { throw AIError.badResponse }
+
+        let text = try await visionChat(cfg: cfg,
+                                        instruction: tagInstruction(frames: frames.count, isVideo: isVideo, known: known),
+                                        images: frames.map { ($0, "image/jpeg") },
+                                        timeout: frames.count > 1 ? 120 : 60)
+        // The library's own spelling wins: "UI" stays "UI".
+        let spelling = Dictionary(known.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let tags = parseTags(text).map { spelling[$0] ?? $0 }
         guard !tags.isEmpty else { throw AIError.badResponse }
         return tags
+    }
+
+    /// Tagging is a small job: on a Claude subscription the small model does it,
+    /// whatever is chosen for the rest, so it uses less of the plan's limit.
+    private static func forTagging(_ cfg: ResolvedProvider) -> ResolvedProvider {
+        guard cfg.provider.kind == .claudeCode else { return cfg }
+        return ResolvedProvider(provider: cfg.provider, key: cfg.key, baseURL: cfg.baseURL, model: "haiku")
+    }
+
+    private static func tagInstruction(frames: Int, isVideo: Bool, known: [String]) -> String {
+        var text = "You are tagging a visual reference for a design library. "
+        if frames > 1 {
+            text += "The \(frames) images are frames of one \(isVideo ? "video" : "animated GIF"), in playing order. " +
+                "Return 3 to 6 short lowercase tags (single words or two-word phrases) for the whole clip: " +
+                "its subject, style, colours and mood, and what moves if the frames show it. "
+        } else {
+            text += "Look at the image and return 3 to 6 short lowercase tags (single words or two-word " +
+                "phrases) describing its subject, style, colours and mood. "
+        }
+        if !known.isEmpty {
+            text += "The library already uses these tags: \(known.joined(separator: ", ")). " +
+                "When one of them means the same as a tag you would give, use it exactly as written " +
+                "instead of a variant; ignore the ones that don't fit, and add new tags where needed. "
+        }
+        return text + "Return ONLY the tags as a comma-separated list — no numbering, no explanation."
+    }
+
+    /// The most used tags of the asset's library.
+    private static func tagsInUse(near asset: AssetItem, limit: Int = 60) -> [String] {
+        guard let context = asset.modelContext else { return [] }
+        let libraryID = asset.libraryID
+        var request = FetchDescriptor<AssetItem>(predicate: #Predicate { $0.libraryID == libraryID && !$0.isTrash })
+        request.propertiesToFetch = [\.tags]
+        var counts: [String: Int] = [:]
+        for item in (try? context.fetch(request)) ?? [] { for tag in item.tags { counts[tag, default: 0] += 1 } }
+        return counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(limit).map(\.key)
     }
 
     /// Writes an image-generation prompt that would recreate the image.

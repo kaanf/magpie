@@ -1,8 +1,8 @@
 #!/bin/bash
-# Builds the styled installer DMG: cloud background, Offprint on the left,
+# Builds the styled installer DMG: cloud background, Cumulus on the left,
 # an Applications shortcut on the right — drag one onto the other.
 #
-#   dmg/make-dmg.sh <path/to/Offprint.app> <output.dmg>
+#   dmg/make-dmg.sh <path/to/Cumulus.app> <output.dmg>
 #
 # The window layout is applied by Finder (AppleScript), so this needs a GUI
 # session — fine locally and on GitHub's macOS runners.
@@ -11,7 +11,7 @@ set -euo pipefail
 APP="$1"
 OUT="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VOL="Offprint"
+VOL="Cumulus"
 WORK="$(mktemp -d)"
 RW="$WORK/rw.dmg"
 
@@ -23,7 +23,7 @@ cp -R "$APP" "$WORK/src/"
 cp "$HERE/background.tiff" "$WORK/src/.background/background.tiff"
 ln -s /Applications "$WORK/src/Applications"
 
-# Detach any stale "Offprint" volume so the layout lands on the right one.
+# Detach any stale "Cumulus" volume so the layout lands on the right one.
 if [ -d "/Volumes/$VOL" ]; then hdiutil detach "/Volumes/$VOL" -force >/dev/null || true; fi
 
 hdiutil create -volname "$VOL" -srcfolder "$WORK/src" -fs HFS+ -format UDRW -ov "$RW" >/dev/null
@@ -46,7 +46,7 @@ tell application "Finder"
     set icon size of opts to 112
     set text size of opts to 13
     set background picture of opts to file ".background:background.tiff"
-    set position of item "Offprint.app" of container window to {186, 168}
+    set position of item "Cumulus.app" of container window to {186, 168}
     set position of item "Applications" of container window to {486, 168}
     try
       set position of item ".background" of container window to {900, 700}

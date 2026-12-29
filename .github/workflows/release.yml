@@ -94,8 +94,8 @@ jobs:
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           set -e
-          APP="build/Build/Products/Release/Offprint.app"
-          DMG="dist/Offprint-${{ steps.ver.outputs.tag }}.dmg"
+          APP="build/Build/Products/Release/Cumulus.app"
+          DMG="dist/Cumulus-${{ steps.ver.outputs.tag }}.dmg"
           test -d "$APP" || { echo "App not found at $APP"; exit 1; }
           # Inside-out, each with its own entitlements: Safari only loads the
           # embedded extension if it is sandboxed, which --deep would drop.
@@ -111,7 +111,7 @@ jobs:
           "${SIGN[@]}" --entitlements Magpie/Magpie.entitlements "$APP"
           codesign --verify --strict --deep "$APP"
 
-          # Styled installer window (cloud background, drag Offprint → Applications).
+          # Styled installer window (cloud background, drag Cumulus → Applications).
           mkdir -p dist
           dmg/make-dmg.sh "$APP" "$DMG"
 
@@ -174,17 +174,17 @@ jobs:
           cat >> dist/notes.md <<'EOF'
           ### Install
           1. Download the **.dmg** below.
-          2. Open it and drag **Offprint** into your Applications folder.
-          3. Open Offprint. It's signed with a Developer ID and notarized by Apple,
+          2. Open it and drag **Cumulus** into your Applications folder.
+          3. Open Cumulus. It's signed with a Developer ID and notarized by Apple,
              so it opens without a security warning.
           4. Safari extension: open **Safari → Settings → Extensions** and tick
-             **Offprint**.
+             **Cumulus**.
 
           _macOS 26.5+ · Apple Silicon & Intel · see the full [CHANGELOG](https://github.com/kaanf/magpie/blob/main/CHANGELOG.md)._
           EOF
 
           gh release create "$TAG" dist/*.dmg \
-            --title "Offprint $TAG" \
+            --title "Cumulus $TAG" \
             --notes-file dist/notes.md \
             --target "${{ github.sha }}"
 
@@ -204,7 +204,7 @@ jobs:
           fi
           TAG="${{ steps.ver.outputs.tag }}"
           VERSION="${TAG#v}"
-          DMG="dist/Offprint-${TAG}.dmg"
+          DMG="dist/Cumulus-${TAG}.dmg"
           SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
           echo "Bumping cask to ${VERSION} (sha256 ${SHA})"
 
@@ -221,9 +221,9 @@ jobs:
           sed -i '' \
             -e "s/^  version \".*\"/  version \"${VERSION}\"/" \
             -e "s/^  sha256 \".*\"/  sha256 \"${SHA}\"/" \
-            -e "s/Magpie-v/Offprint-v/g" \
-            -e "s/\"Magpie\.app\"/\"Offprint.app\"/g" \
-            -e "s/^  name \"Magpie\"/  name \"Offprint\"/" \
+            -e "s/Magpie-v/Cumulus-v/g" \
+            -e "s/\"Magpie\.app\"/\"Cumulus.app\"/g" \
+            -e "s/^  name \"Magpie\"/  name \"Cumulus\"/" \
             "$CASK"
 
           cd tap

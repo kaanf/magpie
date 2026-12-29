@@ -83,47 +83,39 @@ final class ThemeStore {
 
 /// Cross-fades a theme switch instead of flipping it in one frame.
 ///
-/// Cheap by design: one snapshot of the window's content is laid over it, the
-/// theme changes underneath in a single re-render, then the snapshot fades out
-/// on the GPU (Core Animation opacity). No SwiftUI view animates colours, so
-/// a full grid costs nothing extra. Skipped when Reduce Motion is on.
+/// Core Animation keeps the window as it was and fades it into the new theme:
+/// the system plays it, so a busy main thread costs no frames. Not with a
+/// snapshot of ours, as before: the glass has no blur in one, and the cards
+/// behind a panel showed through it as soon as the fade began.
 enum ThemeTransition {
-    static let duration: TimeInterval = 0.18
+    static let duration: TimeInterval = 0.4
 
     static func run(_ change: () -> Void) {
         guard !MotionPreference.isReduced,
               let window = NSApp.keyWindow ?? NSApp.mainWindow,
               let content = window.contentView,
-              let container = content.superview,
-              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+              let layer = content.layer
         else {
             change()
             return
         }
-        content.cacheDisplay(in: content.bounds, to: rep)
-        let snapshot = NSImage(size: content.bounds.size)
-        snapshot.addRepresentation(rep)
+        // Everything changes in one commit, or parts of it would jump during the fade.
+        CATransaction.begin()
+        // Nothing moves by itself under the fade (the chosen theme's highlight did).
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still, change)
+        // SwiftUI sets this only in its next pass.
+        window.appearance = NSAppearance(named: ThemeStore.shared.isDark ? .darkAqua : .aqua)
+        content.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
 
-        let cover = NSImageView(frame: content.frame)
-        cover.image = snapshot
-        cover.imageScaling = .scaleAxesIndependently
-        cover.autoresizingMask = [.width, .height]
-        cover.wantsLayer = true
-        // Directly above the content, still below the traffic lights.
-        container.addSubview(cover, positioned: .above, relativeTo: content)
-
-        change()
-
-        // Let SwiftUI draw the new theme under the cover first, then fade it.
-        DispatchQueue.main.async {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = duration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                cover.animator().alphaValue = 0
-            } completionHandler: {
-                cover.removeFromSuperview()
-            }
-        }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: kCATransition)
+        CATransaction.commit()
     }
 }
 

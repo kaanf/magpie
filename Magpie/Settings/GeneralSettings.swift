@@ -27,7 +27,7 @@ struct GeneralSettingsView: View {
             NewSavesSection()
 
             SettingsSection("App") {
-                SettingsRow(title: "Open at login", subtitle: loginError ?? "Start Offprint when you log in") {
+                SettingsRow(title: "Open at login", subtitle: loginError ?? "Start Cumulus when you log in") {
                     MagpieSwitch(isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
                         .accessibilityLabel("Open at login")
                 }
@@ -54,7 +54,7 @@ struct GeneralSettingsView: View {
 
 /// Screenshot shortcut: click the keys to record new ones. Writes the same
 /// AppStorage keys ContentView watches to (re)register it.
-private struct QuickCaptureRow: View {
+struct QuickCaptureRow: View {
     @AppStorage("screenshotHotKeyEnabled") private var isEnabled = true
     @AppStorage("screenshotHotKeyCode") private var keyCode = 26
     @AppStorage("screenshotHotKeyModifiers") private var modifiers = 768
@@ -124,12 +124,14 @@ private struct QuickCaptureRow: View {
 }
 
 /// The Safari extension's local bridge, and the way to Safari's own switch.
-private struct SafariExtensionRow: View {
+struct SafariExtensionRow: View {
     @AppStorage(BrowserExtensionBridge.enabledKey) private var isEnabled = true
 
     private var subtitle: String {
-        if !isEnabled { return "Safari can't save to Offprint" }
-        return BrowserExtensionBridge.shared.lastError ?? "Right-click any image and choose Save Image to Offprint"
+        if !isEnabled { return "Safari can't save to Cumulus" }
+        let error = BrowserExtensionBridge.shared.lastError
+        if let error, error.contains("in use") { return "Another copy of the app is open. Quit it, then turn this off and on" }
+        return error ?? "Right-click any image and choose Save Image to Cumulus"
     }
 
     var body: some View {
@@ -167,7 +169,7 @@ private struct NewSavesSection: View {
     private var tagSubtitle: String {
         if !tagsAreOn { return "Turn on Tags in AI providers first" }
         guard let providerName else { return "Choose a default in AI providers first" }
-        return "\(providerName) looks at each new image and adds tags"
+        return "\(providerName) looks at each new picture and video and adds tags"
     }
 
     var body: some View {

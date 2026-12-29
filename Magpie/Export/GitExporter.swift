@@ -38,9 +38,9 @@ enum GitExporter {
         try run(["init"], in: root)
         try run(["add", "-A"], in: root)
 
-        var commitArgs = ["commit", "-m", "Initial commit — exported from Offprint"]
+        var commitArgs = ["commit", "-m", "Initial commit — exported from Cumulus"]
         if !hasIdentity(in: root) {
-            commitArgs = ["-c", "user.name=Offprint", "-c", "user.email=offprint@localhost"] + commitArgs
+            commitArgs = ["-c", "user.name=Cumulus", "-c", "user.email=cumulus@localhost"] + commitArgs
         }
         try run(commitArgs, in: root)
     }
