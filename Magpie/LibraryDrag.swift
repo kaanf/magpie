@@ -131,43 +131,55 @@ struct WindowDrop: DropDelegate {
         let target = drag.fileTarget ?? home
         // Last, as in `LibraryDrag.end`.
         defer { drag.endFiles() }
-        // Read now: the drag's pasteboard is only ours during the drop. The item
-        // providers often offer a file's contents without its address.
-        let dragged = NSPasteboard(name: .drag)
-            .readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        if !dragged.isEmpty {
-            onDrop(dragged, target)
-            return true
-        }
-        // A picture that is no file yet (a browser, Photos).
-        let contents = info.itemProviders(for: Self.types).map(Self.copy(of:))
+        // Only what this drop brings itself. Not `NSPasteboard(name: .drag)`: it can still
+        // hold the file of an earlier drag, and that one was saved again instead.
+        let contents = info.itemProviders(for: Self.types).map { Self.file(of: $0) }
         Task {
             var files: [URL] = []
             for file in contents {
                 if let url = await file.value { files.append(url) }
             }
-            if !files.isEmpty { onDrop(files, target) }
+            onDrop(files, target)
         }
         return true
     }
 
-    /// The dragged contents, saved as a temporary file.
-    private static func copy(of provider: NSItemProvider) -> Task<URL?, Never> {
+    /// The dragged file: its address when the drag offers one, otherwise its
+    /// contents saved as a temporary file (a browser, Photos).
+    private static func file(of provider: NSItemProvider) -> Task<URL?, Never> {
         Task {
-            guard let type = [UTType.image, .movie].first(where: {
-                provider.hasItemConformingToTypeIdentifier($0.identifier)
-            }) else { return nil }
-            return await withCheckedContinuation { continuation in
-                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                    // The file is deleted as soon as this returns.
-                    let copy = url.flatMap { url -> URL? in
-                        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                        let copy = folder.appendingPathComponent(url.lastPathComponent)
-                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                        return (try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : copy
-                    }
-                    continuation.resume(returning: copy)
+            if let url = await address(of: provider) { return url }
+            return await copy(of: provider)
+        }
+    }
+
+    private static func address(of provider: NSItemProvider) async -> URL? {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+                let url = data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                // Finder's may be a file reference (file:///.file/id=…), which has no name.
+                let file = url.flatMap { $0.isFileURL ? ($0 as NSURL).filePathURL : nil }
+                continuation.resume(returning: file.flatMap { FileManager.default.isReadableFile(atPath: $0.path) ? $0 : nil })
+            }
+        }
+    }
+
+    /// The dragged contents, saved as a temporary file.
+    private static func copy(of provider: NSItemProvider) async -> URL? {
+        guard let type = [UTType.image, .movie].first(where: {
+            provider.hasItemConformingToTypeIdentifier($0.identifier)
+        }) else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                // The file is deleted as soon as this returns.
+                let copy = url.flatMap { url -> URL? in
+                    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    let copy = folder.appendingPathComponent(url.lastPathComponent)
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    return (try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : copy
                 }
+                continuation.resume(returning: copy)
             }
         }
     }

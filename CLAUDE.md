@@ -670,7 +670,10 @@ API умеет лишь операции с библиотекой (не про�
   - `DialogCard.swift`: тело диалога по центру окна `.sheetCard()` («Settings and dialogs, Golden Gate» → A1, A3, A4; решение владельца): матовое стекло, радиус 22, сверху `DialogTitleBar` (заголовок 20 pt и ✕), содержимое — полупрозрачные группы `SettingsGroup`, слева список `ListRow` с цветными иконками; страница почти не бледнеет, появление — только `.opacity`. Так выглядят гид design language, его вопрос и окно ⌘K. Показ — `.windowSheet` (`WindowSheet.swift`), НЕ системный `.sheet`.
 - **Вид один — «Redesign flow».** Aqua (линзы, гель, свои тулбары) в приложении больше нет, не возвращать.
 - Логотипы AI — `Assets.xcassets/Logos` (PNG из `@lobehub/icons-static-png`, MIT; не SVG — CoreSVG рисует часть из них неправильно), вью `BrandLogo`.
-- Тулбара у окна нет, но пустой остаётся (`emptyWindowToolbar`): он держит высоту строки заголовка, иначе светофор прыгает.
+- Тулбара у окна нет, но пустой остаётся (`emptyWindowToolbar`): он держит высоту строки заголовка, иначе светофор прыгает. В полном экране его прячет `WindowChrome`
+  (`window.toolbar.isVisible`; `.toolbarVisibility` не помогал): macOS рисовала его полосой поверх карточек. Проверка: `-debugFullScreen YES -debugLeaveFullScreen 6`.
+- Файлы, брошенные на окно, брать только из `DropInfo.itemProviders` (`WindowDrop`), НЕ из `NSPasteboard(name: .drag)`: там мог остаться файл прошлого перетаскивания,
+  и вместо новой картинки снова сохранялась старая.
 - **Тени — только шкала `.elevation(.low|.mid|.high)`** (`Theme.swift`), никаких
   ad-hoc `.shadow`. В светлой теме тени очень слабые. Меню и панели с обводкой —
   без тени (инспектор, контекст-меню). Исключения: тень для читаемости текста

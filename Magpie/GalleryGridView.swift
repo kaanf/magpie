@@ -1718,6 +1718,10 @@ struct GalleryGridView: View {
 
     /// Files dropped on the window.
     private func dropped(_ files: [URL], on target: LibraryDrag.Target) {
+        guard !files.isEmpty else {
+            undo.note("Couldn't read what was dropped")
+            return
+        }
         switch target {
         case .collection(let name): importFiles(files, to: name)
         case .newCollection: startCreating(.collection, contents: NewCollectionContents(files: files))

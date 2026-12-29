@@ -107,11 +107,13 @@ final class WindowChrome {
     private var appearanceObservation: NSKeyValueObservation?
 
     func observe(_ window: NSWindow) {
-        // In full screen macOS moves the toolbar to a window of its own and
-        // paints it with this color.
+        // The title bar that comes down in full screen is painted with this color.
         window.backgroundColor = NSColor(MagpieTheme.page)
         // A window restored straight into full screen posts no notification.
         isFullScreen = window.styleMask.contains(.fullScreen)
+        // In full screen macOS moves the empty toolbar to a window of its own: a
+        // strip over the cards. SwiftUI's `toolbarVisibility` didn't remove it.
+        window.toolbar?.isVisible = !isFullScreen
         measureButtons(window)
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
@@ -120,11 +122,14 @@ final class WindowChrome {
             self?.measureButtons(window)
         }
         observers = [
-            center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+            center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 self?.isFullScreen = true
+                window?.toolbar?.isVisible = false
             },
             center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 self?.isFullScreen = false
+                // After the animation, so it doesn't change the window's layout midway.
+                window?.toolbar?.isVisible = true
                 if let window { self?.measureButtons(window) }
             },
             // AppKit lays the buttons out again on resize and activation.
@@ -192,6 +197,9 @@ private struct WindowConfigurator: NSViewRepresentable {
             }
             if defaults.bool(forKey: "debugFullScreen") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.toggleFullScreen(nil) }
+                // `-debugLeaveFullScreen 9`: and out again after that many seconds.
+                let leave = defaults.double(forKey: "debugLeaveFullScreen")
+                if leave > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + leave) { window.toggleFullScreen(nil) } }
             }
             #endif
         }

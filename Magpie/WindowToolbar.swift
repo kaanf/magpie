@@ -4,6 +4,8 @@
 //
 //  The window has no toolbar, but it keeps an empty one: that gives the title
 //  bar its height, so the window buttons stand where the design wants them.
+//  In full screen there are none, and macOS would paint the empty toolbar as a
+//  strip over the cards: `WindowChrome` hides it there.
 //
 
 import SwiftUI

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-29
+
+#### 🩹 Fixes
+- **The picture you drop is the one that is saved.** Dropping a file could save the one from an earlier drag again.
+  If something can't be read, Cumulus now says so.
+- **Nothing over your cards in full screen.** The empty strip along the top is gone, and cards run up to the edge.
+
 ## [0.2.0] — 2026-12-29
 
 #### 🏷️ A new name and icon
