@@ -19,7 +19,7 @@ enum TerminalLauncher {
         \(command ?? "")
         exec /bin/zsh -il
         """
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Magpie-\(UUID().uuidString.prefix(8)).command")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Offprint-\(UUID().uuidString.prefix(8)).command")
         do {
             try script.write(to: file, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)

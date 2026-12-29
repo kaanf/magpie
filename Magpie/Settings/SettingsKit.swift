@@ -9,14 +9,18 @@
 import SwiftUI
 
 enum SettingsMetrics {
+    /// The panel, and the menu it stands on.
+    static let width: CGFloat = 640
+    static let height: CGFloat = 530
+    static let radius = DialogMetrics.radius
     /// Height of a row with two lines; with one.
-    static let row: CGFloat = 50
-    static let compactRow: CGFloat = 38
+    static let row: CGFloat = 52
+    static let compactRow: CGFloat = 44
     static let rowInset: CGFloat = 14
-    static let groupRadius: CGFloat = 12
-    static let pageInset: CGFloat = 24
+    static let groupRadius: CGFloat = 14
+    static let pageInset: CGFloat = 20
     /// Between sections; between a section's title and its group.
-    static let sectionSpacing: CGFloat = 16
+    static let sectionSpacing: CGFloat = 18
     static let labelSpacing: CGFloat = 8
     /// Between groups that belong together.
     static let groupSpacing: CGFloat = 10
@@ -31,7 +35,7 @@ struct SettingsSectionLabel: View {
     var body: some View {
         Text(text)
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(ControlColor.muted)
+            .foregroundStyle(MagpieTheme.floatingMuted)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -68,7 +72,7 @@ struct SettingsGroup<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius, style: .continuous)
         VStack(spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(ControlColor.group))
+            .background(shape.fill(ControlColor.glassGroup))
     }
 }
 
@@ -96,14 +100,14 @@ struct SettingsRow<Trailing: View>: View {
                 : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
             layout {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 14))
                     .foregroundStyle(ControlColor.ink)
                     .lineLimit(1)
                     .layoutPriority(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ControlColor.muted)
+                        .font(.system(size: isCompact ? 13 : 12))
+                        .foregroundStyle(MagpieTheme.floatingMuted)
                         .lineLimit(isCompact ? 1 : 2)
                 }
             }
@@ -111,7 +115,7 @@ struct SettingsRow<Trailing: View>: View {
             trailing
         }
         .padding(.horizontal, SettingsMetrics.rowInset)
-        .padding(.vertical, 5)
+        .padding(.vertical, 8)
         .frame(minHeight: isCompact ? SettingsMetrics.compactRow : SettingsMetrics.row)
     }
 }
@@ -120,7 +124,7 @@ struct SettingsRow<Trailing: View>: View {
 struct StatusText: View {
     let text: String
     var dot: Color?
-    var tint = ControlColor.muted
+    var tint = MagpieTheme.floatingMuted
 
     var body: some View {
         HStack(spacing: 6) {

@@ -28,7 +28,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Magpie version
+      label: Offprint version
       description: Shown on the GitHub release you downloaded (e.g. v0.1.4), or "built from source".
       placeholder: v0.1.4
     validations:

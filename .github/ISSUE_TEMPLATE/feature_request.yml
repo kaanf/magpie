@@ -5,7 +5,7 @@ labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: Got an idea for Magpie? Tell us about it.
+      value: Got an idea for Offprint? Tell us about it.
   - type: textarea
     id: problem
     attributes:

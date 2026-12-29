@@ -26,24 +26,22 @@ enum FloatingMetrics {
     static let gap: CGFloat = 12
     /// How much of the surface's own color lies over the blur.
     static let tint = 0.1
+    /// Of a large panel with small text: over dark cards the thin one turned gray.
+    static let panelTint = 0.4
 }
 
 extension View {
     /// Frosted: the system's own blur of what lies below, as in its popovers.
-    /// `isSolid` for dialogs, which hold fields and text.
-    func floatingSurface(_ shape: some InsettableShape, isSolid: Bool = false, hasBorder: Bool = true) -> some View {
+    func floatingSurface(_ shape: some InsettableShape, hasBorder: Bool = true,
+                         tint: Double = FloatingMetrics.tint) -> some View {
         background {
-            if isSolid {
-                shape.fill(MagpieTheme.floating).elevation(.floating)
-            } else {
-                FloatingShadow(shape: shape)
-                // Nothing may group these into one layer: the blur would then
-                // have nothing below it to blur.
-                VisualEffectView(material: .popover, blendingMode: .withinWindow, state: .active)
-                    .clipShape(shape)
-                // Keeps icons readable over cards of the opposite brightness.
-                shape.fill(MagpieTheme.floating.opacity(FloatingMetrics.tint))
-            }
+            FloatingShadow(shape: shape)
+            // Nothing may group these into one layer: the blur would then
+            // have nothing below it to blur.
+            VisualEffectView(material: .popover, blendingMode: .withinWindow, state: .active)
+                .clipShape(shape)
+            // Keeps icons readable over cards of the opposite brightness.
+            shape.fill(MagpieTheme.floating.opacity(tint))
             if hasBorder { shape.strokeBorder(MagpieTheme.floatingStroke, lineWidth: 0.5) }
         }
     }

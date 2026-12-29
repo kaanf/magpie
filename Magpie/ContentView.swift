@@ -21,21 +21,9 @@ extension Color {
 }
 
 enum MagpieTheme {
-    static let paper = Color.dynamic(
-        light: Color(red: 0.97, green: 0.97, blue: 0.96),
-        dark: Color(red: 0.08, green: 0.09, blue: 0.11)
-    )
     static let ink = Color.dynamic(
         light: Color(red: 0.06, green: 0.07, blue: 0.07),
         dark: Color(red: 0.95, green: 0.95, blue: 0.95)
-    )
-    static let mutedInk = Color.dynamic(
-        light: Color(red: 0.35, green: 0.36, blue: 0.34),
-        dark: Color(red: 0.65, green: 0.66, blue: 0.64)
-    )
-    static let hairline = Color.dynamic(
-        light: Color.black.opacity(0.07),
-        dark: Color.white.opacity(0.08)
     )
     /// Magpie blue (#3B82F6): selection, highlighted menu rows, focus rings.
     static let accent = Color(red: 59/255, green: 130/255, blue: 246/255)
@@ -68,6 +56,9 @@ enum MagpieTheme {
     }
     /// The bottom menu changing its content and width.
     static var stretchMotion: Animation { motion(response: 0.22, damping: 0.92) }
+    /// The same, pulled apart like a liquid (MenuStretch).
+    static var liquidMotion: Animation { motion(response: liquidSpring.response, damping: liquidSpring.damping) }
+    static let liquidSpring = (response: 0.36, damping: 0.78)
     static let fade = Animation.easeOut(duration: 0.18)
 
     // Viewer / inspector surfaces. Dark: neutral charcoal (no teal/blue tint);
@@ -77,15 +68,6 @@ enum MagpieTheme {
         light: Color(white: 246/255),
         dark: Color(red: 20/255, green: 20/255, blue: 21/255)
     )
-    static let viewerField = Color.dynamic(
-        light: Color.black.opacity(0.045),
-        dark: Color(red: 0.16, green: 0.165, blue: 0.175).opacity(0.72)
-    )
-    static let viewerBorder = Color.dynamic(
-        light: Color.black.opacity(0.08),
-        dark: Color.white.opacity(0.10)
-    )
-
 }
 
 /// Rescues the window onto whatever display the user is actually looking at.

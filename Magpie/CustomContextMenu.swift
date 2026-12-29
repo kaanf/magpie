@@ -420,6 +420,8 @@ struct AddMenuView: View {
 struct AssetContextMenuView: View {
     let asset: AssetItem
     let collections: [CollectionCover]
+    let onToggleCollection: (String) -> Void
+    let onRemoveFromAll: () -> Void
     /// Create a brand-new collection object with this name (the row also assigns
     /// the asset to it). Lets you make a collection straight from the right-click
     /// menu instead of having to open the inspector first.
@@ -433,6 +435,10 @@ struct AssetContextMenuView: View {
     let onRevealInFinder: (() -> Void)?
     let onDuplicate: () -> Void
     let onExport: (() -> Void)?
+    /// Inside a collection: takes the save out of it.
+    let onRemove: (() -> Void)?
+    /// A link without a picture.
+    let onRetryScreenshot: (() -> Void)?
     let onTrash: () -> Void
     let onRestore: () -> Void
     let onDeletePermanently: () -> Void
@@ -452,9 +458,11 @@ struct AssetContextMenuView: View {
         }
 
         var list: [MenuEntry] = [.action("Open", detail: "↩", onOpen), .divider("1")]
+        if let onRetryScreenshot { list.append(.action("Take screenshot again", onRetryScreenshot)) }
         if !asset.prompt.isEmpty { list.append(.action("Copy prompt", onCopyPrompt)) }
         if let onCopyImage { list.append(.action("Copy image", detail: "⌘C", onCopyImage)) }
         list.append(.submenu("Add to collection", collectionEntries))
+        if let onRemove { list.append(.action("Remove from this collection", detail: "⌫", onRemove)) }
         list.append(.divider("2"))
         list.append(.action("Duplicate", onDuplicate))
         if let onRevealInFinder { list.append(.action("Reveal in Finder", onRevealInFinder)) }
@@ -467,7 +475,8 @@ struct AssetContextMenuView: View {
     /// Collections submenu: tap toggles membership and keeps the menu open, so
     /// several collections can be ticked in one go.
     private var collectionEntries: [MenuEntry] {
-        MenuEntry.collections(of: asset, in: collections, onCreate: onCreateCollection, onDismiss: onDismiss)
+        MenuEntry.collections(of: asset, in: collections, onToggle: onToggleCollection, onRemoveFromAll: onRemoveFromAll,
+                              onCreate: onCreateCollection, onDismiss: onDismiss)
     }
 }
 
@@ -494,20 +503,22 @@ extension MenuEntry {
     static func collections(
         of asset: AssetItem,
         in collections: [CollectionCover],
+        onToggle: @escaping (String) -> Void,
+        onRemoveFromAll: @escaping () -> Void,
         onCreate: @escaping (String) -> Void,
         onDismiss: @escaping () -> Void
     ) -> [MenuEntry] {
         var list = Self.collections(
             collections, isMember: { asset.inCollection($0) }, dismisses: false,
-            onToggle: { asset.toggleCollection($0) },
+            onToggle: onToggle,
             onCreate: { name in
                 onCreate(name)
-                if !asset.inCollection(name) { asset.toggleCollection(name) }
+                if !asset.inCollection(name) { onToggle(name) }
                 onDismiss()
             }
         )
         if !asset.collectionNames.isEmpty {
-            list.append(.action("Remove from all") { asset.setCollections([]) })
+            list.append(.action("Remove from all", onRemoveFromAll))
         }
         return list
     }
@@ -527,6 +538,8 @@ struct SelectionMenuView: View {
     /// Adds every card to the collection, or removes them if all are in it.
     let onToggleCollection: (String) -> Void
     let onNewCollection: (String) -> Void
+    /// Inside a collection: takes the saves out of it.
+    let onRemove: (() -> Void)?
     let onTrash: () -> Void
     let onRestore: () -> Void
     let onDismiss: () -> Void
@@ -539,14 +552,17 @@ struct SelectionMenuView: View {
     private var entries: [MenuEntry] {
         if isTrash {
             return [
-                .action("Restore \(assets.count) items", onRestore),
+                .action("Restore \(savesLabel(assets.count))", onRestore),
                 .divider("1"),
                 .action("Delete permanently", detail: "⌘⌫", destructive: true, onTrash),
             ]
         }
-        return [
-            .action("Copy \(assets.count) items", detail: "⌘C", onCopy),
+        var list: [MenuEntry] = [
+            .action("Copy \(savesLabel(assets.count))", detail: "⌘C", onCopy),
             .submenu("Add to collection", collectionEntries),
+        ]
+        if let onRemove { list.append(.action("Remove from this collection", detail: "⌫", onRemove)) }
+        return list + [
             .divider("1"),
             .action("Move to Trash", detail: "⌘⌫", destructive: true, onTrash),
         ]

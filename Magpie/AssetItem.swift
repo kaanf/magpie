@@ -24,18 +24,6 @@ enum AssetType: String, Codable {
     case codeSnippet
     case mcpServer   // MCP server config: launch command + JSON config in codeContent
     case skill       // Markdown instructions for an AI agent (Claude Code skill etc.)
-
-    var iconName: String {
-        switch self {
-        case .image: return "photo"
-        case .video: return "film"
-        case .gif: return "photo.stack"
-        case .webLink: return "globe"
-        case .codeSnippet: return "curlybraces"
-        case .mcpServer: return "server.rack"
-        case .skill: return "sparkles.rectangle.stack"
-        }
-    }
 }
 
 @Model

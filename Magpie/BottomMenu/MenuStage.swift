@@ -2,13 +2,14 @@
 //  MenuStage.swift
 //  Magpie
 //
-//  The bottom menu's frosted capsule, and the stage on which it changes. For a
-//  wave (MenuWave) it takes pictures of the old and the new content, works out
-//  the whole movement at once and hands it to Core Animation: the system plays
-//  it, however busy the app is. The real content is built below meanwhile, all
-//  but invisible, and takes over at the end.
+//  The bottom menu's frosted capsule, and the stage on which it changes
+//  (MenuStretch). Between the icons and a field it takes pictures of the old and
+//  the new content, works out the whole movement at once and hands it to Core
+//  Animation: the system plays it, however busy the app is. The real content is built below meanwhile, all
+//  but invisible, and takes over at the end. In the other changes SwiftUI stretches the menu, and the
+//  glass only gets its shape here.
 //
-//  Nothing here is drawn while the menu stretches: SwiftUI drew shadow and
+//  Nothing of the content is drawn while the stage plays: SwiftUI drew shadow and
 //  glass again for every new width, and each drawing waited 5–28 ms for the
 //  window server (Instruments, Animation Hitches).
 //
@@ -48,11 +49,15 @@ final class MenuStageView: NSView {
     private let root = NSView()
     private static let rootWidth: CGFloat = 1200
     private let shadowLayer = CALayer()
-    /// Cuts the blur to the capsule; its bounds stretch, what is in it doesn't.
+    /// Cuts the blur to the capsule: at rest by its corners, in movement by
+    /// `outline`, which the system's blur follows just as well.
     private let capsule = NSView()
+    private let outline = CAShapeLayer()
+    /// Of the moving glass, with nothing below it. At rest a picture does.
+    private let liquidShadow = CALayer()
+    private let liquidShadowHole = CAShapeLayer()
     private let blur = NSVisualEffectView()
     private let tint = NSView()
-    private let glass = CALayer()
     private let actors = NSView()
     private var textActor: CALayer?
     private var shadowPicture: SoftShadow?
@@ -65,8 +70,13 @@ final class MenuStageView: NSView {
     private var started: CFTimeInterval = 0
     private var placedWidth: CGFloat = 0
     private var keyMonitor: Any?
+    private var stretch: MenuStretch?
+    /// A change SwiftUI is stretching the menu for.
+    private var drift: (start: CFTimeInterval, from: CGFloat)?
 
-    private static let spring = Spring(response: 0.6, dampingRatio: 0.9)
+    private static let opening = Spring(response: 0.38, dampingRatio: 0.74)
+    private static let closing = Spring(response: 0.30, dampingRatio: 0.86)
+    private static let drifting = Spring(response: MagpieTheme.liquidSpring.response, dampingRatio: MagpieTheme.liquidSpring.damping)
     private static let duration = 0.72
     /// The text stands still and sharp from here on.
     private static let textDuration = 0.36
@@ -86,8 +96,10 @@ final class MenuStageView: NSView {
         capsule.addSubview(blur)
         capsule.addSubview(tint)
         root.addSubview(capsule)
-        glass.isHidden = true
-        tint.layer?.addSublayer(glass)
+        root.layer?.insertSublayer(liquidShadow, above: shadowLayer)
+        liquidShadowHole.fillRule = .evenOdd
+        liquidShadow.mask = liquidShadowHole
+        liquidShadow.isHidden = true
         root.addSubview(actors)
     }
 
@@ -114,8 +126,12 @@ final class MenuStageView: NSView {
         }
         if change.run != run {
             run = change.run
-            isPending = change.isWave
-            if !change.isWave { clear() }
+            isPending = change.isStaged
+            drift = nil
+            if !change.isStaged {
+                clear()
+                if change.isLiquid, placedWidth > 0 { startDrift() }
+            }
             needsLayout = true
         } else if isPlaying {
             if doneRun == run { clear(); prepareSoon() } else if textRun == run { removeText() }
@@ -131,7 +147,7 @@ final class MenuStageView: NSView {
             isPending = false
             play()
         } else if !isPlaying {
-            place(width: bounds.width, widest: bounds.width)
+            place(width: bounds.width)
         }
     }
 
@@ -144,19 +160,72 @@ final class MenuStageView: NSView {
         CATransaction.commit()
     }
 
-    private func place(width: CGFloat, widest: CGFloat) {
+    private func place(width: CGFloat) {
         placedWidth = width
+        if let drift, let progress = driftProgress(drift) {
+            // How far it will go in all, from how far it has got.
+            let distance = (width - drift.from) / max(progress, 0.05)
+            let pull = MenuStretch.pull(at: progress, distance: distance)
+            let path = MenuStretch.outline(width: width, height: bounds.height, pull: pull)
+            withoutActions {
+                loosen(widest: width)
+                outline.path = path
+                liquidShadow.shadowPath = path
+                liquidShadowHole.path = hole(around: path)
+            }
+            return
+        }
         let frame = CGRect(x: (Self.rootWidth - width) / 2, y: 0, width: width, height: bounds.height)
         withoutActions {
+            capsule.layer?.mask = nil
+            liquidShadow.isHidden = true
+            shadowLayer.isHidden = false
             capsule.frame = frame
             capsule.layer?.cornerRadius = bounds.height / 2
-            // Centred on the capsule, and wide enough for all of the movement.
-            let content = CGRect(x: (width - widest) / 2, y: 0, width: widest, height: bounds.height)
-            blur.frame = content
-            tint.frame = content
+            blur.frame = capsule.bounds
+            tint.frame = capsule.bounds
             actors.frame = root.bounds
             if let shadowPicture { shadowLayer.frame = shadowPicture.frame(around: frame) }
         }
+    }
+
+    /// Glass wide enough for all of the movement; `outline` cuts it.
+    private func loosen(widest: CGFloat) {
+        let frame = CGRect(x: (Self.rootWidth - widest) / 2, y: 0, width: widest, height: bounds.height).insetBy(dx: -40, dy: -4)
+        capsule.frame = frame
+        capsule.layer?.cornerRadius = 0
+        blur.frame = capsule.bounds
+        tint.frame = capsule.bounds
+        actors.frame = root.bounds
+        outline.position = CGPoint(x: frame.width / 2, y: frame.height / 2)
+        capsule.layer?.mask = outline
+        shadowLayer.isHidden = true
+        liquidShadow.isHidden = false
+        liquidShadow.position = CGPoint(x: Self.rootWidth / 2, y: bounds.midY)
+    }
+
+    /// Seen through the glass, a shadow would only make it dirty.
+    private func hole(around path: CGPath) -> CGPath {
+        let hole = CGMutablePath()
+        hole.addRect(CGRect(x: -Self.rootWidth / 2, y: -100, width: Self.rootWidth, height: 200))
+        hole.addPath(path)
+        return hole
+    }
+
+    private func startDrift() {
+        drift = (CACurrentMediaTime(), placedWidth)
+        let run = run
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            guard let self, self.run == run else { return }
+            drift = nil
+            needsLayout = true
+        }
+    }
+
+    private func driftProgress(_ drift: (start: CFTimeInterval, from: CGFloat)) -> CGFloat? {
+        let time = CACurrentMediaTime() - drift.start
+        guard time < 0.7 else { return nil }
+        return Self.drifting.value(target: 1.0, time: time)
     }
 
     private func applyColors() {
@@ -164,7 +233,11 @@ final class MenuStageView: NSView {
         shadowPicture = .menu(dark: isDark)
         withoutActions {
             shadowPicture?.apply(to: shadowLayer)
-            (isDark ? GlassEdgePicture.dark : .light)?.apply(to: glass)
+            // As in `SoftShadow.menu`.
+            liquidShadow.shadowColor = .black
+            liquidShadow.shadowRadius = isDark ? 12 : 11
+            liquidShadow.shadowOffset = CGSize(width: 0, height: isDark ? -8 : -6)
+            liquidShadow.shadowOpacity = isDark ? 0.50 : 0.14
             NSAppearance(named: isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
                 tint.layer?.backgroundColor = NSColor(MagpieTheme.floating).withAlphaComponent(FloatingMetrics.tint).cgColor
             }
@@ -174,15 +247,12 @@ final class MenuStageView: NSView {
 
     private func clear() {
         isPlaying = false
+        stretch = nil
         stopKeyMonitor()
         withoutActions {
             actors.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
             textActor = nil
-            glass.removeAllAnimations()
-            glass.isHidden = true
-            shadowLayer.removeAnimation(forKey: "wave")
-            capsule.layer?.removeAnimation(forKey: "wave")
-            capsule.layer?.removeAnimation(forKey: "wave.x")
+            for layer in [outline, liquidShadow, liquidShadowHole] { layer.removeAllAnimations() }
         }
         needsLayout = true
     }
@@ -263,7 +333,7 @@ final class MenuStageView: NSView {
         }
     }
 
-    // MARK: - The wave
+    // MARK: - The movement
 
     private func play() {
         guard let change, let before = change.before, let now = change.now else { return }
@@ -271,15 +341,20 @@ final class MenuStageView: NSView {
         // was only half there leaves from there.
         var fromWidth = placedWidth
         var presence: CGFloat = 1
-        if isPlaying {
-            fromWidth = capsule.layer?.presentation()?.bounds.width ?? placedWidth
-            presence = MenuWave.smooth(Self.progress(at: CACurrentMediaTime() - started) * 1.2)
+        var startPull: CGFloat = 0
+        if isPlaying, let stretch {
+            let progress = Self.progress(at: CACurrentMediaTime() - started, opens: stretch.opens)
+            fromWidth = stretch.width(at: progress)
+            startPull = stretch.pull(at: progress)
+            presence = MenuStretch.smooth(progress * 1.2)
         }
         clear()
         let room = room
         guard fromWidth > 0,
               let old = picture(of: before, width: before.content.isField ? placedWidth : room),
-              let new = picture(of: now, width: room)
+              let new = picture(of: now, width: room),
+              // Opened and closed again before anything was seen.
+              abs(new.size.width - fromWidth) > 1
         else {
             let run = run
             DispatchQueue.main.async { [weak self] in self?.onDone(run) }
@@ -288,20 +363,20 @@ final class MenuStageView: NSView {
         let toWidth = new.size.width
 
         let opens = now.content.isField
-        let field = opens ? now.content : before.content
-        let places = opens ? before.content : now.content
-        let placesWidth = (opens ? old : new).size.width
-        let origin = places == .places ? Self.origin(of: field, width: placesWidth) : 0
-        let kind: MenuWave.Kind = opens ? .open(origin: origin, from: fromWidth) : .close(origin: origin, to: toWidth)
-
+        let stretch = MenuStretch(opens: opens, small: (opens ? old : new).size.width, large: (opens ? new : old).size.width,
+                                  from: fromWidth, to: toWidth, startPull: startPull)
+        self.stretch = stretch
         isPlaying = true
         started = CACurrentMediaTime()
-        place(width: toWidth, widest: max(fromWidth, toWidth))
+        placedWidth = toWidth
         withoutActions {
-            stretch(from: fromWidth, to: toWidth)
-            if opens { runGlass(origin: origin) }
-            add(old, kind: kind, isLeaving: true, presence: presence)
-            add(new, kind: kind, isLeaving: false, presence: 1)
+            loosen(widest: max(fromWidth, toWidth))
+            let paths = Self.progresses(opens: opens).map { stretch.outline(at: $0, height: bounds.height) }
+            animate(outline, "path", paths)
+            animate(liquidShadow, "shadowPath", paths)
+            animate(liquidShadowHole, "path", paths.map(hole))
+            add(old, stretch: stretch, isLeaving: true, presence: presence)
+            add(new, stretch: stretch, isLeaving: false, presence: 1)
         }
         let run = run
         // Two frames later: at once, it still came before the first picture was sent.
@@ -319,12 +394,6 @@ final class MenuStageView: NSView {
         finish(run, after: Self.duration)
     }
 
-    /// Search and Add are the last two icons.
-    private static func origin(of field: MenuContent, width: CGFloat) -> CGFloat {
-        let add = width / 2 - 6 - FloatingMetrics.height / 2
-        return field == .create ? add : add - FloatingMetrics.height
-    }
-
     private func finish(_ run: Int, after delay: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.run == run else { return }
@@ -332,60 +401,31 @@ final class MenuStageView: NSView {
         }
     }
 
-    private static func progress(at time: Double) -> CGFloat {
+    private static func progress(at time: Double, opens: Bool) -> CGFloat {
         guard time < duration else { return 1 }
+        let spring = opens ? opening : closing
         // Ends exactly at 1.
         return spring.value(target: 1.0, time: max(0, time)) / spring.value(target: 1.0, time: duration)
     }
 
-    private static let progresses = (0...steps).map { progress(at: duration * Double($0) / Double(steps)) }
+    private static let openingProgresses = (0...steps).map { progress(at: duration * Double($0) / Double(steps), opens: true) }
+    private static let closingProgresses = (0...steps).map { progress(at: duration * Double($0) / Double(steps), opens: false) }
+    private static func progresses(opens: Bool) -> [CGFloat] { opens ? openingProgresses : closingProgresses }
 
     /// The whole movement of one property, worked out beforehand.
-    private func animate(_ layer: CALayer?, _ keyPath: String, key: String? = nil, _ value: (CGFloat) -> Any) {
+    private func animate(_ layer: CALayer, _ keyPath: String, _ values: [Any]) {
         let animation = CAKeyframeAnimation(keyPath: keyPath)
-        animation.values = Self.progresses.map(value)
+        animation.values = values
         animation.duration = Self.duration
         animation.fillMode = .both
         animation.isRemovedOnCompletion = false
-        layer?.add(animation, forKey: key ?? keyPath)
+        layer.add(animation, forKey: keyPath)
     }
 
-    private func stretch(from: CGFloat, to: CGFloat) {
-        func width(_ p: CGFloat) -> CGFloat { from + (to - from) * p }
-        let height = bounds.height
-        animate(capsule.layer, "bounds", key: "wave") { p in
-            NSValue(rect: CGRect(x: (to - width(p)) / 2, y: 0, width: width(p), height: height))
-        }
-        // AppKit anchors a view's layer at its corner: it has to move, too.
-        let anchor = capsule.layer?.anchorPoint.x ?? 0
-        animate(capsule.layer, "position.x", key: "wave.x") { p in (Self.rootWidth - width(p)) / 2 + anchor * width(p) }
-        if let shadowPicture {
-            animate(shadowLayer, "bounds", key: "wave") { p in
-                let frame = shadowPicture.frame(around: CGRect(x: 0, y: 0, width: width(p), height: height))
-                return NSValue(rect: CGRect(origin: .zero, size: frame.size))
-            }
-        }
-    }
-
-    private func runGlass(origin: CGFloat) {
-        let full = GlassEdgePicture.height / 2
-        let margin = GlassEdgePicture.margin
-        glass.isHidden = false
-        glass.opacity = 0
-        glass.position = CGPoint(x: tint.bounds.midX + origin, y: tint.bounds.midY)
-        // Born as a circle, then taller than the menu: only its curved ends show.
-        animate(glass, "bounds") { p in
-            NSValue(rect: CGRect(x: 0, y: 0, width: 2 * (max(MenuWave.radius(at: p), full) + margin), height: 2 * (full + margin)))
-        }
-        animate(glass, "transform.scale") { p in max(min(MenuWave.radius(at: p) / full, 1), 0.01) }
-        animate(glass, "opacity") { p in MenuWave.smooth(p * 8) * (1 - MenuWave.smooth((p - 0.45) / 0.45)) }
-    }
-
-    private func add(_ picture: MenuPicture, kind: MenuWave.Kind, isLeaving: Bool, presence: CGFloat) {
+    private func add(_ picture: MenuPicture, stretch: MenuStretch, isLeaving: Bool, presence: CGFloat) {
         for piece in picture.pieces {
-            func look(_ p: CGFloat) -> MenuWave.Look {
-                let wave = MenuWave(kind: kind, progress: isLeaving ? 1 - p : p, isLeaving: isLeaving)
-                return piece.isText ? wave.textLook : wave.look(at: piece.x, width: picture.size.width)
+            let looks = Self.progresses(opens: stretch.opens).map {
+                stretch.look(at: $0, x: piece.x, isText: piece.isText, isLeaving: isLeaving)
             }
             let actor = CALayer()
             actor.bounds.size = piece.size
@@ -396,37 +436,14 @@ final class MenuStageView: NSView {
                 layer.bounds.size = image.size
                 layer.position = CGPoint(x: piece.size.width / 2, y: piece.size.height / 2)
                 actor.addSublayer(layer)
-                animate(layer, "opacity") { p in
-                    let look = look(p)
-                    return look.opacity * presence * MenuPicture.weight(of: index, blur: look.blur)
-                }
+                animate(layer, "opacity", looks.map { $0.opacity * presence * MenuPicture.weight(of: index, blur: $0.blur) })
             }
-            if piece.isText {
-                if case .open(let origin, _) = kind, !isLeaving { uncover(actor, piece: piece, origin: origin) }
-            } else {
-                let x = actor.position.x
-                animate(actor, "position.x") { p in x + look(p).offset }
-                animate(actor, "transform.scale") { p in look(p).scale }
-            }
+            let x = actor.position.x
+            animate(actor, "position.x", looks.map { x + $0.offset })
+            animate(actor, "transform.scale", looks.map { $0.scale })
             actors.layer?.addSublayer(actor)
             if piece.isText, !isLeaving { textActor = actor }
         }
-    }
-
-    /// One soft-sided strip that slides off the text, from the origin to the left.
-    private func uncover(_ actor: CALayer, piece: MenuPicture.Piece, origin: CGFloat) {
-        let soft = MenuWave.softness
-        let strip = CAGradientLayer()
-        let width = soft + piece.size.width + 400
-        strip.colors = [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 1)]
-        strip.startPoint = CGPoint(x: 0, y: 0.5)
-        strip.endPoint = CGPoint(x: soft / width, y: 0.5)
-        strip.anchorPoint = CGPoint(x: 0, y: 0.5)
-        strip.bounds.size = CGSize(width: width, height: piece.size.height + 60)
-        strip.position.y = piece.size.height / 2
-        let start = piece.size.width / 2 - piece.x + origin
-        animate(strip, "position.x") { p in max(start - MenuWave.radius(at: p), -soft - 30) }
-        actor.mask = strip
     }
 
     // MARK: - Typing
@@ -449,58 +466,5 @@ private enum UserDefaultsZoom {
     static var value: CGFloat {
         let zoom = UserDefaults.standard.double(forKey: "uiZoom")
         return zoom > 0 ? zoom : 1
-    }
-}
-
-/// A capsule of light, drawn once and stretched between its round ends.
-final class GlassEdgePicture {
-    static let height: CGFloat = 64
-    static let margin: CGFloat = 14
-    static let light = GlassEdgePicture(glow: 0.95)
-    static let dark = GlassEdgePicture(glow: 0.35)
-
-    private let image: CGImage
-    private static let scale: CGFloat = 2
-
-    private init?(glow: CGFloat) {
-        let margin = Self.margin, scale = Self.scale
-        let size = CGSize(width: Self.height + margin * 2 + 2, height: Self.height + margin * 2)
-        guard let context = CGContext(
-            data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        ) else { return nil }
-        context.scaleBy(x: scale, y: scale)
-        let shape = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
-        func path(_ dx: CGFloat = 0) -> CGPath {
-            CGPath(roundedRect: shape.offsetBy(dx: dx, dy: 0), cornerWidth: Self.height / 2, cornerHeight: Self.height / 2, transform: nil)
-        }
-        // Only the shadow of a line drawn outside the picture: a blurred line.
-        func blurredLine(width: CGFloat, blur: CGFloat, color: CGColor) {
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: size.width * 2 * scale, height: 0), blur: blur * 2 * scale, color: color)
-            context.addPath(path(-size.width * 2))
-            context.setStrokeColor(.black)
-            context.setLineWidth(width)
-            context.strokePath()
-            context.restoreGState()
-        }
-        blurredLine(width: 5, blur: 5, color: CGColor(gray: 0, alpha: 0.16))
-        context.addPath(path())
-        context.clip()
-        blurredLine(width: 16, blur: 7, color: CGColor(gray: 1, alpha: glow))
-        context.addPath(path())
-        context.setStrokeColor(CGColor(gray: 1, alpha: glow * 0.7))
-        context.setLineWidth(1.5)
-        context.strokePath()
-        guard let image = context.makeImage() else { return nil }
-        self.image = image
-    }
-
-    func apply(to layer: CALayer) {
-        layer.contents = image
-        layer.contentsScale = Self.scale
-        let middle = 2 / (CGFloat(image.width) / Self.scale)
-        layer.contentsCenter = CGRect(x: 0.5 - middle / 2, y: 0, width: middle, height: 1)
     }
 }

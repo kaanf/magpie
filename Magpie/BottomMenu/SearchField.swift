@@ -12,7 +12,8 @@ struct SearchField: View {
     let search: LibrarySearch
 
     static let width: CGFloat = 440
-    private static let prompt = "Names, prompts, notes, tags, code"
+    private static let prompt = AppFeatures.textAssets
+        ? "Names, prompts, notes, tags, sites, code" : "Names, prompts, notes, tags, sites"
 
     @FocusState private var isFocused: Bool
     @State private var text: String
@@ -121,6 +122,10 @@ struct SearchPanel: View {
     let search: LibrarySearch
     /// Everything that can be found.
     let assets: [AssetItem]
+    /// "Trash, Blue": what the search is limited to.
+    var scope: String?
+    var color: BaseColor?
+    let onWiden: () -> Void
     let onType: (AssetType) -> Void
     let onColor: (BaseColor) -> Void
 
@@ -131,6 +136,18 @@ struct SearchPanel: View {
     var body: some View {
         let types = AssetType.searchable.filter { typeCounts[$0, default: 0] > 0 }
         VStack(alignment: .leading, spacing: 0) {
+            if let scope {
+                HStack {
+                    Text("Searching in \(scope)")
+                        .font(.system(size: FloatingMetrics.panelText))
+                        .foregroundStyle(MagpieTheme.floatingInk)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    SmallPill(title: "Search everything", action: onWiden)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
             if !search.recents.isEmpty {
                 heading("Recent")
                 ForEach(search.recents, id: \.self) { recent in
@@ -146,7 +163,7 @@ struct SearchPanel: View {
                 }
             }
             heading("Color")
-            ColorDots(onPick: onColor)
+            ColorDots(selected: color, onPick: onColor)
                 .padding(.horizontal, 8)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
@@ -169,6 +186,60 @@ struct SearchPanel: View {
             .padding(.horizontal, 8)
             .padding(.top, 6)
             .padding(.bottom, 4)
+    }
+}
+
+// MARK: - Scope and filters
+
+/// Above the menu once something is typed: where the search looks, and a type
+/// and color to narrow it by.
+struct SearchFilters: View {
+    /// "Trash", "Unsorted" or a collection; nil when everything is searched.
+    let scope: String?
+    let options: LibraryViewOptions
+    let onWiden: () -> Void
+    let onType: (AssetType?) -> Void
+    let onColor: (BaseColor?) -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if let scope {
+                HStack(spacing: 2) {
+                    Text("In \(scope)")
+                        .fontWeight(.medium)
+                        .foregroundStyle(MagpieTheme.floatingInk)
+                        .lineLimit(1)
+                        .frame(maxWidth: 220)
+                        .fixedSize()
+                    Button(action: onWiden) {
+                        MenuGlyph(icon: .close, size: 13)
+                            .foregroundStyle(MagpieTheme.floatingIdle)
+                            .frame(width: 32, height: FloatingMetrics.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.microAnimated)
+                    .focusable(false)
+                    .help("Search everything")
+                    .accessibilityLabel("Search everything")
+                }
+            }
+            PopUpMenu(title: options.type?.pluralName ?? "Any type", width: 112) {
+                typeRow("Any type", nil)
+                ForEach(AssetType.searchable, id: \.self) { typeRow($0.pluralName, $0) }
+            }
+            ColorDots(selected: options.color) { onColor(options.color == $0 ? nil : $0) }
+        }
+        .font(.system(size: 14))
+        .padding(.leading, scope == nil ? 8 : 18)
+        .padding(.trailing, 18)
+        .frame(height: FloatingMetrics.height)
+        .floatingSurface(Capsule())
+    }
+
+    private func typeRow(_ title: String, _ type: AssetType?) -> some View {
+        Button { onType(type) } label: {
+            if options.type == type { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
     }
 }
 

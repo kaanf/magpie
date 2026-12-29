@@ -29,7 +29,7 @@ final class GalleryDerivedCache {
         static let base   = Fields(rawValue: 1 << 0)
         static let title  = Fields(rawValue: 1 << 1)
         static let colors = Fields(rawValue: 1 << 2)
-        /// Prompt / notes / tags / code — only read while a search is active.
+        /// Prompt / notes / tags / address / code — only read while a search is active.
         static let text   = Fields(rawValue: 1 << 3)
     }
 
@@ -56,6 +56,7 @@ final class GalleryDerivedCache {
                 hasher.combine(asset.tags)
                 hasher.combine(asset.prompt.utf8.count)
                 hasher.combine(asset.notes.utf8.count)
+                hasher.combine(asset.sourceURL.utf8.count)
                 hasher.combine(asset.codeContent?.utf8.count ?? -1)
             }
         }
@@ -106,16 +107,19 @@ final class GalleryDerivedCache {
         var signature: Int
         var options: LibraryViewOptions
         var query: String
+        /// The open collection the list is for; nil for the library.
+        var collection: String?
     }
 
-    private var filterKey: FilterKey?
-    private var filtered: [AssetItem] = []
+    /// The last list of the library and of an open collection: both are asked for in one pass.
+    private var libraryList: (key: FilterKey, assets: [AssetItem])?
+    private var collectionList: (key: FilterKey, assets: [AssetItem])?
 
     func filtered(_ key: FilterKey, compute: () -> [AssetItem]) -> [AssetItem] {
-        if key == filterKey { return filtered }
-        filtered = compute()
-        filterKey = key
-        return filtered
+        if let known = key.collection == nil ? libraryList : collectionList, known.key == key { return known.assets }
+        let assets = compute()
+        if key.collection == nil { libraryList = (key, assets) } else { collectionList = (key, assets) }
+        return assets
     }
 
     // MARK: - Virtual masonry layout (see VIRTUAL_MASONRY_SPEC.md)
@@ -207,8 +211,8 @@ final class GalleryDerivedCache {
         var unassigned: [AssetItem] = []
         /// Sorted names of collections that have at least one live asset.
         var names: [String] = []
-        /// Saves in the trash (the "Trash N" counter).
-        var trashCount = 0
+        /// Saves in the trash, newest first.
+        var trashed: [AssetItem] = []
 
         func items(in name: String) -> [AssetItem] { byCollection[name] ?? [] }
     }
@@ -236,7 +240,9 @@ final class GalleryDerivedCache {
             }
         }
         result.names = result.byCollection.keys.sorted()
-        result.trashCount = assets.reduce(0) { !$1.isDeleted && $1.isTrash ? $0 + 1 : $0 }
+        result.trashed = assets
+            .filter { !$0.isDeleted && $0.isTrash }
+            .sorted { $0.dateAdded > $1.dateAdded }
         groups = result
         groupsSignature = signature
         return result

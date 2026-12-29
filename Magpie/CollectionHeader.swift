@@ -13,8 +13,6 @@ struct CollectionHeader: View {
     let count: String
     /// Colors of its design language; nil when it has none.
     let designColors: [String]?
-    /// "Unassigned" is no real collection.
-    let hasActions: Bool
     let onDesignLanguage: () -> Void
     let onExport: (ExportTarget) -> Void
     /// The bottom right corner of the export button, in the gallery's space.
@@ -35,14 +33,12 @@ struct CollectionHeader: View {
                     .foregroundStyle(MagpieTheme.floatingMuted)
             }
             Spacer(minLength: 16)
-            if hasActions {
-                if let designColors {
-                    PillButton(title: "Design language", colors: designColors, role: .raised, action: onDesignLanguage)
-                } else {
-                    PillButton(title: "Create design language", icon: .generate, role: .raised, action: onDesignLanguage)
-                }
-                exportButton
+            if let designColors {
+                PillButton(title: "Design language", colors: designColors, role: .raised, action: onDesignLanguage)
+            } else {
+                PillButton(title: "Create design language", icon: .generate, role: .raised, action: onDesignLanguage)
             }
+            exportButton
         }
     }
 

@@ -1,4 +1,4 @@
-// Magpie for Safari — content script.
+// Offprint for Safari — content script.
 //
 // Runs in every page. It remembers what was right-clicked (for the alt text),
 // lists the page's images for the toolbar popup, reads blob: images, asks for a
@@ -144,7 +144,7 @@
         <div class="thumb"><div class="badge"></div></div>
         <div class="text"><b></b><span></span></div>
         <button class="undo">Undo</button>
-        <button class="primary open">Open in Magpie</button>
+        <button class="primary open">Open in Offprint</button>
       </div>`;
     el = root.querySelector(".toast");
     root.querySelector(".undo").addEventListener("click", () => {
@@ -205,7 +205,7 @@
       badge.innerHTML = CHECK;
       undo.hidden = !ids.length;
       open.hidden = false;
-      open.textContent = "Open in Magpie";
+      open.textContent = "Open in Offprint";
       hide(msg.subtitle === "Tagging…" ? 9000 : 4500);
     } else if (msg.state === "undone") {
       ids = [];
@@ -220,7 +220,7 @@
       badge.innerHTML = CROSS;
       undo.hidden = true;
       open.hidden = !msg.unreachable;
-      open.textContent = "Open Magpie";
+      open.textContent = "Open Offprint";
       if (msg.unreachable) el.dataset.unreachable = "1";
       hide(6000);
     }

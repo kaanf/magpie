@@ -2,9 +2,9 @@
 //  GlassLens.swift
 //  Magpie
 //
-//  Saves went into a new collection while the library stays open: the page
+//  Saves went into a collection, new or not, while the library stays open: the page
 //  softens, copies of the cards fly into a pane of frosted glass above the
-//  bottom menu, the glass clears to show the new collection's cover and name,
+//  bottom menu, the glass clears to show them as a cover with its name,
 //  and it drops into the menu's Collections icon. Drawn by GlassLens.metal over
 //  the live page: clicks and scrolling go through. Where everything is at which
 //  moment is in `LensScene`.
@@ -66,10 +66,11 @@ final class GlassLens {
     }
 
     /// Returns whether it plays: not with Reduce Motion or without a grid of cards.
+    /// `count`: the saves in the collection afterwards.
     /// `targetX`: where in the bottom menu the pane drops, from its middle.
     /// `isRaised`: the filter pill is on screen and lifts the notice above it.
     @discardableResult
-    func play(name: String, emoji: String?, assets: [AssetItem], layout: VirtualMasonryLayout, targetX: CGFloat, isRaised: Bool) -> Bool {
+    func play(name: String, emoji: String?, assets: [AssetItem], count: Int, layout: VirtualMasonryLayout, targetX: CGFloat, isRaised: Bool) -> Bool {
         guard !MotionPreference.isReduced, LensRenderer.shared != nil,
               let canvas = CardCanvasView.current, let page = canvas.enclosingScrollView
         else { return false }
@@ -79,7 +80,7 @@ final class GlassLens {
         }
         guard !cards.isEmpty, let picture = PagePicture(of: page) else { return false }
         run = Run(page: page, picture: picture, cards: cards,
-                  caption: CollectionCaption(name: name, emoji: emoji, count: assets.count), targetX: targetX, isRaised: isRaised)
+                  caption: CollectionCaption(name: name, emoji: emoji, count: count), targetX: targetX, isRaised: isRaised)
         return true
     }
 }

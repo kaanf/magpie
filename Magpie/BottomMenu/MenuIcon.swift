@@ -23,6 +23,7 @@ enum MenuIcon: String {
     case copy = "doc.on.doc"
     case share = "square.and.arrow.up"
     case trash = "trash"
+    case remove = "rectangle.stack.badge.minus"
     case inspector = "sidebar.right"
     case again = "arrow.clockwise"
     case generate = "sparkles"
@@ -30,6 +31,12 @@ enum MenuIcon: String {
     case done = "checkmark"
     case cutout = "dot.viewfinder"
     case undo = "arrow.uturn.backward"
+    // Pages of the settings.
+    case general = "slider.horizontal.3"
+    case appearance = "circle.lefthalf.filled"
+    case libraries = "books.vertical"
+    case agents = "terminal"
+    case about = "info.circle"
     // Groups of the emoji panel.
     case recent = "clock"
     case people = "hand.wave"

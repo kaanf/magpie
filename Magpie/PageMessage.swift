@@ -8,18 +8,28 @@
 
 import SwiftUI
 
+/// The still life over the words: blank chrome plates where saves would be, or
+/// an open box or folder that holds nothing. Rendered by design/empty-states/source.
+enum PageArt: String {
+    case plates = "EmptyPlates"
+    case box = "EmptyBox"
+    case folder = "EmptyFolder"
+}
+
 struct PageMessage<Action: View>: View {
+    var art: PageArt = .plates
     let title: String
     let detail: String
     @ViewBuilder let action: () -> Action
 
     var body: some View {
         VStack(spacing: 8) {
-            Image("Mascot")
+            Image(art.rawValue)
                 .resizable()
                 .scaledToFit()
-                .frame(height: 176)
-                .padding(.bottom, 18)
+                // Gives way first when the window is low.
+                .frame(maxWidth: 260, maxHeight: 148)
+                .padding(.bottom, 12)
                 .accessibilityHidden(true)
             Text(title)
                 .font(.system(size: 26, weight: .semibold))

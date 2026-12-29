@@ -133,13 +133,18 @@ final class LibrarySelection {
 /// Key presses of the library window (and of its Quick Look panel), read
 /// before menus and buttons see them. The handler returns true for a key it used.
 final class LibraryKeyMonitor {
+    /// Lies in the library's window. Not the grid's canvas: a page of collections
+    /// or an empty one has none, and Esc was dead there.
+    let anchor = NSView()
     var handler: ((NSEvent) -> Bool)?
     private var monitor: Any?
 
     func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handler?(event) == true ? nil : event
+            guard let self, let window = event.window,
+                  window is QLPreviewPanel || window === self.anchor.window else { return event }
+            return self.handler?(event) == true ? nil : event
         }
     }
 
@@ -157,10 +162,16 @@ struct LibraryKeys: View {
 
     var body: some View {
         let _ = (monitor.handler = handler)
-        Color.clear
+        Anchor(view: monitor.anchor)
             .frame(width: 0, height: 0)
             .onAppear { monitor.install() }
             .onDisappear { monitor.remove() }
+    }
+
+    private struct Anchor: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ nsView: NSView, context: Context) {}
     }
 }
 
@@ -254,39 +265,76 @@ final class LibraryUndo {
         let id = UUID()
         let text: String
         let canUndo: Bool
+        /// Something went to the trash: the notice also offers to show it there.
+        let isTrashing: Bool
+    }
+
+    private struct Step {
+        /// As the Edit menu names it: "Undo Move to Trash".
+        let action: String
+        let text: String
+        let isTrashing: Bool
+        let undo: () -> Void
+        let redo: (() -> Void)?
     }
 
     private(set) var notice: Notice?
-    @ObservationIgnored private var stack: [() -> Void] = []
+    private var done: [Step] = []
+    private var undone: [Step] = []
     @ObservationIgnored private var hide: Task<Void, Never>?
 
-    var canUndo: Bool { !stack.isEmpty }
+    var canUndo: Bool { !done.isEmpty }
+    /// What ⌘Z and ⇧⌘Z would act on; nil for nothing.
+    var undoAction: String? { done.last?.action }
+    var redoAction: String? { undone.last?.action }
 
-    /// Shows `text`; with `undo`, also remembers how to take the change back.
-    func note(_ text: String, undo: (() -> Void)? = nil) {
+    /// Shows `text`; with `undo`, also remembers how to take the change back and make it again.
+    func note(_ text: String, action: String = "", isTrashing: Bool = false, undo: (() -> Void)? = nil, redo: (() -> Void)? = nil) {
         if let undo {
-            stack.append(undo)
-            if stack.count > 50 { stack.removeFirst() }
+            done.append(Step(action: action, text: text, isTrashing: isTrashing, undo: undo, redo: redo))
+            if done.count > 50 { done.removeFirst() }
+            // What was undone came before this change.
+            undone = []
         }
-        show(Notice(text: text, canUndo: undo != nil))
-        hide?.cancel()
-        hide = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(undo == nil ? 2 : 5))
-            if !Task.isCancelled { self?.show(nil) }
-        }
+        show(text, canUndo: undo != nil, isTrashing: isTrashing)
     }
 
     func undoLast() {
-        guard let undo = stack.popLast() else { return }
+        guard let step = done.popLast() else { return }
+        // Earlier steps can't be made again over one that can't.
+        if step.redo == nil { undone = [] } else { undone.append(step) }
         hide?.cancel()
-        undo()
+        step.undo()
+        show(nil)
+    }
+
+    func redoLast() {
+        guard let step = undone.popLast() else { return }
+        done.append(step)
+        step.redo?()
+        show(step.text, canUndo: true, isTrashing: step.isTrashing)
+    }
+
+    /// Takes the notice away; ⌘Z still works.
+    func hideNotice() {
+        hide?.cancel()
         show(nil)
     }
 
     func reset() {
-        stack = []
+        done = []
+        undone = []
         hide?.cancel()
         notice = nil
+    }
+
+    private func show(_ text: String, canUndo: Bool, isTrashing: Bool) {
+        show(Notice(text: text, canUndo: canUndo, isTrashing: isTrashing))
+        hide?.cancel()
+        hide = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(canUndo ? 5 : 2))
+            if !Task.isCancelled { self?.show(nil) }
+        }
     }
 
     private func show(_ new: Notice?) {

@@ -31,6 +31,22 @@ enum StyleGuide {
                          ("component", "Components"), ("image", "Imagery"), ("don", "Do and don't"), ("token", "CSS tokens")]
             return names.first { t.contains($0.0) }?.1 ?? title
         }
+
+        /// SF Symbol and the color of its tile in the sidebar.
+        var icon: (symbol: String, tint: UInt32) {
+            switch name {
+            case "Overview": ("eye.fill", 0x858A94)
+            case "Colors": ("paintpalette.fill", 0x7763D2)
+            case "Type": ("textformat", 0xD98324)
+            case "Spacing": ("ruler.fill", 0xD4604F)
+            case "Shapes": ("square.on.circle", 0x2A9274)
+            case "Components": ("switch.2", 0x4A86C9)
+            case "Imagery": ("photo.fill", 0xC05A8C)
+            case "Do and don't": ("checkmark", 0x4E9A51)
+            case "CSS tokens": ("curlybraces", 0x5B6270)
+            default: ("text.alignleft", 0x858A94)
+            }
+        }
     }
 
     static func sections(in markdown: String) -> [Section] {

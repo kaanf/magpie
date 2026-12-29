@@ -83,9 +83,7 @@ struct PlaceCard<Preview: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: CardStyle.radius, style: .continuous))
                     .overlay {
                         if isMenuTarget {
-                            RoundedRectangle(cornerRadius: CardStyle.radius + CardStyle.frameWidth, style: .continuous)
-                                .inset(by: -CardStyle.frameWidth)
-                                .strokeBorder(MagpieTheme.selectionFrame, lineWidth: CardStyle.frameWidth)
+                            SelectionFrame(radius: CardStyle.radius)
                         }
                     }
                 HStack(spacing: 8) {

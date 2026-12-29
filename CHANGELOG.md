@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+#### 🏷️ A new name and icon
+- **Magpie is now Offprint.** An offprint is a single piece printed on its own, which is what your
+  library is made of. Your saves, collections and settings stay where they were.
+- **A new icon.** An old photo of clouds, printed on aged paper.
+- **New empty screens.** Chrome plates, a metal folder and an open box, a little worn, where a page has nothing to show.
+
 #### ✂️ Remove background
 - **Cut out the subject.** Open a picture and press B: the background melts into
   fog, right on your Mac, with no AI provider needed. Keep it transparent, or put white, black or a color
@@ -16,8 +22,8 @@
 - **Videos open like pictures.** They grow out of their card and fly back into it.
 
 #### 🪶 Motion
-- **The bottom menu opens like glass.** Search and the name and link fields run out from
-  the icon you pressed, pushing the others aside, and come into focus.
+- **The bottom menu stretches like a liquid.** Whatever it turns into (search, a name field,
+  the settings, the actions for selected saves), its ends are pulled apart and the middle thins for a moment before it fills up again.
 - **New collections make an entrance.** The page softens and its cards glide over
   to make room; glass forms where the new card goes and picks up the colours around it, and everything comes back into
   focus with the card in place.
@@ -57,22 +63,44 @@
 - **Select cards.** ⌘-click, ⇧-click or the arrow keys; ⌘A selects everything.
 - **Space previews** the selected cards with Quick Look, Return opens, ⌘C
   copies, ⌘⌫ moves to the trash.
-- **Undo.** ⌘Z takes back a trashed card or a collection change.
+- **Undo.** ⌘Z takes back a trashed card, a collection change or a deleted collection, with its
+  emoji and design language.
 - **Selection bar.** While cards are selected, the bar at the bottom shows what
   you can do with them and the key for each action.
 - **Drag cards out** into Finder, Figma or a chat, or onto a collection: the bar
   at the bottom shows your collections while you drag.
 - **Keyboard Shortcuts (⌘K)** lists every key and trackpad gesture.
+- **Undo says what it undoes,** like "Undo Move to Trash", and Redo (⇧⌘Z) works in the library too. Renaming a
+  collection can be undone.
+- **View menu.** What the library shows, its order, type, color, columns and theme, by name.
 - **Full menu bar.** File, Edit and Go list the library's commands with their
   keys; right-click menus show them too. ⌘N adds, ⌘← goes back to Collections.
+
+#### 🔎 Search and trash
+- **Search stays where you are.** In a collection, the trash or Unsorted it looks there first, and says so;
+  one click searches everything. Closing it takes you back to where you started.
+- **Search by type and color together.** Look for "neon", then pick blue or Videos.
+- **Find links by their site,** like linear.app, whatever they are called now.
+- **Remove from this collection.** Press ⌫ inside a collection, or right-click; the save stays in your library.
+- **The trash is easier to find,** at the end of Collections, with ⌘3 and right from the notice after you
+  move something there, and can be emptied at once.
+- **Paste tells you what it saved** and can be undone. Files Offprint can't show are no longer saved as
+  broken cards; it tells you instead.
 
 #### 🧹 Removed
 - **Boards are gone.** Magpie is about your library and collections. Pictures used on a board stay
   in the library; the boards themselves, with their notes and shapes, are removed.
 
 #### 🐞 Fixes
+- Esc closes menus and the search on every page, also on Collections and when a search finds nothing.
+- A link whose screenshot failed says so, and right-click takes it again. Pages that never finish loading get one too.
+- Saves without a collection simply stay in the library. Unsorted is no longer a card in Collections; it is
+  a view of the library, next to All and Trash.
 - Opening a video no longer closes the app.
 - ⌘F puts the cursor in the search field again.
+- Going from the trash to a collection no longer offers to restore or delete its saves for good.
+- Renaming a collection to a name you already use no longer merges the two and loses one.
+- Exporting over an existing file keeps that file if the export fails, and says so.
 - Changing only the capitals in a collection's name no longer loses the collection.
 - Zoom In has a key you can press on Turkish keyboards: ⌘*.
 - Magpie always starts with its window open.

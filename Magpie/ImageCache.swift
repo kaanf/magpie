@@ -150,18 +150,6 @@ final class ImageCache {
         return image
     }
 
-    /// Synchronous variant (blocks the caller). Only for code paths that cannot
-    /// await, such as ImageRenderer-based export.
-    func fullImage(for relativePath: String) -> NSImage? {
-        let key = relativePath as NSString
-        if let hit = fullImageCache.object(forKey: key) { return hit }
-        guard let image = ThumbnailPipeline.decodeFullImage(at: FileManagerHelper.absolutePath(for: relativePath)) else {
-            return nil
-        }
-        fullImageCache.setObject(image, forKey: key, cost: Self.estimateCost(for: image))
-        return image
-    }
-
     func cachedFullImage(for relativePath: String) -> NSImage? {
         fullImageCache.object(forKey: relativePath as NSString)
     }

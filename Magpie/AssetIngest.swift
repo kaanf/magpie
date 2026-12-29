@@ -25,6 +25,7 @@ enum AssetIngest {
     @discardableResult
     static func ingestFile(at url: URL, to collection: String? = nil, into context: ModelContext) -> Task<AssetItem?, Never> {
         Task {
+            guard await FileManagerHelper.isSupported(url) else { return nil }
             let type = FileManagerHelper.detectAssetType(for: url)
 
             var codeContent: String? = nil
@@ -87,26 +88,6 @@ enum AssetIngest {
         }
     }
 
-    // MARK: - In-memory image (true bitmap with no source bytes — rare fallback)
-
-    static func ingestImage(_ image: NSImage, title: String, into context: ModelContext) {
-        guard let data = image.pngData() else { return }
-        let size = image.pixelSize
-        Task {
-            guard let relativePath = await FileManagerHelper.saveImageDataAsync(data, baseName: title, ext: "png") else { return }
-            let asset = AssetItem(
-                title: title,
-                relativeFilePath: relativePath,
-                imageWidth: size.width,
-                imageHeight: size.height,
-                typeRaw: "image"
-            )
-            NewSaves.prepare(asset, in: context)
-            withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
-            ColorIndexer.shared.ensureColors(for: asset)
-        }
-    }
-
     // MARK: - Pasted bitmap (clipboard) with optional web-original upgrade
 
     /// Save a bitmap copied to the clipboard. Browsers put the on-screen (often
@@ -115,8 +96,8 @@ enum AssetIngest {
     /// URL we fetch the full-resolution original and keep it instead, but only if
     /// it really has more pixels. Falls back to the clipboard bytes on any failure
     /// so paste never breaks or hangs indefinitely.
-    static func ingestClipboardImage(_ clipboardData: Data, ext: String, sourceURL: URL?,
-                                     title: String, to collection: String? = nil, into context: ModelContext) {
+    static func ingestClipboardImage(_ clipboardData: Data, ext: String, sourceURL: URL?, title: String,
+                                     to collection: String? = nil, into context: ModelContext) -> Task<AssetItem?, Never> {
         Task {
             var data = clipboardData
             var finalExt = ext
@@ -128,7 +109,7 @@ enum AssetIngest {
                 finalExt = remote.ext
             }
 
-            guard let relativePath = await FileManagerHelper.saveImageDataAsync(data, baseName: title, ext: finalExt) else { return }
+            guard let relativePath = await FileManagerHelper.saveImageDataAsync(data, baseName: title, ext: finalExt) else { return nil }
             let dims = await FileManagerHelper.imageDimensions(relativePath: relativePath)
             let asset = AssetItem(
                 title: title,
@@ -140,6 +121,7 @@ enum AssetIngest {
             NewSaves.prepare(asset, to: collection, in: context)
             withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
             ColorIndexer.shared.ensureColors(for: asset)
+            return asset
         }
     }
 
@@ -168,10 +150,10 @@ enum AssetIngest {
 
     // MARK: - Plain text → code snippet
 
-    static func ingestText(_ text: String, to collection: String? = nil, into context: ModelContext) {
-        guard AppFeatures.textAssets else { return }
+    static func ingestText(_ text: String, to collection: String? = nil, into context: ModelContext) -> AssetItem? {
+        guard AppFeatures.textAssets else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return nil }
         let firstLine = trimmed.split(separator: "\n").first.map(String.init) ?? "Snippet"
         let title = String(firstLine.prefix(48))
         let asset = AssetItem(
@@ -183,46 +165,47 @@ enum AssetIngest {
         )
         NewSaves.prepare(asset, to: collection, in: context)
         withAnimation(MagpieTheme.uiMotion) { context.insert(asset) }
+        return asset
     }
 
     // MARK: - Smart paste
 
+    enum Pasted {
+        /// Copied in Finder; not saved yet.
+        case files([URL])
+        /// Being saved; nil if that fails.
+        case image(Task<AssetItem?, Never>)
+        case link(AssetItem)
+        case text(AssetItem)
+    }
+
     /// Inspect a pasteboard and create the most appropriate asset. Order matters:
     /// real files first (preserve the original), then raw image data, then a URL
-    /// string, then any other text.
-    @discardableResult
-    static func ingestPasteboard(_ pb: NSPasteboard, to collection: String? = nil, into context: ModelContext) -> Bool {
+    /// string, then any other text. nil: nothing the library can keep.
+    static func ingestPasteboard(_ pb: NSPasteboard, to collection: String? = nil, into context: ModelContext) -> Pasted? {
         // 1. File(s) copied in Finder.
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            for url in urls { ingestFile(at: url, to: collection, into: context) }
-            return true
+            return .files(urls)
         }
 
         // 2. Raw bitmap (image copied from a browser, screenshot in clipboard…).
         //    Save the original clipboard bytes losslessly, and — when the source
         //    URL is also on the clipboard — try to upgrade to the full-res original.
         if let bitmap = pasteboardImageData(pb) {
-            ingestClipboardImage(bitmap.data, ext: bitmap.ext,
-                                 sourceURL: webImageURL(from: pb),
-                                 title: "Pasted Image", to: collection, into: context)
-            return true
+            return .image(ingestClipboardImage(bitmap.data, ext: bitmap.ext,
+                                               sourceURL: webImageURL(from: pb),
+                                               title: "Pasted Image", to: collection, into: context))
         }
 
         // 3. Text: a URL becomes a web link, anything else a snippet.
         if let raw = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !raw.isEmpty {
-            if let url = webURL(from: raw) {
-                ingestWebLink(url, to: collection, into: context)
-            } else if AppFeatures.textAssets {
-                ingestText(raw, to: collection, into: context)
-            } else {
-                return false
-            }
-            return true
+            if let url = webURL(from: raw) { return .link(ingestWebLink(url, to: collection, into: context)) }
+            return ingestText(raw, to: collection, into: context).map { .text($0) }
         }
 
-        return false
+        return nil
     }
 
     // MARK: - Clipboard image helpers
@@ -343,13 +326,5 @@ extension NSImage {
         guard let tiff = tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff) else { return nil }
         return rep.representation(using: .png, properties: [:])
-    }
-
-    /// Pixel dimensions (not points), used to store the asset's aspect ratio.
-    var pixelSize: (width: Double, height: Double) {
-        if let rep = representations.first, rep.pixelsWide > 0 {
-            return (Double(rep.pixelsWide), Double(rep.pixelsHigh))
-        }
-        return (Double(size.width), Double(size.height))
     }
 }

@@ -39,12 +39,16 @@ struct AssetCardView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(MagpieTheme.floatingInk)
                 .lineLimit(1)
-            if isCapturing || asset.title != host {
-                Text(isCapturing ? "Taking a screenshot" : asset.title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(MagpieTheme.floatingMuted)
-                    .lineLimit(2)
+            Group {
+                if isCapturing {
+                    Text("Taking a screenshot")
+                } else {
+                    if asset.title != host { Text(asset.title).lineLimit(2) }
+                    if !asset.isTrash { Text("No screenshot. Right-click to try again") }
+                }
             }
+            .font(.system(size: 12))
+            .foregroundStyle(MagpieTheme.floatingMuted)
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)

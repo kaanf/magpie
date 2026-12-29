@@ -37,7 +37,7 @@
 
 /* Begin PBXFileReference section */
 		0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MagpieSafariExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		073754622FD2212200408B48 /* Magpie.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Magpie.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		073754622FD2212200408B48 /* Offprint.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Offprint.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A5AFE202FD2212200408B48 /* CHANGELOG.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CHANGELOG.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -99,7 +99,7 @@
 		073754632FD2212200408B48 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				073754622FD2212200408B48 /* Magpie.app */,
+				073754622FD2212200408B48 /* Offprint.app */,
 				0A5AFE012FD2212200408B48 /* MagpieSafariExtension.appex */,
 			);
 			name = Products;
@@ -129,7 +129,7 @@
 			packageProductDependencies = (
 			);
 			productName = Magpie;
-			productReference = 073754622FD2212200408B48 /* Magpie.app */;
+			productReference = 073754622FD2212200408B48 /* Offprint.app */;
 			productType = "com.apple.product-type.application";
 		};
 		0A5AFE102FD2212200408B48 /* MagpieSafariExtension */ = {
@@ -374,7 +374,8 @@
 				);
 				MARKETING_VERSION = 0.1.19;
 				PRODUCT_BUNDLE_IDENTIFIER = com.manath.magpie;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Magpie;
+				PRODUCT_NAME = Offprint;
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -405,7 +406,8 @@
 				);
 				MARKETING_VERSION = 0.1.19;
 				PRODUCT_BUNDLE_IDENTIFIER = com.manath.magpie;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Magpie;
+				PRODUCT_NAME = Offprint;
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -425,7 +427,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MagpieSafariExtension/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Magpie;
+				INFOPLIST_KEY_CFBundleDisplayName = Offprint;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -450,7 +452,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MagpieSafariExtension/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Magpie;
+				INFOPLIST_KEY_CFBundleDisplayName = Offprint;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

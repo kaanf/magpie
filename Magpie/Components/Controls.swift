@@ -12,13 +12,13 @@ import SwiftUI
 // MARK: - Colors and measurements
 
 enum ControlColor {
-    private static func rgb(_ value: UInt32) -> Color {
+    static func rgb(_ value: UInt32) -> Color {
         Color(red: Double(value >> 16) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
     }
 
-    static let card = MagpieTheme.adaptive(light: .white, dark: rgb(0x232326))
-    static let sidebar = MagpieTheme.adaptive(light: rgb(0xF3F3F4), dark: rgb(0x1C1C1F))
     static let group = MagpieTheme.adaptive(light: rgb(0xF5F5F6), dark: rgb(0x2C2C30))
+    /// The same on frosted glass, which shows through.
+    static let glassGroup = MagpieTheme.adaptive(light: .white.opacity(0.55), dark: .white.opacity(0.07))
     static let ink = MagpieTheme.floatingInk
     static let muted = MagpieTheme.adaptive(light: rgb(0x66666B), dark: rgb(0xA3A3A9))
     /// Selected rows, pop-ups, tracks.
@@ -256,9 +256,9 @@ struct PopUpMenu<Items: View>: View {
 
 extension View {
     /// The surface of a text field: raised, with a blue ring while typing.
-    func fieldSurface(focused: Bool = false) -> some View {
+    func fieldSurface(focused: Bool = false, radius: CGFloat = ControlMetrics.radius) -> some View {
         background {
-            let shape = RoundedRectangle(cornerRadius: ControlMetrics.radius, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             if focused { shape.inset(by: -3).fill(ControlColor.blue.opacity(0.35)) }
             shape.fill(ControlColor.raised)
             shape.strokeBorder(focused ? ControlColor.blue : ControlColor.line, lineWidth: focused ? 1 : 0.5)
@@ -317,6 +317,9 @@ struct KeyCap: View {
 /// A page in the list at the left of a window.
 struct ListRow: View {
     let title: String
+    /// SF Symbol, white on a small tile of this color.
+    let icon: String
+    let tint: UInt32
     let isSelected: Bool
     let action: () -> Void
 
@@ -324,11 +327,18 @@ struct ListRow: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(ControlColor.ink)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ControlColor.rgb(tint)))
+                Text(title)
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(ControlColor.ink)
+                    .lineLimit(1)
+            }
+                .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 30)
                 .background {

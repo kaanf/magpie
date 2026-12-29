@@ -105,7 +105,7 @@ private struct ThemePicker: View {
         return Button { ThemeStore.shared.setMode(mode) } label: {
             VStack(spacing: 8) {
                 preview(mode)
-                    .frame(height: 88)
+                    .frame(height: 92)
                     .clipShape(shape)
                     .overlay { shape.strokeBorder(ControlColor.line, lineWidth: 0.5) }
                     .overlay {
@@ -117,7 +117,7 @@ private struct ThemePicker: View {
                     }
                 Text(mode.shortTitle)
                     .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? ControlColor.ink : ControlColor.muted)
+                    .foregroundStyle(isSelected ? ControlColor.ink : MagpieTheme.floatingMuted)
                     .frame(height: 18)
             }
             .contentShape(Rectangle())

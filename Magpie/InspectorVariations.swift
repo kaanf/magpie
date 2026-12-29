@@ -100,9 +100,7 @@ struct InspectorVariations: View {
         picture(member)
             .overlay {
                 if member.id == asset.id {
-                    RoundedRectangle(cornerRadius: Self.radius + Self.ring, style: .continuous)
-                        .inset(by: -Self.ring)
-                        .strokeBorder(MagpieTheme.selectionFrame, lineWidth: 2)
+                    SelectionFrame(radius: Self.radius)
                 }
             }
             .contentShape(Rectangle())

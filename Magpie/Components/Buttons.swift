@@ -65,6 +65,8 @@ struct PillButton: View {
     var role = PillRole.primary
     /// Shown after the title.
     var key: String?
+    /// As wide as there is room.
+    var fills = false
     let action: () -> Void
 
     var body: some View {
@@ -87,6 +89,7 @@ struct PillButton: View {
                 if let key { Text(key).font(.system(size: 12)).opacity(0.65) }
             }
             .padding(.horizontal, 16)
+            .frame(maxWidth: fills ? .infinity : nil)
             .frame(height: ControlMetrics.button)
             .modifier(PillFace(role: role))
         }
@@ -266,12 +269,5 @@ struct CopyButton<Label: View>: View {
 extension CopyButton where Label == SmallPill {
     init(title: String, text: String, role: PillRole = .raised) {
         self.init(text: text) { isCopied, copy in SmallPill(title: isCopied ? "Copied" : title, role: role, action: copy) }
-    }
-}
-
-extension CopyButton where Label == PillButton {
-    /// The normal size, for the bottom of dialogs.
-    init(largeTitle title: String, text: String) {
-        self.init(text: text) { isCopied, copy in PillButton(title: isCopied ? "Copied" : title, role: .quiet, action: copy) }
     }
 }

@@ -27,7 +27,7 @@ struct GeneralSettingsView: View {
             NewSavesSection()
 
             SettingsSection("App") {
-                SettingsRow(title: "Open at login", subtitle: loginError ?? "Start Magpie when you log in") {
+                SettingsRow(title: "Open at login", subtitle: loginError ?? "Start Offprint when you log in") {
                     MagpieSwitch(isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
                         .accessibilityLabel("Open at login")
                 }
@@ -74,7 +74,7 @@ private struct QuickCaptureRow: View {
                     if isRecording {
                         Text("New shortcut")
                             .font(.system(size: 13))
-                            .foregroundStyle(ControlColor.muted)
+                            .foregroundStyle(MagpieTheme.floatingMuted)
                             .padding(.horizontal, 12)
                             .fieldBox(focused: true)
                     } else {
@@ -128,8 +128,8 @@ private struct SafariExtensionRow: View {
     @AppStorage(BrowserExtensionBridge.enabledKey) private var isEnabled = true
 
     private var subtitle: String {
-        if !isEnabled { return "Safari can't save to Magpie" }
-        return BrowserExtensionBridge.shared.lastError ?? "Right-click any image and choose Save Image to Magpie"
+        if !isEnabled { return "Safari can't save to Offprint" }
+        return BrowserExtensionBridge.shared.lastError ?? "Right-click any image and choose Save Image to Offprint"
     }
 
     var body: some View {
@@ -173,8 +173,8 @@ private struct NewSavesSection: View {
     var body: some View {
         SettingsSection("New saves") {
             SettingsRow(title: "Save to", subtitle: "For everything you add to \(library?.name ?? "this library")") {
-                PopUpMenu(title: target?.name ?? "Unsorted", width: 176) {
-                    choice("Unsorted", id: nil)
+                PopUpMenu(title: target?.name ?? "Library only", width: 176) {
+                    choice("Library only", id: nil)
                     if !collections.isEmpty { Divider() }
                     ForEach(collections) { choice($0.name, id: $0.id.uuidString) }
                 }

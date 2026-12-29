@@ -21,7 +21,6 @@ struct AboutSettingsView: View {
                     if let notes { whatsNew(notes) }
                     updatesSection
                 }
-                .padding(.top, 20)
             }
             footer
         }
@@ -36,13 +35,13 @@ struct AboutSettingsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Magpie")
+                Text("Offprint")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(ControlColor.ink)
                     .accessibilityAddTraits(.isHeader)
                 Text("Collect references. Hand them to your agents.")
                     .font(.system(size: 13))
-                    .foregroundStyle(ControlColor.muted)
+                    .foregroundStyle(MagpieTheme.floatingMuted)
                 status.padding(.top, 2)
             }
         }
@@ -73,12 +72,12 @@ struct AboutSettingsView: View {
     private var updatesSection: some View {
         SettingsSection("Updates") {
             if case .available(let version, let page) = updates.state {
-                SettingsRow(title: "Magpie \(version)", subtitle: "You have \(UpdateChecker.currentVersion)") {
+                SettingsRow(title: "Offprint \(version)", subtitle: "You have \(UpdateChecker.currentVersion)") {
                     SmallPill(title: "Download", role: .primary) { NSWorkspace.shared.open(page) }
                 }
                 SettingsDivider()
             }
-            SettingsRow(title: "Check automatically", subtitle: "Once a day, when Magpie opens") {
+            SettingsRow(title: "Check automatically", subtitle: "Once a day, when Offprint opens") {
                 HStack(spacing: 16) {
                     SmallPill(title: "Check now") { Task { await updates.check() } }
                         .disabled(updates.state == .checking)
@@ -95,9 +94,9 @@ struct AboutSettingsView: View {
             AboutLink(title: "Report a problem", url: reportURL)
             AboutLink(title: "Acknowledgements", url: UpdateChecker.acknowledgements)
             Spacer(minLength: 0)
-            Text("© 2026 Magpie")
+            Text("© 2026 Offprint")
                 .font(.system(size: 13))
-                .foregroundStyle(ControlColor.muted)
+                .foregroundStyle(MagpieTheme.floatingMuted)
         }
         .padding(.horizontal, SettingsMetrics.pageInset + 2)
         .padding(.top, 12)

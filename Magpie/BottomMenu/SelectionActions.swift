@@ -15,6 +15,8 @@ struct SelectionActions: View {
     let onOpen: () -> Void
     /// Gets the button's frame in the gallery space; the menu opens there.
     let onCollections: (CGRect) -> Void
+    /// Inside a collection: takes the cards out of it.
+    let onRemove: (() -> Void)?
     let onCopy: () -> Void
     let onRestore: () -> Void
     let onTrash: () -> Void
@@ -43,6 +45,9 @@ struct SelectionActions: View {
                     onCollections(collectionsFrame)
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("gallerySpace")) } action: { collectionsFrame = $0 }
+                if let onRemove {
+                    BottomMenuButton(icon: .remove, title: "Remove from this collection", key: "⌫", isOn: true, action: onRemove)
+                }
                 BottomMenuButton(icon: .copy, title: "Copy", key: "⌘C", isOn: true, action: onCopy)
                 BottomMenuButton(icon: .trash, title: "Move to Trash", key: "⌘⌫", isOn: true, action: onTrash)
             }

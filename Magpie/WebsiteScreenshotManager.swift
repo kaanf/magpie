@@ -57,7 +57,12 @@ final class WebsiteScreenshotManager {
     private let maxConcurrent = 2 // Limit WKWebViews to prevent memory spikes
     
     private init() {}
-    
+
+    /// A link whose picture failed: nothing came, and nothing is on its way.
+    func isMissing(for asset: AssetItem) -> Bool {
+        asset.assetType == .webLink && asset.relativeFilePath.isEmpty && !capturing.contains(asset.id)
+    }
+
     func generateScreenshot(for asset: AssetItem, in context: ModelContext) {
         guard asset.assetType == .webLink else { return }
         // Only generate if we don't have a relativeFilePath yet
@@ -158,6 +163,8 @@ private final class ScreenshotTask: NSObject, WKNavigationDelegate {
     private var webView: WKWebView?
     private var timeoutWorkItem: DispatchWorkItem?
     private var hasFinished = false
+    /// Something of the page is there to be pictured.
+    private var hasContent = false
     
     init(url: URL, assetID: UUID, completion: @escaping (NSImage?) -> Void) {
         self.url = url
@@ -177,9 +184,11 @@ private final class ScreenshotTask: NSObject, WKNavigationDelegate {
         // Timeout after 15 seconds
         let timeoutWork = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
-            if !self.hasFinished {
-                print("Screenshot timeout for: \(self.url)")
-                self.finish(with: nil)
+            guard !self.hasFinished else { return }
+            // Many pages never stop loading (ads, trackers) but look complete long before.
+            if self.hasContent { self.takeSnapshot() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (self.hasContent ? 3 : 0)) {
+                self.finish(with: nil)   // nothing, if the picture has come
             }
         }
         self.timeoutWorkItem = timeoutWork
@@ -202,28 +211,37 @@ private final class ScreenshotTask: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // Wait 1.5 seconds to make sure Javascript and CSS layout are fully loaded and settled
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self = self, let webView = self.webView, !self.hasFinished else { return }
-            
-            let config = WKSnapshotConfiguration()
-            config.rect = CGRect(x: 0, y: 0, width: 1280, height: 800)
-            
-            webView.takeSnapshot(with: config) { image, error in
-                if let error = error {
-                    print("Error taking web view snapshot: \(error.localizedDescription)")
-                    self.finish(with: nil)
-                } else {
-                    self.finish(with: image)
-                }
+            self?.takeSnapshot()
+        }
+    }
+
+    private func takeSnapshot() {
+        guard let webView, !hasFinished else { return }
+        let config = WKSnapshotConfiguration()
+        config.rect = CGRect(x: 0, y: 0, width: 1280, height: 800)
+        webView.takeSnapshot(with: config) { image, error in
+            if let error {
+                print("Error taking web view snapshot: \(error.localizedDescription)")
+                self.finish(with: nil)
+            } else {
+                self.finish(with: image)
             }
         }
     }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { hasContent = true }
+
+    /// The page sent the browser elsewhere before it was done: that page follows.
+    private func isRedirect(_ error: Error) -> Bool { (error as NSError).code == NSURLErrorCancelled }
     
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard !isRedirect(error) else { return }
         print("Web view load failed: \(error.localizedDescription)")
         finish(with: nil)
     }
     
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard !isRedirect(error) else { return }
         print("Web view provisional load failed: \(error.localizedDescription)")
         finish(with: nil)
     }

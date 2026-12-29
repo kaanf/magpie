@@ -60,7 +60,7 @@ struct AIProvidersSettingsView: View {
                         if selected.kind.needsKey {
                             Text("Keys stay in your Mac's Keychain.")
                                 .font(.system(size: 13))
-                                .foregroundStyle(ControlColor.muted)
+                                .foregroundStyle(MagpieTheme.floatingMuted)
                                 .padding(.leading, 2)
                         }
                     }
@@ -143,7 +143,7 @@ private struct ProviderTile: View {
             .padding(.horizontal, 10)
             .frame(height: 36)
             .background {
-                shape.fill(ControlColor.group)
+                shape.fill(ControlColor.glassGroup)
                 if isHovered && !isSelected { shape.fill(ControlColor.fill.opacity(0.5)) }
                 if isSelected { shape.strokeBorder(ControlColor.ink, lineWidth: 2) }
             }
@@ -190,7 +190,7 @@ private struct ProviderCard: View {
                 if provider.kind == .claudeCode {
                     Text("Uses your Claude Pro or Max sign-in, so there is no key. Needs Claude Code on this Mac and counts toward its limits. Can't make images. Experimental.")
                         .font(.system(size: 13))
-                        .foregroundStyle(ControlColor.muted)
+                        .foregroundStyle(MagpieTheme.floatingMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if provider.kind.needsKey {
                     formRow("API key") { keyField }
@@ -245,7 +245,7 @@ private struct ProviderCard: View {
         HStack(spacing: 12) {
             Text(label)
                 .font(.system(size: 13))
-                .foregroundStyle(ControlColor.muted)
+                .foregroundStyle(MagpieTheme.floatingMuted)
                 .frame(width: 72, alignment: .leading)
             field()
         }
@@ -278,7 +278,7 @@ private struct ProviderCard: View {
                     if keyDraft.isEmpty {
                         Text("Paste your key")
                             .font(.system(size: 13))
-                            .foregroundStyle(ControlColor.muted)
+                            .foregroundStyle(MagpieTheme.floatingMuted)
                             .allowsHitTesting(false)
                     }
                 }
@@ -289,7 +289,7 @@ private struct ProviderCard: View {
                 Button { showsKey.toggle() } label: {
                     Image(systemName: showsKey ? "eye.slash" : "eye")
                         .font(.system(size: 12))
-                        .foregroundStyle(ControlColor.muted)
+                        .foregroundStyle(MagpieTheme.floatingMuted)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -365,7 +365,7 @@ private struct ProviderCard: View {
         if models.isEmpty {
             Text(isTesting ? "Loading models…" : store.isConfigured(provider) ? "Test to see the models" : "Add a key to see the models")
                 .font(.system(size: 13))
-                .foregroundStyle(ControlColor.muted)
+                .foregroundStyle(MagpieTheme.floatingMuted)
         } else {
             PopUpMenu(title: current) {
                 ForEach(models, id: \.self) { model in

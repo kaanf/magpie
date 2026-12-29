@@ -27,7 +27,7 @@ enum LibraryArchiveError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidArchive:
-            return "This ZIP isn't a Magpie library (no manifest.json found)."
+            return "This ZIP isn't a Offprint library (no manifest.json found)."
         }
     }
 }
@@ -136,9 +136,7 @@ enum LibraryArchive {
         var copyError: Error?
         coordinator.coordinate(readingItemAt: folder, options: [.forUploading], error: &coordError) { zipped in
             do {
-                let fm = FileManager.default
-                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-                try fm.copyItem(at: zipped, to: dest)
+                try FileManagerHelper.copyReplacing(zipped, to: dest)
             } catch {
                 copyError = error
             }

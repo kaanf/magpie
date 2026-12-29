@@ -49,7 +49,7 @@ final class LibrarySearch {
 }
 
 extension AssetItem {
-    /// Matches the name, prompt, notes, tags, code and the collections it is in,
+    /// Matches the name, prompt, notes, tags, site, code and the collections it is in,
     /// ignoring case and accents (without copying the fields: snippets can be
     /// large).
     func matches(_ query: String) -> Bool {
@@ -59,5 +59,24 @@ extension AssetItem {
         return has(title) || has(prompt) || has(notes) || tags.contains(where: has)
             || collectionNames.contains(where: has)
             || (codeContent.map(has) ?? false)
+            || matchesSite(query)
+    }
+
+    /// The site and page it came from. Only what a person would type: with "https" or "www"
+    /// left in, those letters would find every link.
+    private func matchesSite(_ query: String) -> Bool {
+        guard sourceURL.contains("://") else { return false }
+        let wanted = Self.site(query)
+        return !wanted.isEmpty && Self.site(sourceURL).range(of: wanted, options: .caseInsensitive) != nil
+    }
+
+    /// "https://www.linear.app/features/?ref=x" → "linear.app/features".
+    private static func site(_ address: String) -> Substring {
+        var rest = address[...]
+        if let scheme = rest.range(of: "://") { rest = rest[scheme.upperBound...] }
+        if rest.lowercased().hasPrefix("www.") { rest = rest.dropFirst(4) }
+        rest = rest.prefix { $0 != "?" && $0 != "#" }
+        if rest.hasSuffix("/") { rest = rest.dropLast() }
+        return rest
     }
 }

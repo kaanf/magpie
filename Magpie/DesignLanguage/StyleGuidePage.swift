@@ -2,233 +2,249 @@
 //  StyleGuidePage.swift
 //  Magpie
 //
+//  The guide laid out like a page of Settings: titled groups of rows, a control
+//  or a sample at the right. (Cape → "Settings and dialogs, Golden Gate" → A1)
+//
 
 import SwiftUI
 import AppKit
 
+// MARK: - Group and row
+
+/// `SettingsSection` with an optional title.
+struct GuideGroup<Accessory: View, Content: View>: View {
+    var title: String?
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if let title {
+            SettingsSection(title: title, accessory: { accessory }, content: { content })
+        } else {
+            SettingsGroup { content }
+        }
+    }
+}
+
+extension GuideGroup where Accessory == EmptyView {
+    init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// `SettingsRow` for text to read: a step smaller, and never cut off.
+struct GuideRow<Leading: View, Trailing: View>: View {
+    let title: String
+    var text = ""
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            leading
+            VStack(alignment: .leading, spacing: 2) {
+                Text(StyleGuidePage.inline(title))
+                    .font(.system(size: 13))
+                    .foregroundStyle(ControlColor.ink)
+                if !text.isEmpty {
+                    Text(StyleGuidePage.inline(text))
+                        .font(.system(size: 12))
+                        .foregroundStyle(MagpieTheme.floatingMuted)
+                }
+            }
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+        .padding(.horizontal, SettingsMetrics.rowInset)
+        .padding(.vertical, 9)
+        .frame(minHeight: text.isEmpty ? 40 : 48)
+    }
+}
+
+extension GuideRow where Leading == EmptyView {
+    init(title: String, text: String = "", @ViewBuilder trailing: () -> Trailing) {
+        self.init(title: title, text: text, leading: { EmptyView() }, trailing: trailing)
+    }
+}
+
+extension GuideRow where Leading == EmptyView, Trailing == EmptyView {
+    init(title: String, text: String = "") {
+        self.init(title: title, text: text, leading: { EmptyView() }, trailing: { EmptyView() })
+    }
+}
+
 // MARK: - One page of the guide
 
-/// Lays a section out by what it holds: colors as swatch cards, labelled
-/// bullets as spec rows, Do / Don't in two columns, tokens as copyable code.
+/// Lays a section out by what it holds: colors as rows with their hex to copy,
+/// labelled bullets as title and text, Do / Don't as two groups, tokens as code.
 struct StyleGuidePage: View {
     let section: StyleGuide.Section
-
-    @State private var copied: String?
 
     private static let labelWidth: CGFloat = 124
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
             if let rules = StyleGuide.rules(in: section) {
-                rulesView(rules)
+                ruleGroup("Do", rules.compactMap(\.yes), symbol: "checkmark.circle.fill", color: ControlColor.green)
+                ruleGroup("Don't", rules.compactMap(\.no), symbol: "xmark.circle.fill", color: ControlColor.red)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
-                        view(for: block)
-                    }
-                }
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, group in view(for: group) }
             }
         }
         .textSelection(.enabled)
-        .task(id: copied) {
-            guard copied != nil else { return }
-            try? await Task.sleep(for: .seconds(1.4))
-            if !Task.isCancelled { copied = nil }
+    }
+
+    /// A heading and what stands under it; code is always alone.
+    private struct Group {
+        var title: String?
+        var blocks: [StyleGuide.Block] = []
+        var code: String?
+    }
+
+    private var groups: [Group] {
+        var out: [Group] = [], title: String?
+        for block in section.blocks {
+            switch block {
+            case .heading(let text): title = text
+            case .code(let code):
+                out.append(Group(title: title, code: code))
+                title = nil
+            default:
+                if title == nil, let last = out.last, last.code == nil {
+                    out[out.count - 1].blocks.append(block)
+                } else {
+                    out.append(Group(title: title, blocks: [block]))
+                    title = nil
+                }
+            }
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func view(for group: Group) -> some View {
+        if let code = group.code {
+            codeGroup(code, title: group.title)
+        } else {
+            GuideGroup(group.title) {
+                ForEach(Array(group.blocks.enumerated()), id: \.offset) { i, block in
+                    if i > 0 { SettingsDivider() }
+                    row(for: block)
+                }
+            }
         }
     }
 
     @ViewBuilder
-    private func view(for block: StyleGuide.Block) -> some View {
+    private func row(for block: StyleGuide.Block) -> some View {
         switch block {
-        case .heading(let text):
-            Text(Self.inline(text))
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(ControlColor.ink)
-                .padding(.top, 6)
-        case .bullet(let label?, let text):
-            specRow(label, text)
-        case .bullet(nil, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Circle().fill(MagpieTheme.fg(0.35)).frame(width: 4, height: 4)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
-                bodyText(text)
-            }
-        case .paragraph(let text):
-            bodyText(text)
+        case .bullet(let label?, let text): GuideRow(title: label, text: text)
+        case .bullet(nil, let text), .paragraph(let text): GuideRow(title: text)
         case .table(let rows):
             if rows.contains(where: { !StyleGuide.hexCodes(in: $0.joined(separator: " ")).isEmpty }) {
                 palette(rows)
+            } else if rows.allSatisfy({ $0.count <= 2 }) {
+                // Without the header: title and text say as much.
+                divided(rows.dropFirst()) { GuideRow(title: $0.first ?? "", text: $0.dropFirst().first ?? "") }
             } else {
                 table(rows)
             }
-        case .code(let code):
-            codeBlock(code)
+        case .heading, .code: EmptyView()
         }
     }
 
-    private func bodyText(_ text: String) -> some View {
-        Text(Self.inline(text))
-            .font(.system(size: 13))
-            .lineSpacing(3)
-            .foregroundStyle(ControlColor.ink.opacity(0.86))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 580, alignment: .leading)
-    }
-
-    private func specRow(_ label: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(Self.inline(label))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(ControlColor.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: Self.labelWidth, alignment: .leading)
-                bodyText(text)
-                Spacer(minLength: 0)
-            }
-            hairline
+    private func divided<Item>(_ items: some Collection<Item>, @ViewBuilder row: @escaping (Item) -> some View) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+            if i > 0 { SettingsDivider() }
+            row(item)
         }
-    }
-
-    private var hairline: some View {
-        Rectangle().fill(ControlColor.line).frame(height: 1)
     }
 
     // MARK: Palette
 
     private func palette(_ rows: [[String]]) -> some View {
-        let entries = rows.map { cells -> (role: String, hexes: [String], usage: String) in
+        let entries = rows.enumerated().map { index, cells -> (index: Int, role: String, hexes: [String], usage: String) in
             let hexes = StyleGuide.hexCodes(in: cells.joined(separator: " "))
             let words = cells.enumerated().filter { i, cell in
                 i == 0 || StyleGuide.hexCodes(in: cell).isEmpty
             }.map(\.element)
-            return (words.first ?? "", hexes, words.dropFirst().filter { $0 != "—" && $0 != "-" }.joined(separator: " · "))
+            return (index, words.first ?? "", hexes, words.dropFirst().filter { $0 != "—" && $0 != "-" }.joined(separator: " · "))
         }
-        // The header row has no colors and is not a role; other rows without a
-        // hex ("not visible in the references") are listed under the cards.
-        let colors = entries.filter { !$0.hexes.isEmpty }
-        let rest = entries.dropFirst().filter { $0.hexes.isEmpty }
-
-        return VStack(alignment: .leading, spacing: 18) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) {
-                ForEach(Array(colors.enumerated()), id: \.offset) { _, entry in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 0) {
-                            ForEach(entry.hexes, id: \.self) { swatch($0, showsHex: entry.hexes.count < 3) }
-                        }
-                        .frame(height: 76)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5))
-                        .padding(.bottom, 4)
-                        Text(Self.inline(entry.role))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(ControlColor.ink)
-                        Text(Self.inline(entry.usage))
-                            .font(.system(size: 12))
-                            .lineSpacing(1.5)
-                            .foregroundStyle(ControlColor.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            ForEach(Array(rest.enumerated()), id: \.offset) { _, entry in
-                specRow(entry.role, entry.usage)
+        // The header row has no colors and is not a role; other rows can lack a
+        // hex too ("not visible in the references").
+        return divided(entries.filter { $0.index > 0 || !$0.hexes.isEmpty }) { entry in
+            GuideRow(title: entry.role, text: entry.usage) {
+                if !entry.hexes.isEmpty { swatch(entry.hexes) }
+            } trailing: {
+                ForEach(entry.hexes.prefix(3), id: \.self) { CopyButton(title: $0, text: $0).help("Copy \($0)") }
             }
         }
     }
 
-    private func swatch(_ hex: String, showsHex: Bool) -> some View {
-        Button {
-            NSPasteboard.general.setText(hex)
-            copied = hex
-        } label: {
-            Rectangle().fill(Color(hex: hex))
-                .overlay(alignment: .bottomLeading) {
-                    Group {
-                        if copied == hex {
-                            showsHex ? Text("Copied") : Text(Image(systemName: "checkmark"))
-                        } else if showsHex {
-                            Text(hex)
-                        }
-                    }
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(ColorStrip.ink(on: hex))
-                    .padding(9)
-                }
-                .contentShape(Rectangle())
+    private func swatch(_ hexes: [String]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return HStack(spacing: 0) {
+            ForEach(hexes, id: \.self) { Rectangle().fill(Color(hex: $0)) }
         }
-        .buttonStyle(.plain)
-        .help("Copy \(hex)")
-        .accessibilityLabel("Copy \(hex)")
+        .frame(width: 30, height: 30)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(MagpieTheme.fg(0.14), lineWidth: 0.5))
+        .accessibilityHidden(true)
     }
 
     // MARK: Table
 
     private func table(_ rows: [[String]]) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { i, cells in
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    ForEach(Array(cells.enumerated()), id: \.offset) { c, cell in
-                        Text(Self.inline(cell))
-                            .font(.system(size: i == 0 ? 12 : 13, weight: i > 0 && c == 0 ? .medium : .regular))
-                            .foregroundStyle(i == 0 ? ControlColor.muted : ControlColor.ink.opacity(c == 0 ? 1 : 0.86))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minWidth: c == 0 ? Self.labelWidth : 0,
-                                   maxWidth: c == 0 ? Self.labelWidth : .infinity, alignment: .leading)
-                    }
+        divided(Array(rows.enumerated())) { row in
+            let isHeader = row.offset == 0
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                ForEach(Array(row.element.enumerated()), id: \.offset) { c, cell in
+                    Text(Self.inline(cell))
+                        .font(.system(size: !isHeader && c == 0 ? 13 : 12))
+                        .foregroundStyle(!isHeader && c == 0 ? ControlColor.ink : MagpieTheme.floatingMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: c == 0 ? Self.labelWidth : 0,
+                               maxWidth: c == 0 ? Self.labelWidth : .infinity, alignment: .leading)
                 }
-                hairline
             }
+            .padding(.horizontal, SettingsMetrics.rowInset)
+            .padding(.vertical, 9)
+            .frame(minHeight: isHeader ? 32 : 40)
         }
-        .padding(.top, 6)
     }
 
     // MARK: Do / Don't
 
-    private func rulesView(_ rules: [(yes: String?, no: String?)]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(rules.enumerated()), id: \.offset) { i, rule in
-                if i > 0 { hairline }
-                HStack(alignment: .top, spacing: 24) {
-                    ruleCell(rule.yes, allowed: true)
-                    ruleCell(rule.no, allowed: false)
+    @ViewBuilder
+    private func ruleGroup(_ title: String, _ rules: [String], symbol: String, color: Color) -> some View {
+        if !rules.isEmpty {
+            GuideGroup(title) {
+                divided(rules) { rule in
+                    GuideRow(title: rule) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 14))
+                            .foregroundStyle(color)
+                            .accessibilityHidden(true)
+                    } trailing: { EmptyView() }
                 }
             }
         }
     }
 
-    private func ruleCell(_ text: String?, allowed: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            if let text {
-                Image(systemName: allowed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(allowed ? ControlColor.green : ControlColor.red)
-                    .accessibilityLabel(allowed ? "Do" : "Don't")
-                bodyText(text)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
     // MARK: Code
 
-    private func codeBlock(_ code: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Paste into your project's stylesheet.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(ControlColor.muted)
-                Spacer()
-                CopyButton(title: "Copy code", text: code, role: .quiet)
-            }
+    private func codeGroup(_ code: String, title: String?) -> some View {
+        GuideGroup(title: title ?? "For your project's stylesheet") {
+            CopyButton(title: "Copy code", text: code, role: .quiet)
+        } content: {
             Text(code)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(size: 11, design: .monospaced))
                 .lineSpacing(3)
-                .foregroundStyle(ControlColor.ink.opacity(0.88))
+                .foregroundStyle(ControlColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(ControlColor.group))
+                .padding(SettingsMetrics.rowInset)
         }
     }
 

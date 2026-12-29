@@ -3,7 +3,7 @@
 //  Magpie
 //
 //  ⌘K / Help → Keyboard Shortcuts: every key and trackpad gesture on one card.
-//  List only what works today. (Design: Cape → "Redesign flow" → 7.1)
+//  List only what works today. (Design: DialogCard.swift)
 //
 
 import SwiftUI
@@ -28,43 +28,40 @@ struct ShortcutsSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Text("Keyboard shortcuts")
-                    .font(.system(size: 17, weight: .semibold))
-                Spacer()
-                CloseButton { dismiss() }
-            }
-
+        VStack(spacing: 0) {
+            DialogTitleBar(title: "Keyboard shortcuts", onClose: { dismiss() })
             ScrollView {
-                HStack(alignment: .top, spacing: 40) {
+                HStack(alignment: .top, spacing: 14) {
                     ForEach(Array(columns.enumerated()), id: \.offset) { _, sections in
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
                             ForEach(sections, content: section)
                         }
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
                 }
+                .padding(.horizontal, 24)
+                .padding(.top, 2)
+                .padding(.bottom, 24)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             // As tall as its content, or scrolls in a short window.
             .frame(maxHeight: contentHeight)
         }
         .foregroundStyle(MagpieTheme.floatingInk)
-        .sheetCard(width: 920)
+        .sheetCard(width: 960)
     }
 
     private var columns: [[Section]] {
         [
             [
                 Section(title: "Selecting", rows: [
-                    Row("Move between cards", "←", "↑", "↓", "→"),
+                    Row("Move between saves", "←", "↑", "↓", "→"),
                     Row("Add one more", "⌘ click"),
                     Row("Select a range", "⇧ click"),
                     Row("Select all", "⌘ A"),
                     Row("Clear selection", "Esc"),
                 ]),
-                Section(title: "Open asset", rows: [
+                Section(title: "With a save open", rows: [
                     Row("Previous, next", "←", "→"),
                     Row("Zoom", "Pinch", "Double-click"),
                     Row("Remove background", "B"),
@@ -73,12 +70,13 @@ struct ShortcutsSheet: View {
                 ]),
             ],
             [
-                Section(title: "With a card", rows: [
+                Section(title: "With a selected save", rows: [
                     Row("Preview", "Space"),
                     Row("Open", "↩"),
                     Row("Copy", "⌘ C"),
+                    Row("Remove from its collection", "⌫"),
                     Row("Move to Trash", "⌘ ⌫"),
-                    Row("Undo", "⌘ Z"),
+                    Row("Undo, redo", "⌘ Z", "⇧ ⌘ Z"),
                     Row("To an app or a collection", "Drag"),
                 ]),
             ],
@@ -89,6 +87,8 @@ struct ShortcutsSheet: View {
     private var anywhere: [Row] {
         var rows = [
             Row("Switch section", "⌘ 1", "⌘ 2"),
+            Row("Open the trash", "⌘ 3"),
+            Row("Empty the trash", "⇧ ⌘ ⌫"),
             Row("Back to collections", "⌘ ←"),
             Row("Search", "⌘ F"),
             Row("Add or create", "⌘ N"),
@@ -103,12 +103,9 @@ struct ShortcutsSheet: View {
     }
 
     private func section(_ section: Section) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(section.title)
-                .font(.system(size: FloatingMetrics.captionText, weight: .medium))
-                .foregroundStyle(MagpieTheme.floatingMuted)
-                .padding(.bottom, 4)
+        SettingsSection(section.title) {
             ForEach(section.rows) { row in
+                if row.id != section.rows.first?.id { SettingsDivider() }
                 HStack(spacing: 3) {
                     Text(row.title)
                         .font(.system(size: FloatingMetrics.panelText))
@@ -116,7 +113,8 @@ struct ShortcutsSheet: View {
                     Spacer(minLength: 8)
                     ForEach(row.keys, id: \.self) { KeyCap(text: $0) }
                 }
-                .frame(height: 29)
+                .padding(.horizontal, SettingsMetrics.rowInset)
+                .frame(height: 34)
             }
         }
     }

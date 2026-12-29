@@ -53,8 +53,6 @@ final class MCPServerManager {
         return UInt16(raw)
     }
 
-    var endpointURL: String { "http://127.0.0.1:\(port)/mcp" }
-
     // MARK: - Lifecycle
 
     /// Must be called once at launch with the app's container.

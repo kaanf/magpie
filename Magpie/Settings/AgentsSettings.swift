@@ -68,7 +68,7 @@ private struct AgentRow: View {
                     .foregroundStyle(ControlColor.ink)
                 Text(subtitle)
                     .font(.system(size: 12))
-                    .foregroundStyle(ControlColor.muted)
+                    .foregroundStyle(MagpieTheme.floatingMuted)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,13 +113,13 @@ private struct MCPServerGroup: View {
     private var endpoint: String { "http://127.0.0.1:\(port)/mcp" }
 
     private func command(token: String) -> String {
-        "claude mcp add --transport http magpie \(endpoint) --header \"Authorization: Bearer \(token)\""
+        "claude mcp add --transport http offprint \(endpoint) --header \"Authorization: Bearer \(token)\""
     }
 
     private var jsonConfig: String {
         """
         { "mcpServers": {
-            "magpie": {
+            "offprint": {
               "type": "http",
               "url": "\(endpoint)",
               "headers": { "Authorization": "Bearer \(manager.token)" }
@@ -204,7 +204,7 @@ private struct MCPServerGroup: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(ControlColor.muted)
+                    .foregroundStyle(MagpieTheme.floatingMuted)
                     .rotationEffect(.degrees(showsDetails ? 90 : 0))
             }
             .padding(.horizontal, SettingsMetrics.rowInset)

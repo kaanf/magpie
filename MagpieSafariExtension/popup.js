@@ -1,4 +1,4 @@
-// Magpie for Safari — toolbar popup ("Save to Magpie").
+// Offprint for Safari — toolbar popup ("Save to Offprint").
 // Lists the images on the current page; the picked ones are saved by the
 // background script so saving keeps going after the popup closes.
 

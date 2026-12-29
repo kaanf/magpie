@@ -3,7 +3,7 @@
 //  Magpie
 //
 //  What needs only a line of text is asked for in the bottom menu's place: a
-//  web address, or the name of a new collection.
+//  web address, or the name of a collection, a new one or one being renamed.
 //  (Design: Cape → "Redesign flow" → 8.2, 8.5, 8.6)
 //
 
@@ -11,27 +11,40 @@ import SwiftUI
 
 enum CreateKind {
     case webLink, collection
+    /// The collection with this name gets another.
+    case rename(String)
+
+    var isCollection: Bool { if case .webLink = self { false } else { true } }
+
+    /// What the field starts with.
+    var text: String { if case .rename(let name) = self { name } else { "" } }
 
     var icon: MenuIcon {
         switch self {
         case .webLink: return .link
-        case .collection: return .collections
+        case .collection, .rename: return .collections
         }
     }
 
     var prompt: String {
         switch self {
         case .webLink: return "Paste a web address"
-        case .collection: return "Collection name"
+        case .collection, .rename: return "Collection name"
         }
     }
 
-    var actionTitle: String { self == .webLink ? "Add" : "Create" }
+    var actionTitle: String {
+        switch self {
+        case .webLink: return "Add"
+        case .collection: return "Create"
+        case .rename: return "Rename"
+        }
+    }
 }
 
 struct CreateField: View {
     let kind: CreateKind
-    /// Names a new collection can't take.
+    /// Names the collection can't take.
     let takenNames: [String]
     @Binding var emoji: String?
     /// The emoji panel is open above the menu.
@@ -49,13 +62,13 @@ struct CreateField: View {
     private var trimmed: String { (picture?.text ?? text).trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var isTaken: Bool {
-        kind == .collection && takenNames.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        kind.isCollection && takenNames.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
     }
 
     private var isReady: Bool {
         switch kind {
         case .webLink: return AssetIngest.webURL(from: trimmed) != nil
-        case .collection: return !trimmed.isEmpty && !isTaken
+        case .collection, .rename: return !trimmed.isEmpty && !isTaken
         }
     }
 
@@ -68,10 +81,10 @@ struct CreateField: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if kind == .collection {
+            if kind.isCollection {
                 emojiButton.menuPiece()
             } else {
-                MenuGlyph(icon: kind.icon, isFilled: kind != .webLink)
+                MenuGlyph(icon: kind.icon, isFilled: kind.isCollection)
                     .foregroundStyle(MagpieTheme.floatingInk)
                     .frame(width: FloatingMetrics.height)
                     .menuPiece()
@@ -124,11 +137,12 @@ struct CreateField: View {
         }
         .animation(MagpieTheme.uiMotion, value: problem)
         .onAppear {
+            text = kind.text
             isFocused = true
-            if kind == .collection { EmojiCatalog.shared.load() }
+            if kind.isCollection { EmojiCatalog.shared.load() }
             #if DEBUG
             // Screenshot hook: `-debugOpenMenu newCollection -debugText "Typography"`
-            text = UserDefaults.standard.string(forKey: "debugText") ?? ""
+            if let debugText = UserDefaults.standard.string(forKey: "debugText") { text = debugText }
             #endif
         }
     }
@@ -168,7 +182,7 @@ struct CreateField: View {
 
     private func submit() {
         guard isReady else {
-            isRejected = kind == .webLink && !trimmed.isEmpty
+            isRejected = !kind.isCollection && !trimmed.isEmpty
             isFocused = true    // Return would leave the field
             return
         }

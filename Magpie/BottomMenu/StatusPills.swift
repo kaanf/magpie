@@ -25,43 +25,61 @@ struct HintPill: View {
     }
 }
 
-/// "Moved to Trash · Undo ⌘Z", for a few seconds.
+/// "Moved to Trash · Show ⌘3 · Undo ⌘Z", for a few seconds. Show is where people learn
+/// that the trash exists and which key opens it.
 struct LibraryNotice: View {
     let undo: LibraryUndo
+    /// ⌘3 works only while the library is not covered: over the viewer it is not named.
+    var showsTrashKey = true
+    /// Opens the trash; nil when it is already open.
+    let onShowTrash: (() -> Void)?
 
     var body: some View {
         ZStack {
             if let notice = undo.notice {
+                let showTrash = notice.isTrashing ? onShowTrash : nil
                 HStack(spacing: 14) {
                     Text(notice.text)
                         .foregroundStyle(MagpieTheme.onInverted)
-                    if notice.canUndo {
-                        Button { undo.undoLast() } label: {
-                            HStack(spacing: 8) {
-                                Text("Undo").fontWeight(.medium)
-                                Text("⌘Z").opacity(0.55)
+                    if notice.canUndo || showTrash != nil {
+                        HStack(spacing: 6) {
+                            if let showTrash {
+                                button("Show", key: showsTrashKey ? "⌘3" : nil, isMain: false, action: showTrash)
+                                    .accessibilityLabel("Show the trash")
                             }
-                            .foregroundStyle(MagpieTheme.inverted)
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(Capsule().fill(MagpieTheme.onInverted))
-                            .contentShape(Capsule())
+                            if notice.canUndo {
+                                button("Undo", key: "⌘Z", isMain: true) { undo.undoLast() }
+                            }
                         }
-                        .buttonStyle(.microAnimated)
-                        .focusable(false)
                     }
                 }
                 .font(.system(size: 14))
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.leading, 18)
-                .padding(.trailing, notice.canUndo ? 6 : 18)
+                .padding(.trailing, notice.canUndo || showTrash != nil ? 6 : 18)
                 .frame(height: FloatingMetrics.height)
                 .invertedSurface(Capsule())
                 .id(notice.id)
                 .transition(.opacity.combined(with: .offset(y: 6)))
             }
         }
+    }
+
+    private func button(_ title: String, key: String?, isMain: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).fontWeight(.medium)
+                if let key { Text(key).opacity(0.55) }
+            }
+            .foregroundStyle(isMain ? MagpieTheme.inverted : MagpieTheme.onInverted)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .background(Capsule().fill(MagpieTheme.onInverted.opacity(isMain ? 1 : 0.14)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.microAnimated)
+        .focusable(false)
     }
 }
 
@@ -72,6 +90,8 @@ struct FilterPill: View {
     let count: Int
     /// In the trash: takes everything shown back out.
     var onRestoreAll: (() -> Void)?
+    /// In the trash: deletes all of it, after a question.
+    var onEmpty: (() -> Void)?
     let onClear: () -> Void
 
     var body: some View {
@@ -86,6 +106,7 @@ struct FilterPill: View {
                 SmallPill(title: "Restore all", action: onRestoreAll)
                     .padding(.leading, 4)
             }
+            if let onEmpty { SmallPill(title: "Empty trash", action: onEmpty) }
             Button(action: onClear) {
                 MenuGlyph(icon: .close, size: 13)
                     .foregroundStyle(MagpieTheme.floatingIdle)

@@ -1212,7 +1212,8 @@ final class CardLayer: CALayer {
         if picked {
             let ring = self.ring ?? makeRing()
             ring.isHidden = false
-            CardFrame.around(radius: body.cornerRadius, dark: dark)?.apply(to: ring)
+            ring.cornerRadius = body.cornerRadius + CardStyle.frameReach
+            ring.borderColor = CardStyle.frame(dark: dark).cgColor
         } else {
             ring?.isHidden = true
         }
@@ -1222,6 +1223,8 @@ final class CardLayer: CALayer {
 
     private func makeRing() -> CALayer {
         let ring = CALayer()
+        ring.cornerCurve = .continuous
+        ring.borderWidth = CardStyle.frameWidth
         insertSublayer(ring, at: 0)
         self.ring = ring
         layoutRing()
@@ -1231,7 +1234,7 @@ final class CardLayer: CALayer {
     private func layoutRing() {
         guard let ring else { return }
         let rect = CGRect(origin: .zero, size: size)
-        ring.bounds = rect.insetBy(dx: -CardStyle.frameWidth, dy: -CardStyle.frameWidth)
+        ring.bounds = rect.insetBy(dx: -CardStyle.frameReach, dy: -CardStyle.frameReach)
         ring.position = CGPoint(x: rect.midX, y: rect.midY)
     }
 

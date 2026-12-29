@@ -131,15 +131,15 @@ enum DebugSeed {
     private static func existingImages() -> [SeedImage] {
         let root = FileManagerHelper.assetsDirectory
         let exts: Set<String> = ["jpg", "jpeg", "png", "webp", "heic", "gif", "tiff"]
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [] }
+        guard let enumerator = FileManager.default.enumerator(atPath: root.path) else { return [] }
         var result: [SeedImage] = []
-        for case let url as URL in enumerator where exts.contains(url.pathExtension.lowercased()) {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        // Paths inside the folder: cutting them from full ones went wrong behind a symlink (/tmp is /private/tmp).
+        for case let path as String in enumerator where exts.contains((path as NSString).pathExtension.lowercased()) {
+            guard let source = CGImageSourceCreateWithURL(root.appendingPathComponent(path) as CFURL, nil),
                   let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let w = props[kCGImagePropertyPixelWidth] as? Double,
                   let h = props[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { continue }
-            let relative = String(url.path.dropFirst(root.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            result.append(SeedImage(path: relative, width: w, height: h))
+            result.append(SeedImage(path: path, width: w, height: h))
         }
         return result.sorted { $0.path < $1.path }
     }

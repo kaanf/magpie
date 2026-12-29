@@ -51,7 +51,7 @@ struct LibrariesSettingsView: View {
             VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
                 StorageSection(library: activeLibrary)
                 SettingsGroup {
-                    SettingsRow(title: "Empty trash", subtitle: "In every library, checked when Magpie opens") {
+                    SettingsRow(title: "Empty trash automatically", subtitle: "In every library, checked when Offprint opens") {
                         PopUpMenu(title: Self.trashOptions.first { $0.1 == trashDays }?.0 ?? "Never", width: 148) {
                             ForEach(Self.trashOptions, id: \.1) { label, days in
                                 Button { trashDays = days } label: {
@@ -121,6 +121,7 @@ struct LibrariesSettingsView: View {
         overlays.question = Question(
             title: "Delete \(library.name)?",
             message: "Its \(summary.savesText) and \(summary.collectionsText) are removed for good. This can't be undone.",
+            pictures: LibraryPictures.latest(4, in: library.id, context: modelContext),
             confirm: "Delete"
         ) { delete(library) }
     }
@@ -219,7 +220,7 @@ private struct LibraryRow: View {
                     .foregroundStyle(ControlColor.ink)
                 Text("\(summary.savesText) in \(summary.collectionsText)")
                     .font(.system(size: 12))
-                    .foregroundStyle(ControlColor.muted)
+                    .foregroundStyle(MagpieTheme.floatingMuted)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -235,7 +236,7 @@ private struct LibraryRow: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(ControlColor.muted)
+                    .foregroundStyle(MagpieTheme.floatingMuted)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
             }
@@ -355,7 +356,7 @@ private struct StorageSection: View {
                         Circle().fill(part.color).frame(width: 8, height: 8)
                         Text("\(part.name) \(Self.text(part.bytes))")
                             .font(.system(size: 13))
-                            .foregroundStyle(ControlColor.muted)
+                            .foregroundStyle(MagpieTheme.floatingMuted)
                     }
                 }
             }

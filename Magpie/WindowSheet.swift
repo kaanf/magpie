@@ -2,7 +2,7 @@
 //  WindowSheet.swift
 //  Magpie
 //
-//  Dialogs: a card in the middle of the window, the page faded behind it, Esc
+//  Dialogs: a glass card in the middle of the window, the page a little paler, Esc
 //  or a click beside it closes. Replaces SwiftUI's `.sheet`, whose card and
 //  dimming macOS draws its own way.
 //
@@ -36,7 +36,6 @@ extension EnvironmentValues {
 
 private struct WindowSheetPresenter<Sheet: View>: ViewModifier {
     let isPresented: Bool
-    let scrim: Double
     let onDismiss: () -> Void
     @ViewBuilder let sheet: () -> Sheet
 
@@ -48,15 +47,19 @@ private struct WindowSheetPresenter<Sheet: View>: ViewModifier {
             .overlay {
                 ZStack {
                     if isPresented {
-                        MagpieTheme.scrim.opacity(scrim)
+                        // Light: a faded page leaves the glass nothing to blur.
+                        MagpieTheme.scrim.opacity(0.3)
                             .contentShape(Rectangle())
                             .onTapGesture(perform: onDismiss)
                             .transition(.opacity)
                         sheet()
                             .environment(\.sheetDismiss, SheetDismissAction(action: onDismiss))
-                            // Keeps off the edges of a small window.
-                            .padding(24)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                            // Keeps off the window's buttons, its edges and the bottom menu.
+                            .padding(.horizontal, 24)
+                            .padding(.top, 44)
+                            .padding(.bottom, FloatingMetrics.bottomMargin + FloatingMetrics.height + FloatingMetrics.gap)
+                            // No scale: the blur scales in jerks.
+                            .transition(.opacity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -99,22 +102,18 @@ extension View {
     ) -> some View {
         modifier(WindowSheetPresenter(
             isPresented: isPresented.wrappedValue,
-            scrim: 1,
             onDismiss: { isPresented.wrappedValue = false },
             sheet: content
         ))
     }
 
-    /// Item-driven variant of `windowSheet(isPresented:)`. A dialog with the
-    /// menus' blur needs a light `scrim`: a faded page leaves nothing to blur.
+    /// Item-driven variant of `windowSheet(isPresented:)`.
     func windowSheet<Item: Identifiable, Content: View>(
         item: Binding<Item?>,
-        scrim: Double = 1,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View {
         modifier(WindowSheetPresenter(
             isPresented: item.wrappedValue != nil,
-            scrim: scrim,
             onDismiss: { item.wrappedValue = nil },
             sheet: {
                 if let value = item.wrappedValue { content(value) }

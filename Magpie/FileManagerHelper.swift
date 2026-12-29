@@ -213,6 +213,27 @@ struct FileManagerHelper {
         saveImageData(data, baseName: baseName, ext: ext)
     }
 
+    /// Copies `source` to a place the user chose, over a file already there. That file is only
+    /// replaced once the copy is complete: if copying fails, it is still whole.
+    nonisolated static func copyReplacing(_ source: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: destination.path) else {
+            return try fm.copyItem(at: source, to: destination)
+        }
+        // On the same disk as the destination, so the swap is a rename.
+        let folder = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
+        defer { try? fm.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent(destination.lastPathComponent)
+        try fm.copyItem(at: source, to: copy)
+        _ = try fm.replaceItemAt(destination, withItemAt: copy, options: .usingNewMetadataOnly)
+    }
+
+    /// `copyReplacing` on a background thread.
+    @concurrent
+    nonisolated static func copyReplacingAsync(_ source: URL, to destination: URL) async throws {
+        try copyReplacing(source, to: destination)
+    }
+
     /// Reads a text file on a background thread (code snippets can be large).
     @concurrent
     nonisolated static func readTextAsync(at url: URL) async -> String? {
@@ -236,12 +257,18 @@ struct FileManagerHelper {
         return url.deletingPathExtension().lastPathComponent
     }
 
-    static func fileExists(relativePath: String) -> Bool {
-        let fileURL = absolutePath(for: relativePath)
-        return FileManager.default.fileExists(atPath: fileURL.path)
-    }
-
     // MARK: - Format & Dimensions
+
+    /// The app can show this file: `detectAssetType` calls anything unknown an image.
+    @concurrent
+    nonisolated static func isSupported(_ url: URL) async -> Bool {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), !isFolder.boolValue else { return false }
+        guard detectAssetType(for: url) == "image" else { return true }
+        // ImageIO can't read SVG, `ImageCache` can.
+        if url.pathExtension.lowercased() == "svg" { return true }
+        return CGImageSourceCreateWithURL(url as CFURL, nil).map { CGImageSourceGetCount($0) > 0 } ?? false
+    }
 
     nonisolated static func detectAssetType(for url: URL) -> String {
         let ext = url.pathExtension.lowercased()
@@ -316,11 +343,6 @@ struct FileManagerHelper {
             return nil
         }
         return (w, h)
-    }
-
-    /// Legacy convenience — use ImageCache.shared.fullImage instead for cached access.
-    static func loadImage(relativePath: String) -> NSImage? {
-        return ImageCache.shared.fullImage(for: relativePath)
     }
 }
 

@@ -164,12 +164,6 @@ extension MagpieTheme {
         adaptive(light: Color(white: 1 - white), dark: Color(white: white))
     }
 
-    /// Opaque floating panel: settings window, menus, inspector, toolbars.
-    static let panel = adaptive(
-        light: Color(red: 0.985, green: 0.985, blue: 0.98),
-        dark: Color(red: 0.11, green: 0.115, blue: 0.125)
-    )
-
     // Everything that floats over the cards (`floatingSurface`).
     /// Over the page while a menu or a window has the word.
     static let scrim = page.opacity(0.65)
@@ -187,7 +181,6 @@ extension MagpieTheme {
     static let floatingDivider = fg(0.10)
     /// Small buttons and chosen segments lying on a panel.
     static let raised = adaptive(light: .white, dark: Color.white.opacity(0.17))
-    static let floatingTrack = adaptive(light: Color(red: 220/255, green: 220/255, blue: 223/255), dark: Color.white.opacity(0.18))
 
     /// Tooltips, notices and the main button of a page.
     static let inverted = floatingInk
@@ -195,16 +188,6 @@ extension MagpieTheme {
 
     static let destructive = adaptive(light: Color(red: 193/255, green: 39/255, blue: 45/255),
                                       dark: Color(red: 1, green: 123/255, blue: 123/255))
-    /// Check of selected cards.
-    static let selection = adaptive(light: Color(nsColor: CardStyle.selection(dark: false)),
-                                    dark: Color(nsColor: CardStyle.selection(dark: true)))
-    /// Their frame.
-    static let selectionFrame = LinearGradient(
-        stops: zip(CardStyle.frameColors(dark: false), CardStyle.frameColors(dark: true)).map { light, dark in
-            Gradient.Stop(color: adaptive(light: Color(nsColor: light.color), dark: Color(nsColor: dark.color)), location: light.place)
-        },
-        startPoint: .bottomLeading, endPoint: .topTrailing
-    )
 }
 
 // MARK: - Elevation (shadows)

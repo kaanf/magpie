@@ -162,7 +162,7 @@ enum DesignLanguageExtractor {
         write the shared DESIGN LANGUAGE they imply, so a developer or AI agent can build a \
         new product that clearly belongs to the same visual family.
 
-        What Magpie already knows about the images (machine-extracted, may be imperfect):
+        What Offprint already knows about the images (machine-extracted, may be imperfect):
         \(perImage)
         Most frequent colours across the collection: \(common.isEmpty ? "unknown" : common)
 
