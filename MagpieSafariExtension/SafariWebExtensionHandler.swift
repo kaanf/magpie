@@ -21,7 +21,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         var reply: [String: Any] = ["ok": false]
         if action == "launchApp", let appURL = containingAppURL() {
             let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
+            // A save opens the app behind Safari; only "Open" brings it to the front.
+            config.activates = message?["activate"] as? Bool ?? true
             NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, _ in }
             reply = ["ok": true]
         }

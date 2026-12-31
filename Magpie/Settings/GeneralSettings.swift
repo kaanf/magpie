@@ -131,7 +131,7 @@ struct SafariExtensionRow: View {
         if !isEnabled { return "Safari can't save to Cumulus" }
         let error = BrowserExtensionBridge.shared.lastError
         if let error, error.contains("in use") { return "Another copy of the app is open. Quit it, then turn this off and on" }
-        return error ?? "Right-click any image and choose Save Image to Cumulus"
+        return error ?? "Press ⌥S on a page, or right-click any picture"
     }
 
     var body: some View {

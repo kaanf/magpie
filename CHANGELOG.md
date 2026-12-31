@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+#### 🧭 Safari
+- **The menu comes to the page.** Press the toolbar button or ⌥S: the same glass menu as in the app stands on the page.
+  Return saves the whole page; click pictures to save only those. It replaces the old popover.
+- **The largest picture.** If a page has a bigger version than the one it shows, that one is saved.
+- **Already saved?** The menu says when a page is in your library.
+- **Stays out of the way.** If Cumulus is closed, saving opens it behind Safari.
+
 ## [0.2.1] — 2026-12-29
 
 #### 🩹 Fixes

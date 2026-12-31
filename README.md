@@ -50,13 +50,13 @@ connect a provider in settings (openrouter, openai, anthropic, gemini, xai, deep
 
 ## save from safari
 
-cumulus comes with a safari extension. right click any image and choose **save image to cumulus**, then the collection it belongs in. right click a page or a link to save that instead. a little toast tells you where it went, with undo, and shows the tags when auto-tag is on.
+cumulus comes with a safari extension. press its toolbar button (or **⌥S**) and a small menu appears on the page. hit return to save the whole page, or click the pictures you want first. pick a collection, or leave the last one. a notice tells you where it went, with undo.
 
-the toolbar button shows every image on the page, so you can pick a few and save them together.
+you can also right click any picture and choose **save picture to cumulus**, then the collection it belongs in. right click a page or a link to save that instead.
 
-<p align="center"><img src="docs/safari-right-click.jpg" alt="right click menu in safari with save image to cumulus and a list of collections" width="49%"> <img src="docs/safari-toolbar.jpg" alt="the extension's popover in safari with three images picked" width="49%"></p>
+<p align="center"><img src="docs/safari-right-click.jpg" alt="right click menu in safari with a list of collections" width="49%"></p>
 
-it saves images behind a login too, since safari fetches them with your own session. if cumulus isn't running, the extension opens it.
+it saves images behind a login too, since safari fetches them with your own session. if cumulus isn't running, the extension opens it behind safari.
 
 turn it on in **safari › settings › extensions › cumulus**, or from cumulus's **settings › general › save from safari**.
 
@@ -88,7 +88,7 @@ Magpie/ContextPackExporter.swift      collection → context pack
 Magpie/MCPServer.swift                json-rpc / mcp tools, MCPLibraryService does the work
 Magpie/BrowserExtensionBridge.swift   where the safari extension talks to the app
 Magpie/AIClient.swift                 tags, variations and briefs from your provider
-MagpieSafariExtension/                the safari extension (manifest, menus, popover, toast)
+MagpieSafariExtension/                the safari extension (manifest, menus, the menu on the page)
 dmg/                                  installer background and the script that builds the dmg
 ```
 

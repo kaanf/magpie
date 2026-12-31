@@ -276,7 +276,15 @@ struct ContentView: View {
             DebugSeed.seedIfRequested(context: modelContext)
             // A test store must never receive Safari saves or MCP writes meant
             // for the real library: don't open the local ports at all.
-            if DebugSeed.storeDirectory != nil { return }
+            if DebugSeed.storeDirectory != nil {
+                #if DEBUG
+                if BrowserExtensionBridge.debugPort != nil {
+                    BrowserExtensionBridge.shared.configure(container: modelContext.container)
+                    BrowserExtensionBridge.shared.start()
+                }
+                #endif
+                return
+            }
             #endif
             TrashCleaner.runAtLaunch(context: modelContext)
             HTMLTitle.repairStoredTitles(in: modelContext)

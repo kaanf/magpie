@@ -1,35 +1,42 @@
 // Cumulus for Safari — background script.
 //
-// Builds the right-click menu ("Save Image to Cumulus" with a collection
-// submenu, "Save Page/Link to Cumulus"), runs saves, and drives the toast that
-// the content script draws on the page. Everything is sent to the running
-// Cumulus app over http://127.0.0.1 (see BrowserExtensionBridge.swift).
+// Opens the menu on the page (menu.js), builds the right-click menu and runs the
+// saves. Everything is sent to the running Cumulus app over http://127.0.0.1
+// (see BrowserExtensionBridge.swift).
 
 const API = "http://127.0.0.1:4320/ext";
+const NATIVE = "com.manath.magpie";
 const menus = browser.menus || browser.contextMenus;
 const UNSORTED = "Unsorted";
 const MAX_INLINE_BYTES = 40 * 1024 * 1024;
+const PAGE_SCRIPTS = ["pictures.js", "menu.js", "content.js"];
 
 // ---------------------------------------------------------------------------
-// Preferences (kept in extension storage)
+// What the extension remembers. Settings live in the app.
+//
+// recent: collections used last, newest first. places, theme, defaultPlace: the
+// app's last answer, so the menu opens at once and also while the app is closed.
 
-const DEFAULT_PREFS = { keepLink: true, autoTag: true, libraryID: null, recent: [], collections: [] };
+const DEFAULTS = { recent: [], places: [], theme: "system", defaultPlace: null, hintSeen: false };
 
-async function prefs() {
-  const stored = await browser.storage.local.get(Object.keys(DEFAULT_PREFS));
-  return { ...DEFAULT_PREFS, ...stored };
+async function memory() {
+  return { ...DEFAULTS, ...(await browser.storage.local.get(Object.keys(DEFAULTS))) };
 }
 
-async function setPrefs(patch) {
-  await browser.storage.local.set(patch);
+const remember = (patch) => browser.storage.local.set(patch);
+
+async function rememberPlace(name) {
+  const { recent } = await memory();
+  await remember({ recent: [name, ...recent.filter((n) => n !== name)].slice(0, 2) });
 }
 
-/// Remembers a collection as most recently used (max two shown in the menu).
-async function rememberCollection(name) {
-  const { recent } = await prefs();
-  const next = [name, ...recent.filter((n) => n !== name)].slice(0, 2);
-  await setPrefs({ recent: next });
+/// The last collection used that still exists, else the one new saves go to in the app.
+function currentPlace(m) {
+  const exists = (name) => name === UNSORTED || m.places.some((p) => p.name === name);
+  return [...m.recent, m.defaultPlace].find((name) => name && exists(name)) || UNSORTED;
 }
+
+const menuStatus = (m) => ({ places: m.places, theme: m.theme, place: currentPlace(m), hint: !m.hintSeen });
 
 // ---------------------------------------------------------------------------
 // Talking to the app
@@ -50,22 +57,22 @@ async function call(action, payload = {}) {
       body: JSON.stringify({ action, ...payload }),
     });
   } catch {
-    throw new AppError("Cumulus isn't running.", true);
+    throw new AppError("Cumulus isn't running", true);
   }
-  const json = await res.json().catch(() => ({ ok: false, error: `Cumulus answered ${res.status}.` }));
-  if (!json.ok) throw new AppError(json.error || "Something went wrong.");
+  const json = await res.json().catch(() => ({ ok: false, error: `Cumulus answered ${res.status}` }));
+  if (!json.ok) throw new AppError(json.error || "Something went wrong");
   return json;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/// Calls the app; if it isn't running, launches it and retries for a few seconds.
-async function api(action, payload = {}, { launch = true } = {}) {
+/// Calls the app; if it isn't running, opens it behind Safari and retries.
+async function api(action, payload = {}) {
   try {
     return await call(action, payload);
   } catch (err) {
-    if (!err.unreachable || !launch) throw err;
-    await launchApp();
+    if (!err.unreachable) throw err;
+    await openApp({ activate: false });
     for (let i = 0; i < 14; i++) {
       await sleep(700);
       try {
@@ -74,20 +81,74 @@ async function api(action, payload = {}, { launch = true } = {}) {
         if (!retryErr.unreachable) throw retryErr;
       }
     }
-    throw err;
+    throw new AppError("Cumulus did not open", true);
   }
 }
 
-async function launchApp() {
+async function openApp({ activate }) {
   try {
-    await browser.runtime.sendNativeMessage("com.manath.magpie", { action: "launchApp" });
+    const reply = await browser.runtime.sendNativeMessage(NATIVE, { action: "launchApp", activate });
+    return !!reply?.ok;
   } catch {
-    /* nothing more we can do; the caller reports "not running" */
+    return false;
   }
+}
+
+/// Asks the app what is new. Doesn't open it. Throws when it is closed.
+async function refresh(pageURL) {
+  const s = await call("status", { url: pageURL || null });
+  await remember({ places: s.places || [], theme: s.theme || "system", defaultPlace: s.defaultCollection || null });
+  return s;
 }
 
 // ---------------------------------------------------------------------------
-// Context menu
+// The menu on the page
+
+browser.action.onClicked.addListener((tab) => toggleMenu(tab));
+browser.commands?.onCommand.addListener(async (command, tab) => {
+  if (command !== "open-menu") return;
+  toggleMenu(tab || (await browser.tabs.query({ active: true, currentWindow: true }))[0]);
+});
+
+async function toggleMenu(tab) {
+  if (!tab) return;
+  const message = { type: "toggle", status: menuStatus(await memory()) };
+  let reply = await ask(tab.id, message);
+  if (!reply && (await inject(tab.id))) reply = await ask(tab.id, message);
+  if (!reply) return explainProtectedPage(tab.id);
+  if (!reply.open) return;
+  try {
+    const { savedOn } = await refresh(tab.url);
+    ask(tab.id, { type: "status", status: { ...menuStatus(await memory()), savedOn: savedOn || null } });
+  } catch {
+    /* the app is closed: what we remember is on the page already */
+  }
+}
+
+/// Pages that were open before the extension was turned on don't have the scripts yet.
+async function inject(tabId) {
+  try {
+    await browser.scripting.executeScript({ target: { tabId }, files: PAGE_SCRIPTS });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/// Safari's own pages take no scripts, so this one answer is a small popover.
+async function explainProtectedPage(tabId) {
+  try {
+    await browser.action.setPopup({ tabId, popup: "protected.html" });
+    await browser.action.openPopup();
+  } catch {
+    /* it opens on the next click instead */
+    return;
+  }
+  setTimeout(() => browser.action.setPopup({ tabId, popup: "" }).catch(() => {}), 500);
+}
+
+// ---------------------------------------------------------------------------
+// Right-click menu
 
 let rebuilding = Promise.resolve();
 
@@ -97,36 +158,23 @@ function rebuildMenus() {
 }
 
 async function buildMenus() {
-  let p = await prefs();
-  // Refresh the collection list from the app when it's up; keep the cached one otherwise.
-  try {
-    const status = await call("status", { libraryID: p.libraryID });
-    await setPrefs({ collections: status.collections, libraryID: status.libraryID });
-    p = await prefs();
-  } catch {
-    /* app closed — use the cached list */
-  }
+  await refresh().catch(() => {}); // the app is closed: use the remembered list
+  const m = await memory();
+  const current = currentPlace(m);
+  const names = [...m.places.map((p) => p.name), UNSORTED];
+  const recent = m.recent.filter((n) => names.includes(n));
 
   await menus.removeAll();
-  const last = p.recent[0] || UNSORTED;
-  const add = (props) => menus.create(props);
+  const add = (props) => menus.create({ contexts: ["image"], ...props });
+  const place = (name) =>
+    add({ id: `img:to:${name}`, parentId: "img", type: "checkbox", checked: name === current, title: name });
 
-  add({ id: "img", title: "Save Image to Cumulus", contexts: ["image"] });
-  const recent = p.recent.filter((n) => n === UNSORTED || p.collections.includes(n));
-  if (recent.length) {
-    add({ id: "img:hdr", parentId: "img", title: "Recent", enabled: false, contexts: ["image"] });
-    for (const name of recent) {
-      add({ id: `img:r:${name}`, parentId: "img", type: "checkbox", checked: name === last, title: name, contexts: ["image"] });
-    }
-    add({ id: "img:sep1", parentId: "img", type: "separator", contexts: ["image"] });
-  }
-  add({ id: `img:c:${UNSORTED}`, parentId: "img", type: "checkbox", checked: !recent.length && last === UNSORTED, title: UNSORTED, contexts: ["image"] });
-  for (const name of p.collections) {
-    if (recent.includes(name)) continue;
-    add({ id: `img:c:${name}`, parentId: "img", type: "checkbox", checked: false, title: name, contexts: ["image"] });
-  }
-  add({ id: "img:sep2", parentId: "img", type: "separator", contexts: ["image"] });
-  add({ id: "img:new", parentId: "img", title: "New Collection…", contexts: ["image"] });
+  add({ id: "img", title: "Save Picture to Cumulus" });
+  recent.forEach(place);
+  if (recent.length) add({ id: "img:line1", parentId: "img", type: "separator" });
+  names.filter((n) => !recent.includes(n)).forEach(place);
+  add({ id: "img:line2", parentId: "img", type: "separator" });
+  add({ id: "img:new", parentId: "img", title: "New Collection…" });
 
   add({ id: "page", title: "Save Page to Cumulus", contexts: ["page"] });
   add({ id: "link", title: "Save Link to Cumulus", contexts: ["link"] });
@@ -134,107 +182,96 @@ async function buildMenus() {
 
 menus.onClicked.addListener(async (info, tab) => {
   const id = String(info.menuItemId);
-  const tabId = tab && tab.id;
-  try {
-    if (id.startsWith("img:r:") || id.startsWith("img:c:")) {
-      await saveImageFromMenu(info, tab, id.slice(6));
-    } else if (id === "img:new") {
-      const name = await ask(tabId, { type: "prompt", message: "New collection name" });
-      if (!name || !name.trim()) return;
-      await api("createCollection", { name: name.trim(), libraryID: (await prefs()).libraryID });
-      await saveImageFromMenu(info, tab, name.trim());
-    } else if (id === "page") {
-      await savePage(tab.url, tab.title, tabId);
-    } else if (id === "link") {
-      await savePage(info.linkUrl, info.linkText || null, tabId);
-    }
-  } catch (err) {
-    toast(tabId, { state: "error", title: "Couldn't save", subtitle: err.message, unreachable: !!err.unreachable });
-  } finally {
-    rebuildMenus();
+  const tabId = tab?.id;
+  const m = await memory();
+  const page = { url: info.pageUrl || tab?.url, title: tab?.title || "" };
+
+  if (id === "img:new") {
+    const message = { type: "newCollection", status: menuStatus(m), src: info.srcUrl || null };
+    if (!(await ask(tabId, message)) && (await inject(tabId))) await ask(tabId, message);
+  } else if (id.startsWith("img:to:")) {
+    const picture = (await ask(tabId, { type: "clicked", src: info.srcUrl || null })) || { src: info.srcUrl, alt: "" };
+    await save({ items: [picture], page, place: id.slice(7) }, tabId);
+  } else if (id === "page") {
+    await save({ items: null, page, place: currentPlace(m) }, tabId);
+  } else if (id === "link") {
+    await save({ items: null, page: { url: info.linkUrl, title: info.linkText || "" }, place: currentPlace(m), isLink: true }, tabId);
   }
 });
 
 // ---------------------------------------------------------------------------
 // Saving
 
-async function saveImageFromMenu(info, tab, collection) {
-  const tabId = tab && tab.id;
-  const target = (await ask(tabId, { type: "lastTarget" })) || {};
-  const src = info.srcUrl || target.src;
-  if (!src) throw new AppError("No image found under the cursor.");
+const stopped = new Set();
 
-  toast(tabId, { state: "saving", title: "Saving to Cumulus…", thumb: src });
-  const result = await saveOne({ src, alt: target.alt, pageURL: info.pageUrl || tab.url, pageTitle: tab.title, collection, tabId });
-  await rememberCollection(collection);
-  await announceSaved(tabId, [result], collection, src);
-}
+/// Runs one save from start to notice. `items`: pictures; null for the page itself.
+async function save({ run = `${Date.now()}`, items, page, place, isLink = false }, tabId) {
+  const collection = place === UNSORTED ? null : place;
+  const total = items?.length || 0;
+  const saved = [];
+  const failed = [];
+  let error = null;
 
-/// Saves one image; returns the app's answer ({ id, title, tagging }).
-async function saveOne({ src, alt, pageURL, pageTitle, collection, tabId }) {
-  const p = await prefs();
-  const bytes = await imageBytes(src, tabId);
-  return api("saveImage", {
-    ...bytes,
-    src,
-    alt: alt || "",
-    pageURL: pageURL || "",
-    pageTitle: pageTitle || "",
-    collection: collection === UNSORTED ? null : collection,
-    libraryID: p.libraryID,
-    keepLink: p.keepLink,
-    autoTag: p.autoTag,
-  });
-}
-
-async function announceSaved(tabId, results, collection, thumb) {
-  const ids = results.map((r) => r.id);
-  const where = collection === UNSORTED ? "Unsorted" : collection;
-  const title = results.length === 1 ? `Saved to ${where}` : `Saved ${results.length} images to ${where}`;
-  const tagging = results.length === 1 && results[0].tagging;
-  toast(tabId, { state: "saved", title, subtitle: tagging ? "Tagging…" : results[0].subtitle || "", thumb, ids });
-
-  if (tagging) {
+  for (let i = 0; i < Math.max(total, 1); i++) {
+    if (stopped.has(run)) break;
+    tell(tabId, { type: "saving", run, total, done: i });
     try {
-      const { tags } = await call("awaitTags", { id: ids[0] });
-      toast(tabId, { state: "update", subtitle: tags.length ? `Tagged: ${tags.slice(0, 4).join(", ")}` : "" });
-    } catch {
-      toast(tabId, { state: "update", subtitle: "" });
+      saved.push(items ? await savePicture(items[i], page, collection, tabId) : await savePage(page, collection));
+    } catch (err) {
+      error = err;
+      // Nothing else will get through either.
+      failed.push(...(err.unreachable && items ? items.slice(i) : items ? [items[i]] : []));
+      if (err.unreachable) break;
     }
+  }
+  stopped.delete(run);
+
+  if (saved.length) {
+    await rememberPlace(place);
+    await rebuildMenus(); // also brings the cover of a new collection
+  }
+  const { places } = await memory();
+  const notice = { type: "notice", run, places };
+  const ids = saved.map((s) => s.id);
+
+  if (error) {
+    const retry = { items: items && failed, page, place, isLink };
+    const text = total > 1 && !error.unreachable ? `${failed.length} of ${total} pictures could not be saved` : error.message;
+    tell(tabId, { ...notice, text, retry });
+  } else if (!saved.length) {
+    tell(tabId, { ...notice, text: "Nothing was saved", brief: true });
+  } else {
+    const what = !items ? (isLink ? "Link" : "Page") : ids.length === 1 ? "Picture" : `${ids.length} pictures`;
+    tell(tabId, { ...notice, text: `${what} saved to ${place}`, place, ids });
   }
 }
 
-async function savePage(url, title, tabId) {
-  if (!url || !/^https?:/i.test(url)) throw new AppError("Only web pages (http/https) can be saved.");
-  const p = await prefs();
-  const collection = p.recent[0] || UNSORTED;
-  toast(tabId, { state: "saving", title: "Saving page to Cumulus…" });
-  const result = await api("savePage", {
-    url,
-    title: title || null,
-    collection: collection === UNSORTED ? null : collection,
-    libraryID: p.libraryID,
-  });
-  const where = collection === UNSORTED ? "Unsorted" : collection;
-  toast(tabId, { state: "saved", title: `Saved to ${where}`, subtitle: result.title || url, ids: [result.id], icon: "link" });
+async function savePage({ url, title }, collection) {
+  if (!/^https?:/i.test(url || "")) throw new AppError("Only web pages can be saved");
+  return api("savePage", { url, title: title || null, collection });
 }
 
-/// Gets the image bytes with the browser's own cookies/session, so images
-/// behind a login still save. Falls back to letting the app download the URL.
-async function imageBytes(src, tabId) {
+async function savePicture({ src, fallback, alt }, page, collection, tabId) {
+  if (!src) throw new AppError("There is no picture here");
+  let used = src;
+  let bytes = await pictureBytes(src, tabId);
+  if (!bytes.dataBase64 && fallback) {
+    const shown = await pictureBytes(fallback, tabId);
+    if (shown.dataBase64) [used, bytes] = [fallback, shown];
+  }
+  return api("saveImage", { ...bytes, src: used, alt: alt || "", pageURL: page.url || "", pageTitle: page.title || "", collection });
+}
+
+/// Gets the picture with the browser's own cookies/session, so pictures behind a
+/// login still save. Empty when that fails: then the app downloads the address.
+async function pictureBytes(src, tabId) {
   try {
-    if (src.startsWith("data:")) {
-      const m = src.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
-      if (m && m[2]) return { dataBase64: m[3], mime: m[1] || "image/png" };
-      return {};
-    }
-    if (src.startsWith("blob:")) {
-      return (await ask(tabId, { type: "readBlob", src })) || {};
-    }
+    if (src.startsWith("blob:")) return (await ask(tabId, { type: "readBlob", src })) || {};
     const res = await fetch(src, { credentials: "include" });
     if (!res.ok) return {};
     const blob = await res.blob();
-    if (!blob.size || blob.size > MAX_INLINE_BYTES) return {};
+    // A login or error page instead of the picture.
+    if (!blob.size || blob.size > MAX_INLINE_BYTES || blob.type.startsWith("text/html")) return {};
     return { dataBase64: await toBase64(blob), mime: blob.type || "" };
   } catch {
     return {};
@@ -251,93 +288,53 @@ async function toBase64(blob) {
   return btoa(binary);
 }
 
-// ---------------------------------------------------------------------------
-// Content-script helpers
+async function undo(ids, tabId) {
+  try {
+    await call("undo", { ids });
+    tell(tabId, { type: "notice", text: "Moved to Trash", brief: true });
+  } catch (err) {
+    tell(tabId, { type: "notice", text: err.message });
+  }
+}
 
+// ---------------------------------------------------------------------------
+// Messages to and from the page
+
+/// null when nobody is there to answer.
 async function ask(tabId, message) {
   if (tabId == null) return null;
   try {
-    return await browser.tabs.sendMessage(tabId, message);
+    return (await browser.tabs.sendMessage(tabId, message)) ?? null;
   } catch {
     return null;
   }
 }
 
-function toast(tabId, payload) {
-  if (tabId == null) return;
-  browser.tabs.sendMessage(tabId, { type: "toast", ...payload }).catch(() => {});
-}
-
-// ---------------------------------------------------------------------------
-// Messages from the popup and the toast
+const tell = (tabId, message) => void ask(tabId, message);
 
 browser.runtime.onMessage.addListener((msg, sender) => {
-  switch (msg && msg.type) {
-    case "status":
-      return popupStatus();
-    case "setPrefs":
-      return setPrefs(msg.prefs).then(() => rebuildMenus()).then(() => ({ ok: true }));
-    case "saveMany":
-      saveMany(msg).catch(() => {});
-      return Promise.resolve({ ok: true });
-    case "savePageFromPopup":
-      savePage(msg.url, msg.title, msg.tabId).catch((err) =>
-        toast(msg.tabId, { state: "error", title: "Couldn't save", subtitle: err.message, unreachable: !!err.unreachable })
-      );
-      return Promise.resolve({ ok: true });
+  const tabId = sender.tab?.id;
+  switch (msg?.type) {
+    case "save":
+      save(msg, tabId);
+      break;
+    case "stop":
+      stopped.add(msg.run);
+      break;
     case "undo":
-      return api("undo", { ids: msg.ids }, { launch: false })
-        .then(() => {
-          toast(sender.tab && sender.tab.id, { state: "undone", title: "Removed from Cumulus" });
-          return { ok: true };
-        })
-        .catch((err) => ({ ok: false, error: err.message }));
+      undo(msg.ids, tabId);
+      break;
     case "open":
-      return api("open", { id: (msg.ids || [])[0] || null }).catch(() => ({ ok: false }));
-    case "launch":
-      return launchApp().then(() => ({ ok: true }));
+      openApp({ activate: true }).then((opened) => opened || call("open").catch(() => {}));
+      break;
+    case "hintSeen":
+      remember({ hintSeen: true });
+      break;
     default:
       return undefined;
   }
+  return Promise.resolve({ ok: true });
 });
-
-async function popupStatus() {
-  const p = await prefs();
-  try {
-    const status = await call("status", { libraryID: p.libraryID });
-    await setPrefs({ collections: status.collections, libraryID: status.libraryID });
-    return { running: true, ...status, prefs: await prefs() };
-  } catch (err) {
-    return { running: false, error: err.message, prefs: p };
-  }
-}
-
-/// Saves the images picked in the toolbar popup, one after another, so it keeps
-/// going after the popup closes.
-async function saveMany({ items, collection, tabId, pageURL, pageTitle }) {
-  const results = [];
-  let failed = 0;
-  for (let i = 0; i < items.length; i++) {
-    toast(tabId, { state: "saving", title: `Saving ${i + 1} of ${items.length}…`, thumb: items[i].src });
-    try {
-      results.push(await saveOne({ ...items[i], pageURL, pageTitle, collection, tabId }));
-    } catch (err) {
-      failed++;
-      if (err.unreachable) {
-        toast(tabId, { state: "error", title: "Couldn't save", subtitle: err.message, unreachable: true });
-        return;
-      }
-    }
-  }
-  await rememberCollection(collection);
-  rebuildMenus();
-  if (!results.length) {
-    toast(tabId, { state: "error", title: "Couldn't save", subtitle: "None of the images could be saved." });
-    return;
-  }
-  if (failed) results[0].subtitle = `${failed} couldn't be saved`;
-  await announceSaved(tabId, results, collection, items[0].src);
-}
 
 // ---------------------------------------------------------------------------
 // Keep the menu fresh

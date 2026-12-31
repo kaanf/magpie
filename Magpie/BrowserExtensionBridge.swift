@@ -26,7 +26,13 @@ final class BrowserExtensionBridge {
     static let shared = BrowserExtensionBridge()
 
     static let enabledKey = "safariExtensionEnabled"
+    #if DEBUG
+    /// `-debugBridgePort 4399`: the bridge of a test store, next to the real app.
+    static let debugPort = UInt16(exactly: UserDefaults.standard.integer(forKey: "debugBridgePort")).flatMap { $0 > 0 ? $0 : nil }
+    static let port: UInt16 = debugPort ?? 4320
+    #else
     static let port: UInt16 = 4320
+    #endif
     static let extensionBundleID = "com.manath.magpie.SafariExtension"
 
     private(set) var isRunning = false
@@ -35,8 +41,8 @@ final class BrowserExtensionBridge {
     private var container: ModelContainer?
     private var server: MCPHTTPServer?
     private var service: MCPLibraryService?
-    /// Running auto-tag jobs, so the extension can wait for the tags to show them.
-    private var tagJobs: [UUID: Task<[String], Never>] = [:]
+    /// Collection covers for the extension's list (JPEG, base64), by file.
+    private var covers: [String: String] = [:]
 
     private init() {}
 
@@ -142,12 +148,12 @@ final class BrowserExtensionBridge {
         var pageTitle: String?
         var keepLink: Bool?
         var autoTag: Bool?
-        // savePage
+        // savePage; in status: the page the menu stands on
         var url: String?
         var title: String?
         // createCollection
         var name: String?
-        // awaitTags / undo / open
+        // undo
         var id: String?
         var ids: [String]?
     }
@@ -181,16 +187,7 @@ final class BrowserExtensionBridge {
 
         switch r.action {
         case "status":
-            let libraries = service.listLibraries()
-            return [
-                "ok": true,
-                "app": "Cumulus",
-                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-                "libraryID": libraryID?.uuidString ?? libraries.first(where: \.isActive)?.id ?? "",
-                "libraries": libraries.map { ["id": $0.id, "name": $0.name] },
-                "collections": service.listCollections(libraryID: libraryID).map(\.name),
-                "autoTagAvailable": Self.autoTagAvailable,
-            ]
+            return await status(libraryID: libraryID ?? LibraryManager.activeLibraryID, pageURL: r.url, ctx: ctx)
 
         case "createCollection":
             let col = try service.createCollection(name: r.name ?? "", libraryID: libraryID)
@@ -204,14 +201,6 @@ final class BrowserExtensionBridge {
                                                      collection: r.collection, notes: "", tags: [],
                                                      libraryID: libraryID)
             return ["ok": true, "id": asset.id, "title": asset.title]
-
-        case "awaitTags":
-            guard let raw = r.id, let id = UUID(uuidString: raw), let job = tagJobs[id] else {
-                return ["ok": true, "tags": [String]()]
-            }
-            let tags = await job.value
-            tagJobs[id] = nil
-            return ["ok": true, "tags": tags]
 
         case "undo":
             let ids = Set((r.ids ?? [r.id].compactMap { $0 }).compactMap(UUID.init(uuidString:)))
@@ -230,6 +219,62 @@ final class BrowserExtensionBridge {
         default:
             throw MCPServiceError.badInput("Unknown action \(r.action).")
         }
+    }
+
+    /// What the menu on the page needs: the collections with their covers, the theme,
+    /// where new saves go, and whether this page is in the library already.
+    private func status(libraryID: UUID?, pageURL: String?, ctx: ModelContext) async -> [String: Any] {
+        let collections = ((try? ctx.fetch(FetchDescriptor<AssetCollection>())) ?? [])
+            .filter { $0.libraryID == libraryID }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let saves = ((try? ctx.fetch(FetchDescriptor<AssetItem>(sortBy: [SortDescriptor(\.dateAdded, order: .reverse)]))) ?? [])
+            .filter { $0.libraryID == libraryID && !$0.isTrash }
+
+        // Read everything from the models before the first wait: they can change meanwhile.
+        let places = collections.map { collection in
+            (name: collection.name, emoji: collection.emoji,
+             path: collection.emoji == nil ? saves.first { $0.hasPicture && $0.inCollection(collection.name) }?.relativeFilePath : nil)
+        }
+        let defaultID = UserDefaults.standard.string(forKey: NewSaves.collectionKey(for: libraryID))
+        var answer: [String: Any] = ["ok": true, "theme": ThemeStore.shared.mode.rawValue]
+        answer["defaultCollection"] = collections.first { $0.id.uuidString == defaultID }?.name
+        if let page = pageURL.map(Self.withoutFragment), !page.isEmpty,
+           let saved = saves.first(where: { $0.assetType == .webLink && Self.withoutFragment($0.sourceURL) == page }) {
+            answer["savedOn"] = Self.day(saved.dateAdded)
+        }
+
+        var list: [[String: String]] = []
+        for place in places {
+            var entry = ["name": place.name]
+            entry["emoji"] = place.emoji
+            if let path = place.path { entry["cover"] = await cover(path) }
+            list.append(entry)
+        }
+        answer["places"] = list
+        return answer
+    }
+
+    /// 60 px: a 20 pt circle on a 2x screen, with a little to spare.
+    private func cover(_ path: String) async -> String? {
+        if let ready = covers[path] { return ready }
+        guard let image = await ImageCache.shared.thumbnail(for: path, maxSize: 200),
+              let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let canvas = CGContext(data: nil, width: 60, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        let scale = 60 / CGFloat(min(source.width, source.height))
+        let size = CGSize(width: CGFloat(source.width) * scale, height: CGFloat(source.height) * scale)
+        canvas.setFillColor(gray: 0.93, alpha: 1)   // under a transparent cutout
+        canvas.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        canvas.interpolationQuality = .high
+        canvas.draw(source, in: CGRect(x: (60 - size.width) / 2, y: (60 - size.height) / 2, width: size.width, height: size.height))
+        guard let small = canvas.makeImage(),
+              let jpeg = NSBitmapImageRep(cgImage: small).representation(using: .jpeg, properties: [.compressionFactor: 0.8])
+        else { return nil }
+        let encoded = jpeg.base64EncodedString()
+        covers[path] = encoded
+        return encoded
     }
 
     private func saveImage(_ r: Request, libraryID: UUID?, service: MCPLibraryService) async throws -> [String: Any] {
@@ -258,18 +303,15 @@ final class BrowserExtensionBridge {
             referer: r.pageURL
         )
 
-        var tagging = false
         if r.autoTag ?? true, Self.autoTagAvailable, asset.type == "image" || asset.type == "gif",
            let id = UUID(uuidString: asset.id), let item = findAsset(id) {
-            tagging = true
-            tagJobs[id] = Task { @MainActor in
-                guard let tags = try? await AIClient.suggestTags(for: item) else { return [] }
+            Task { @MainActor in
+                guard let tags = try? await AIClient.suggestTags(for: item), item.modelContext != nil else { return }
                 for tag in tags where !item.tags.contains(tag) { item.tags.append(tag) }
                 try? item.modelContext?.save()
-                return tags
             }
         }
-        return ["ok": true, "id": asset.id, "title": asset.title, "tagging": tagging]
+        return ["ok": true, "id": asset.id, "title": asset.title]
     }
 
     // MARK: - Helpers
@@ -288,6 +330,18 @@ final class BrowserExtensionBridge {
 
     private func findAsset(_ id: UUID) -> AssetItem? {
         ((try? container?.mainContext.fetch(FetchDescriptor<AssetItem>())) ?? nil)?.first { $0.id == id }
+    }
+
+    private static func withoutFragment(_ url: String) -> String {
+        String(url.prefix { $0 != "#" })
+    }
+
+    /// "today", "28 December", or with the year when it was another one.
+    private static func day(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "today" }
+        let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+        let format = Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide)
+        return date.formatted(isThisYear ? format : format.year())
     }
 
     private func nonEmpty(_ s: String?) -> String? {
