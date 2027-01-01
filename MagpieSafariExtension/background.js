@@ -9,7 +9,8 @@ const NATIVE = "com.manath.magpie";
 const menus = browser.menus || browser.contextMenus;
 const UNSORTED = "Unsorted";
 const MAX_INLINE_BYTES = 40 * 1024 * 1024;
-const PAGE_SCRIPTS = ["pictures.js", "menu.js", "content.js"];
+const MAX_ANIMATED_BYTES = 12 * 1024 * 1024;
+const PAGE_SCRIPTS = ["pictures.js", "cushion.js", "menu.js", "content.js"];
 
 // ---------------------------------------------------------------------------
 // What the extension remembers. Settings live in the app.
@@ -165,16 +166,17 @@ async function buildMenus() {
   const recent = m.recent.filter((n) => names.includes(n));
 
   await menus.removeAll();
-  const add = (props) => menus.create({ contexts: ["image"], ...props });
-  const place = (name) =>
-    add({ id: `img:to:${name}`, parentId: "img", type: "checkbox", checked: name === current, title: name });
-
-  add({ id: "img", title: "Save Picture to Cumulus" });
-  recent.forEach(place);
-  if (recent.length) add({ id: "img:line1", parentId: "img", type: "separator" });
-  names.filter((n) => !recent.includes(n)).forEach(place);
-  add({ id: "img:line2", parentId: "img", type: "separator" });
-  add({ id: "img:new", parentId: "img", title: "New Collection…" });
+  const add = (props) => menus.create(props);
+  for (const [kind, context, title] of [["img", "image", "Save Picture to Cumulus"], ["vid", "video", "Save Video to Cumulus"]]) {
+    const row = (props) => add({ contexts: [context], parentId: kind, ...props });
+    const place = (name) => row({ id: `${kind}:to:${name}`, type: "checkbox", checked: name === current, title: name });
+    add({ id: kind, contexts: [context], title });
+    recent.forEach(place);
+    if (recent.length) row({ id: `${kind}:line1`, type: "separator" });
+    names.filter((n) => !recent.includes(n)).forEach(place);
+    row({ id: `${kind}:line2`, type: "separator" });
+    row({ id: `${kind}:new`, title: "New Collection…" });
+  }
 
   add({ id: "page", title: "Save Page to Cumulus", contexts: ["page"] });
   add({ id: "link", title: "Save Link to Cumulus", contexts: ["link"] });
@@ -186,11 +188,15 @@ menus.onClicked.addListener(async (info, tab) => {
   const m = await memory();
   const page = { url: info.pageUrl || tab?.url, title: tab?.title || "" };
 
-  if (id === "img:new") {
-    const message = { type: "newCollection", status: menuStatus(m), src: info.srcUrl || null };
+  const src = info.srcUrl || null;
+  const isVideo = id.startsWith("vid:");
+
+  if (id === "img:new" || id === "vid:new") {
+    const message = { type: "newCollection", status: menuStatus(m), src, isVideo };
     if (!(await ask(tabId, message)) && (await inject(tabId))) await ask(tabId, message);
-  } else if (id.startsWith("img:to:")) {
-    const picture = (await ask(tabId, { type: "clicked", src: info.srcUrl || null })) || { src: info.srcUrl, alt: "" };
+  } else if (id.startsWith("img:to:") || id.startsWith("vid:to:")) {
+    const unknown = isVideo ? { isVideo, alt: "", sources: /^https?:/i.test(src || "") ? [src] : [] } : { src, alt: "" };
+    const picture = (await ask(tabId, { type: "clicked", src, isVideo })) || unknown;
     await save({ items: [picture], page, place: id.slice(7) }, tabId);
   } else if (id === "page") {
     await save({ items: null, page, place: currentPlace(m) }, tabId);
@@ -214,10 +220,15 @@ async function save({ run = `${Date.now()}`, items, page, place, isLink = false 
 
   for (let i = 0; i < Math.max(total, 1); i++) {
     if (stopped.has(run)) break;
-    tell(tabId, { type: "saving", run, total, done: i });
+    const isVideo = !!items?.[i].isVideo;
+    const progress = (part) => tell(tabId, { type: "saving", run, total, done: i, isVideo, progress: part });
+    progress(0);
     try {
-      saved.push(items ? await savePicture(items[i], page, collection, tabId) : await savePage(page, collection));
+      saved.push(!items ? await savePage(page, collection)
+        : isVideo ? await saveVideo(items[i], page, collection, run, progress)
+        : await savePicture(items[i], page, collection, tabId));
     } catch (err) {
+      if (err === STOPPED) break;
       error = err;
       // Nothing else will get through either.
       failed.push(...(err.unreachable && items ? items.slice(i) : items ? [items[i]] : []));
@@ -236,14 +247,22 @@ async function save({ run = `${Date.now()}`, items, page, place, isLink = false 
 
   if (error) {
     const retry = { items: items && failed, page, place, isLink };
-    const text = total > 1 && !error.unreachable ? `${failed.length} of ${total} pictures could not be saved` : error.message;
+    const text = total > 1 && !error.unreachable ? `${failed.length} of ${total} could not be saved` : error.message;
     tell(tabId, { ...notice, text, retry });
   } else if (!saved.length) {
     tell(tabId, { ...notice, text: "Nothing was saved", brief: true });
   } else {
-    const what = !items ? (isLink ? "Link" : "Page") : ids.length === 1 ? "Picture" : `${ids.length} pictures`;
+    const what = !items ? (isLink ? "Link" : "Page") : savedWhat(ids.length, items);
     tell(tabId, { ...notice, text: `${what} saved to ${place}`, place, ids });
   }
+}
+
+/// "Picture", "2 videos", or "3 saves" when there are both.
+function savedWhat(n, items) {
+  const videos = items.filter((i) => i.isVideo).length;
+  if (n === 1 && items.length === 1) return videos ? "Video" : "Picture";
+  const word = videos === items.length ? "video" : videos ? "save" : "picture";
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
 async function savePage({ url, title }, collection) {
@@ -251,30 +270,65 @@ async function savePage({ url, title }, collection) {
   return api("savePage", { url, title: title || null, collection });
 }
 
-async function savePicture({ src, fallback, alt }, page, collection, tabId) {
+/// Tries every file the picture may have and saves the largest.
+async function savePicture({ src, fallbacks = [], alt }, page, collection, tabId) {
   if (!src) throw new AppError("There is no picture here");
-  let used = src;
-  let bytes = await pictureBytes(src, tabId);
-  if (!bytes.dataBase64 && fallback) {
-    const shown = await pictureBytes(fallback, tabId);
-    if (shown.dataBase64) [used, bytes] = [fallback, shown];
-  }
+  const found = await Promise.all([src, ...fallbacks].map(async (address) => ({ address, blob: await pictureBlob(address, tabId) })));
+  const files = found.filter((f) => f.blob);
+  if (files.length > 1) await Promise.all(files.map(async (f) => (f.area = await pixels(f.blob))));
+  const best = files.reduce((a, b) => (a && (a.area || 0) >= (b.area || 0) ? a : b), null);
+  // The last one is on the page, so it exists; the others are guesses.
+  const used = best?.address || found.at(-1).address;
+  const bytes = best ? { dataBase64: await toBase64(best.blob), mime: best.blob.type || "" } : {};
   return api("saveImage", { ...bytes, src: used, alt: alt || "", pageURL: page.url || "", pageTitle: page.title || "", collection });
 }
 
-/// Gets the picture with the browser's own cookies/session, so pictures behind a
-/// login still save. Empty when that fails: then the app downloads the address.
-async function pictureBytes(src, tabId) {
+async function pixels(blob) {
   try {
-    if (src.startsWith("blob:")) return (await ask(tabId, { type: "readBlob", src })) || {};
+    const bitmap = await createImageBitmap(blob);
+    const area = bitmap.width * bitmap.height;
+    bitmap.close();
+    return area;
+  } catch {
+    return 0;
+  }
+}
+
+const STOPPED = Symbol("stopped");
+
+/// The app downloads the video: it can take minutes. Asking how far it is also
+/// keeps Safari from putting this script to sleep.
+async function saveVideo({ sources, duration, alt }, page, collection, run, progress) {
+  if (!sources?.length) throw new AppError("Play the video for a moment, then try again");
+  const { job } = await api("saveVideo", { sources, duration: duration || null, alt: alt || "", pageURL: page.url || "", pageTitle: page.title || "", collection });
+  for (;;) {
+    await sleep(500);
+    if (stopped.has(run)) {
+      await call("stopVideo", { id: job }).catch(() => {});
+      throw STOPPED;
+    }
+    const answer = await call("videoJob", { id: job });
+    if (answer.id) return answer;
+    progress(answer.progress);
+  }
+}
+
+/// Gets the picture with the browser's own cookies/session, so pictures behind a
+/// login still save. null when that fails: then the app downloads the address.
+async function pictureBlob(src, tabId) {
+  try {
+    if (src.startsWith("blob:")) {
+      const { dataBase64, mime } = (await ask(tabId, { type: "readBlob", src })) || {};
+      return dataBase64 ? new Blob([Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0))], { type: mime }) : null;
+    }
     const res = await fetch(src, { credentials: "include" });
-    if (!res.ok) return {};
+    if (!res.ok || Number(res.headers.get("content-length")) > MAX_INLINE_BYTES) return null;
     const blob = await res.blob();
     // A login or error page instead of the picture.
-    if (!blob.size || blob.size > MAX_INLINE_BYTES || blob.type.startsWith("text/html")) return {};
-    return { dataBase64: await toBase64(blob), mime: blob.type || "" };
+    if (!blob.size || blob.size > MAX_INLINE_BYTES || /^(text\/|image\/svg)/.test(blob.type)) return null;
+    return blob;
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -318,6 +372,9 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     case "save":
       save(msg, tabId);
       break;
+    case "pixels": // for the animation of a chosen picture (cushion.js)
+      return pictureBlob(msg.src, tabId).then(async (blob) =>
+        blob && blob.size <= MAX_ANIMATED_BYTES ? { dataBase64: await toBase64(blob), mime: blob.type || "" } : {});
     case "stop":
       stopped.add(msg.run);
       break;

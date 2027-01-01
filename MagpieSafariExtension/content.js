@@ -17,9 +17,10 @@
   }, true);
 
   /// The right-clicked picture; Safari's own answer wins if they differ.
-  function clicked(src) {
+  function clicked(src, isVideo) {
     if (target && (!src || src === target.key || src === target.src)) return target;
-    return src ? { el: null, key: src, src, fallback: null, alt: "" } : null;
+    if (isVideo) return target?.isVideo ? target : null;
+    return src ? { el: null, key: src, ...Pictures.files(src), alt: "" } : null;
   }
 
   browser.runtime.onMessage.addListener((msg) => {
@@ -30,11 +31,11 @@
         Menu.update(msg.status);
         return Promise.resolve(true);
       case "newCollection":
-        Menu.open(msg.status, { naming: true, picture: clicked(msg.src) });
+        Menu.open(msg.status, { naming: true, picture: clicked(msg.src, msg.isVideo) });
         return Promise.resolve(true);
       case "clicked": {
-        const picture = clicked(msg.src);
-        return Promise.resolve(picture && { src: picture.src, fallback: picture.fallback, alt: picture.alt });
+        const picture = clicked(msg.src, msg.isVideo);
+        return Promise.resolve(picture && Pictures.request(picture));
       }
       case "saving":
         Menu.showSaving(msg);

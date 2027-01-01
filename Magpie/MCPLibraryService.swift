@@ -560,7 +560,8 @@ final class MCPLibraryService {
         request.timeoutInterval = 20
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         if let referer { request.setValue(referer, forHTTPHeaderField: "Referer") }
-        guard let (data, response) = try? await URLSession.shared.data(for: request), !data.isEmpty else {
+        guard let (data, response) = try? await URLSession.shared.data(for: request), !data.isEmpty,
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else {
             throw MCPServiceError.downloadFailed(url.absoluteString)
         }
         return (data, imageExtension(url: url, response: response) ?? "png")

@@ -43,6 +43,7 @@ final class BrowserExtensionBridge {
     private var service: MCPLibraryService?
     /// Collection covers for the extension's list (JPEG, base64), by file.
     private var covers: [String: String] = [:]
+    private var videoJobs: [String: VideoJob] = [:]
 
     private init() {}
 
@@ -148,12 +149,15 @@ final class BrowserExtensionBridge {
         var pageTitle: String?
         var keepLink: Bool?
         var autoTag: Bool?
+        // saveVideo: files and playlists the page loaded, and the video's length
+        var sources: [String]?
+        var duration: Double?
         // savePage; in status: the page the menu stands on
         var url: String?
         var title: String?
         // createCollection
         var name: String?
-        // undo
+        // undo; videoJob and stopVideo: the job
         var id: String?
         var ids: [String]?
     }
@@ -195,6 +199,16 @@ final class BrowserExtensionBridge {
 
         case "saveImage":
             return try await saveImage(r, libraryID: libraryID, service: service)
+
+        case "saveVideo":
+            return try startVideo(r, libraryID: libraryID, service: service)
+
+        case "videoJob":
+            return try videoJob(r.id)
+
+        case "stopVideo":
+            videoJobs.removeValue(forKey: r.id ?? "")?.task?.cancel()
+            return ["ok": true]
 
         case "savePage":
             let asset = try await service.addWebLink(urlString: r.url ?? "", title: nonEmpty(r.title),
@@ -303,14 +317,72 @@ final class BrowserExtensionBridge {
             referer: r.pageURL
         )
 
-        if r.autoTag ?? true, Self.autoTagAvailable, asset.type == "image" || asset.type == "gif",
-           let id = UUID(uuidString: asset.id), let item = findAsset(id) {
-            Task { @MainActor in
-                guard let tags = try? await AIClient.suggestTags(for: item), item.modelContext != nil else { return }
-                for tag in tags where !item.tags.contains(tag) { item.tags.append(tag) }
-                try? item.modelContext?.save()
-            }
+        if r.autoTag ?? true { autoTag(asset) }
+        return ["ok": true, "id": asset.id, "title": asset.title]
+    }
+
+    private func autoTag(_ asset: MCPAssetDTO) {
+        guard Self.autoTagAvailable, let id = UUID(uuidString: asset.id), let item = findAsset(id), item.canBeTaggedByAI else { return }
+        Task { @MainActor in
+            guard let tags = try? await AIClient.suggestTags(for: item), item.modelContext != nil else { return }
+            for tag in tags where !item.tags.contains(tag) { item.tags.append(tag) }
+            try? item.modelContext?.save()
         }
+    }
+
+    // MARK: - Videos
+
+    /// A video takes longer than one request may: the extension starts it and then asks how far it is.
+    private final class VideoJob {
+        var progress = 0.0
+        var result: Result<MCPAssetDTO, Error>?
+        var task: Task<Void, Never>?
+    }
+
+    private func startVideo(_ r: Request, libraryID: UUID?, service: MCPLibraryService) throws -> [String: Any] {
+        let sources = (r.sources ?? []).compactMap(URL.init(string:)).filter { $0.scheme == "https" || $0.scheme == "http" }
+        guard !sources.isEmpty else { throw VideoDownloadError.notFound }
+        let key = UUID().uuidString
+        let job = VideoJob()
+        videoJobs[key] = job
+        let download = VideoDownload(sources: sources, duration: r.duration, referer: r.pageURL) { [job] progress in
+            Task { @MainActor in job.progress = progress }
+        }
+        // Without the app's own library the save goes where the person was when they pressed Save.
+        let library = libraryID ?? LibraryManager.activeLibraryID
+        let title = Self.title(alt: r.alt, src: "", pageTitle: r.pageTitle, fallback: "Video")
+        job.task = Task { [weak self] in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("video-\(key)")
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let file = try await download.run(in: folder)
+                try Task.checkCancellation()
+                // The library names its copy after this file.
+                let name = title.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters)).joined(separator: " ")
+                    .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+                let named = folder.appendingPathComponent("\(name.isEmpty ? "Video" : String(name.prefix(60))).\(file.pathExtension)")
+                try FileManager.default.moveItem(at: file, to: named)
+                let asset = try await service.addImage(
+                    .localPath(named.path), title: title,
+                    collection: r.collection, prompt: "", tags: [], libraryID: library, sourceURL: r.pageURL ?? "")
+                self?.autoTag(asset)
+                job.result = .success(asset)
+            } catch {
+                job.result = .failure(error is VideoDownloadError ? error : VideoDownloadError.failed)
+            }
+            try? FileManager.default.removeItem(at: folder)
+            // Nobody asked for the answer: Safari stopped the extension.
+            try? await Task.sleep(for: .seconds(120))
+            self?.videoJobs[key] = nil
+        }
+        return ["ok": true, "job": key]
+    }
+
+    private func videoJob(_ key: String?) throws -> [String: Any] {
+        guard let key, let job = videoJobs[key] else { throw VideoDownloadError.failed }
+        guard let result = job.result else { return ["ok": true, "progress": job.progress] }
+        videoJobs[key] = nil
+        let asset = try result.get()
         return ["ok": true, "id": asset.id, "title": asset.title]
     }
 
@@ -366,7 +438,7 @@ final class BrowserExtensionBridge {
     }
 
     /// Alt text when the page gave a real one, else a readable file name, else the page title.
-    private static func title(alt: String?, src: String, pageTitle: String?) -> String {
+    private static func title(alt: String?, src: String, pageTitle: String?, fallback: String = "Image") -> String {
         let cleanAlt = (alt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if cleanAlt.count >= 3 { return String(cleanAlt.prefix(80)) }
 
@@ -379,6 +451,6 @@ final class BrowserExtensionBridge {
             return words
         }
         let page = (pageTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return page.isEmpty ? "Image" : String(page.prefix(80))
+        return page.isEmpty ? fallback : String(page.prefix(80))
     }
 }

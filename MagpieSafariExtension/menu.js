@@ -10,6 +10,7 @@
 
 globalThis.CumulusMenu ??= (() => {
   const Pictures = globalThis.CumulusPictures;
+  const Cushion = globalThis.CumulusCushion;
   const UNSORTED = "Unsorted";
   const NOTICE_MS = 5000;
 
@@ -41,6 +42,7 @@ globalThis.CumulusMenu ??= (() => {
 
     .marks, .dock { position: fixed; z-index: 2147483647; pointer-events: none; }
     .marks { inset: 0; overflow: hidden; }
+    .cushion { position: absolute; left: 0; top: 0; }
     .page { position: absolute; inset: 6px; border: 1.5px solid var(--frame); border-radius: 8px; }
     .sel { position: absolute; left: 0; top: 0; border: 1.5px solid var(--frame); }
     .dot { position: absolute; right: 13px; bottom: 13px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
@@ -153,7 +155,11 @@ globalThis.CumulusMenu ??= (() => {
   }
 
   const rule = () => h("div", { class: "rule" });
-  const plural = (n) => (n === 1 ? "1 picture" : `${n} pictures`);
+  const plural = (n, videos) => {
+    if (videos && videos < n) return `${n} selected`;
+    const word = videos ? "video" : "picture";
+    return n === 1 ? `1 ${word}` : `${n} ${word}s`;
+  };
 
   /// A collection's circle: its emoji, or else its newest picture (PlaceThumb in the app).
   function thumb(name) {
@@ -173,7 +179,7 @@ globalThis.CumulusMenu ??= (() => {
 
   /// mode: null (nothing on the page) · "menu" · "naming" · "saving" · "notice"
   const state = { mode: null, places: [], place: UNSORTED, theme: "system", listOpen: false, hint: false, savedOn: null };
-  const picks = new Map(); // key → { el, key, src, fallback, alt, mark }
+  const picks = new Map(); // key → a picture or video of Pictures.at, and its mark
   let hover = null;
   let run = null; // the save in progress
   let notice = null;
@@ -299,12 +305,12 @@ globalThis.CumulusMenu ??= (() => {
 
   function menuView() {
     const n = picks.size;
-    const tip = n ? null : state.savedOn ? `Saved ${state.savedOn}` : state.hint ? "Click a picture to save only that" : null;
+    const tip = n ? null : state.savedOn ? `Saved ${state.savedOn}` : state.hint ? "Click a picture or video to save only that" : null;
     return [
       state.listOpen ? listView() : tip && h("div", { class: "tip" }, tip),
       h("div", { class: "cap glass", role: "dialog", "aria-label": "Save to Cumulus", tabindex: "-1" },
         h("button", { class: "icon", "data-focus": "close", "aria-label": "Close", onclick: unmount }, icon("close")),
-        h("div", { class: "what", "aria-live": "polite" }, n ? plural(n) : "Whole page"),
+        h("div", { class: "what", "aria-live": "polite" }, n ? plural(n, [...picks.values()].filter((p) => p.isVideo).length) : "Whole page"),
         rule(),
         h("button", { class: `place${state.listOpen ? " open" : ""}`, "data-focus": "place", "aria-haspopup": "listbox", "aria-expanded": String(state.listOpen),
           "aria-label": `Collection: ${state.place}`, onclick: () => showList(!state.listOpen) },
@@ -385,26 +391,29 @@ globalThis.CumulusMenu ??= (() => {
 
   function save() {
     if (state.mode !== "menu") return;
-    const items = [...picks.values()].map(({ src, fallback, alt }) => ({ src, fallback, alt }));
+    const items = [...picks.values()].map(Pictures.request);
     begin({ items: items.length ? items : null, page: { url: location.href, title: document.title }, place: state.place });
   }
 
   function begin(job) {
     const id = `${Date.now()}-${Math.random()}`;
-    showSaving({ run: id, total: job.items?.length || 0, done: 0 });
+    if (job.items) job = { ...job, items: job.items.map(Pictures.renew) };
+    showSaving({ run: id, total: job.items?.length || 0, done: 0, isVideo: job.items?.[0].isVideo });
     send({ type: "save", run: id, ...job }).catch(() =>
       showNotice({ run: id, text: "Safari stopped the extension", retry: job }));
   }
 
   function savingView() {
-    const { total, done } = run;
-    const text = total > 1 ? `Saving ${Math.min(done + 1, total)} of ${total}…` : total ? "Saving picture…" : "Saving page…";
+    const { total, done, isVideo, progress } = run;
+    const canStop = total > 1 || isVideo;
+    const percent = isVideo && progress ? ` ${Math.round(progress * 100)}%` : "…";
+    const text = total > 1 ? `Saving ${Math.min(done + 1, total)} of ${total}${percent}` : isVideo ? `Saving video${percent}` : total ? "Saving picture…" : "Saving page…";
     return [h("div", { class: "cap glass", role: "status", tabindex: "-1" }, spinner(), h("div", { class: "what" }, text),
-      total > 1 && rule(), total > 1 && h("button", { class: "plain", onclick: stop }, "Stop"))];
+      canStop && rule(), canStop && h("button", { class: "plain", onclick: stop }, "Stop"))];
   }
 
   function stop() {
-    if (run?.total > 1) send({ type: "stop", run: run.run }).catch(() => {});
+    if (run?.total > 1 || run?.isVideo) send({ type: "stop", run: run.run }).catch(() => {});
   }
 
   function showSaving(next) {
@@ -487,6 +496,7 @@ globalThis.CumulusMenu ??= (() => {
   // Choosing pictures on the page
 
   let frame = 0;
+  let preparing = 0;
   let pressed = null; // the picture the pointer went down on
   const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
 
@@ -509,6 +519,9 @@ globalThis.CumulusMenu ??= (() => {
     window.removeEventListener("keydown", onPageKey, true);
     document.documentElement.removeEventListener("pointerleave", onLeave);
     cancelAnimationFrame(frame);
+    clearTimeout(preparing);
+    Cushion.stop();
+    leaving.clear();
     pressed = null;
     hover = null;
     marks?.replaceChildren();
@@ -521,6 +534,7 @@ globalThis.CumulusMenu ??= (() => {
     const plain = e.button === 0 && !e.metaKey && !e.ctrlKey;
     if (e.type === "pointerdown") {
       pressed = plain ? Pictures.at(e.clientX, e.clientY) : null;
+      Cushion.prepare(pressed);
       if (state.listOpen) showList(false);
     }
     if (!plain || !pressed) return;
@@ -529,22 +543,40 @@ globalThis.CumulusMenu ??= (() => {
     e.stopImmediatePropagation();
     if (e.type !== "click") return;
     const now = Pictures.at(e.clientX, e.clientY);
-    if (now?.el === pressed.el) togglePick(pressed);
+    if (now?.el === pressed.el) togglePick(pressed, { x: e.clientX, y: e.clientY });
     pressed = null;
   }
 
-  function togglePick(picture) {
-    if (picks.has(picture.key)) {
-      picks.get(picture.key).mark.remove();
+  const leaving = new Set(); // marks of pictures no longer chosen, fading
+
+  function togglePick(picture, click) {
+    const isOn = !picks.has(picture.key);
+    if (!isOn) {
+      const pick = picks.get(picture.key);
       picks.delete(picture.key);
+      leaving.add(pick);
+      fade(pick.mark, false).then(() => {
+        leaving.delete(pick);
+        pick.mark.remove();
+      });
     } else {
       addPick(picture);
+      fade(picks.get(picture.key).mark, true);
       if (state.hint) {
         state.hint = false;
         send({ type: "hintSeen" }).catch(() => {});
       }
     }
+    Cushion.play(picture, click, isOn, marks);
     if (state.mode === "menu") render();
+  }
+
+  /// The frame comes while the picture gives way (cushion.js), not before it.
+  function fade(mark, isIn) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
+    const steps = [{ opacity: 0 }, { opacity: 1 }];
+    const timing = isIn ? { duration: 420, delay: 170, fill: "backwards" } : { duration: 260, fill: "forwards" };
+    return mark.animate(isIn ? steps : steps.reverse(), { easing: "ease-in-out", ...timing }).finished.catch(() => {});
   }
 
   function addPick(picture) {
@@ -552,7 +584,12 @@ globalThis.CumulusMenu ??= (() => {
   }
 
   function onMove(e) {
+    const before = hover?.key;
     hover = isOurs(e) ? null : Pictures.at(e.clientX, e.clientY);
+    if (hover?.key === before) return;
+    clearTimeout(preparing);
+    const next = hover;
+    if (next) preparing = setTimeout(() => Cushion.prepare(next), 60); // not for pictures only passed over
   }
 
   function onLeave() {
@@ -571,6 +608,7 @@ globalThis.CumulusMenu ??= (() => {
       toggleMark(pick.mark, shown);
       if (shown) surround(pick.mark, pick.el);
     }
+    for (const pick of leaving) if (pick.el?.isConnected) surround(pick.mark, pick.el);
     const hovering = hover?.el.isConnected && !picks.has(hover.key);
     toggleMark(hoverMark, hovering);
     if (hovering) surround(hoverMark, hover.el);

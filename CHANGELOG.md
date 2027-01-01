@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+## [0.3.0] — 2027-01-01
+
 #### 🧭 Safari
 - **The menu comes to the page.** Press the toolbar button or ⌥S: the same glass menu as in the app stands on the page.
   Return saves the whole page; click pictures to save only those. It replaces the old popover.
-- **The largest picture.** If a page has a bigger version than the one it shows, that one is saved.
+- **The largest picture.** Pages often show a reduced copy. Cumulus looks for the full file and saves the largest it finds,
+  on X, Pinterest, YouTube, Amazon, Behance and many other sites.
+- **Videos too.** Click a video, or right-click it, and it is saved as an MP4 in its best quality, also where the site streams
+  it, as X does. Protected and live videos can't be saved.
+- **Soft to the touch.** A picture gives way under your click like a cushion as you choose it.
 - **Already saved?** The menu says when a page is in your library.
 - **Stays out of the way.** If Cumulus is closed, saving opens it behind Safari.
 
